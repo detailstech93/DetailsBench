@@ -44,7 +44,7 @@ class Proc:
         return self._exe
 
     def cpu_percent(self, interval):
-        return self.used
+        return 0.0 if self.ended else self.used
 
     def terminate(self):
         self.ended = True
@@ -83,7 +83,8 @@ def test_the_helper_answers_an_ask_and_ends_with_the_app(tmp_path, monkeypatch):
     turns = iter([True, True, False])
     (tmp_path / "ask").write_text("")
     wmi_fix.serve(99, tmp_path, PS([stuck], alive=lambda: next(turns)), sleep=lambda s: None)
-    assert json.loads((tmp_path / "done.json").read_text()) == [{"pid": 1, "share": 4.1}]
+    assert json.loads((tmp_path / "done.json").read_text()) == {"ended": [{"pid": 1, "share": 4.1}], "tries": 1,
+                                                                "back": False}
     assert not (tmp_path / "ask").exists()
 
 
@@ -105,7 +106,7 @@ def test_fix_and_run_ends_the_host_measures_again_and_keeps_the_new_rest(tmp_pat
         assert now["other_cpu_idle"] == 1.5
         assert [i["name"] for i in now["items"]] == ["Other programs at rest", "Stuck WMI host"]
         assert now["items"][0]["ok"]
-        assert wmi_fix.fix_before_test() == "ended a stuck WmiPrvSE.exe (4.1% of the CPU)"   # chosen: each test
+        assert wmi_fix.fix_before_test() == ""          # asked again before a test: nothing busy any more
         f.wanted = False
         assert wmi_fix.fix_before_test() == ""                                             # "Run": never
     finally:
@@ -173,3 +174,59 @@ def test_a_phone_start_with_the_app_run_as_administrator_fixes_at_once(tmp_path,
         assert wmi_fix.choose_remote(True) == "" and f.running()
     finally:
         hold.set()
+
+
+class Respawning(PS):
+    """Intel Graphics Software running: an ended host is replaced by a new busy one at once."""
+    def process_iter(self, attrs):
+        alive = [p for p in self.procs if not p.ended]
+        if not alive:
+            self.procs.append(Proc(len(self.procs) + 1, "WmiPrvSE.exe", WBEM, 41.0))
+        return [p for p in self.procs if not p.ended]
+
+
+def test_a_host_that_comes_back_is_tried_twice_then_named_and_left_alone(tmp_path, monkeypatch):
+    waits = []
+    result = wmi_fix.end_and_check(Respawning([Proc(1, "WmiPrvSE.exe", WBEM, 41.0)]), sleep=waits.append,
+                                   path=WBEM)
+    assert result["tries"] == 2 and result["back"] and len(result["ended"]) == 2
+    assert waits.count(wmi_fix.SETTLE_SECONDS) == 2
+    said = wmi_fix.describe(result)
+    assert "came back after 2 tries" in said and "Intel Graphics Software" in said
+
+    class Fake(wmi_fix.Fixer):
+        def running(self):
+            return True
+
+        def fix(self):
+            return result
+    f = Fake(tmp_path, sleep=lambda s: None)
+    monkeypatch.setattr(wmi_fix, "_FIXER", f)
+    now = {"other_cpu_idle": 7.6, "items": []}
+    assert "came back" in wmi_fix.fix_now(now)
+    assert now["other_cpu_idle"] == 7.6 and not now["items"][0]["ok"]       # nothing claimed fixed
+    assert wmi_fix.fix_before_test() == ""                                  # not tried again this session
+    f.wanted, f.gave_up = True, False
+    assert "came back" in wmi_fix.fix_before_test() and f.gave_up
+
+
+def test_a_host_gone_on_the_second_try_says_so():
+    calls = []
+
+    class Twice(PS):
+        def process_iter(self, attrs):
+            calls.append(1)
+            alive = [p for p in self.procs if not p.ended]
+            if not alive and len(self.procs) == 1:
+                self.procs.append(Proc(2, "WmiPrvSE.exe", WBEM, 41.0))
+            return [p for p in self.procs if not p.ended]
+    result = wmi_fix.end_and_check(Twice([Proc(1, "WmiPrvSE.exe", WBEM, 41.0)]), sleep=lambda s: None, path=WBEM)
+    assert result["tries"] == 2 and not result["back"]
+    assert wmi_fix.describe(result) == "ended a stuck WmiPrvSE.exe (4.1%, 4.1% of the CPU, 2 tries)"
+
+
+def test_the_rest_check_counts_down_while_it_measures():
+    left = []
+    reads = [{"cpu_other": (1.0, "%")}] * 3
+    conditions.other_rest(Src(reads), reads=3, sleep=lambda s: None, tick=left.append)
+    assert left == [3, 2, 1]

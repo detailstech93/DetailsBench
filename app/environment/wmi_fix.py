@@ -25,7 +25,11 @@ from app.environment.conditions import REST_LIMIT, STUCK_WMI
 
 logger = logging.getLogger(__name__)
 MEASURE_SECONDS = 3.0
-ANSWER_SECONDS = 20.0
+# owner 2026-12-02 (s169): with Intel Graphics Software running, an ended host was busy again at once (it keeps
+# asking): try twice, SETTLE_SECONDS apart, then say what keeps it busy instead of ending it before every test
+TRIES = 2
+SETTLE_SECONDS = 10.0
+ANSWER_SECONDS = 60.0
 
 
 def _wmi_path() -> str:
@@ -72,6 +76,22 @@ def end_busy(ps=None, sleep=time.sleep, path: Optional[str] = None) -> List[dict
     return ended
 
 
+def end_and_check(ps=None, sleep=time.sleep, path: Optional[str] = None) -> dict:
+    """End the busy hosts, wait SETTLE_SECONDS and look again, at most TRIES times: {"ended": [{"pid", "share"}],
+    "tries": n, "back": a host was busy again after the last try}."""
+    ended, back, tries = [], False, 0
+    for tries in range(1, TRIES + 1):
+        now = end_busy(ps, sleep, path)
+        if not now:
+            return {"ended": ended, "tries": tries - 1, "back": False}
+        ended += now
+        sleep(SETTLE_SECONDS)
+        back = bool(busy_hosts(ps, sleep, path))
+        if not back:
+            break
+    return {"ended": ended, "tries": tries, "back": back}
+
+
 def serve(app_pid: int, folder: Path, ps=None, sleep=time.sleep, every: float = 0.5) -> None:
     """The elevated helper: answers each "ask" until the app closes or leaves "stop"."""
     if ps is None:
@@ -83,9 +103,9 @@ def serve(app_pid: int, folder: Path, ps=None, sleep=time.sleep, every: float = 
                 ask.unlink()
             except OSError:
                 pass
-            ended = end_busy(ps, sleep)
+            result = end_and_check(ps, sleep)
             tmp = folder / "done.tmp"
-            tmp.write_text(json.dumps(ended), encoding="utf-8")
+            tmp.write_text(json.dumps(result), encoding="utf-8")
             os.replace(tmp, done)
         sleep(every)
 
@@ -105,6 +125,7 @@ class Fixer:
         self._started = threading.Event()
         self.outcome = None                 # the helper's end (app/frames/elevated.ElevatedOutcome)
         self.wanted = False                 # this session's person chose "Fix and run": fix before each test too
+        self.gave_up = False                # it came back after TRIES tries: not tried again in this session
 
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive() and self._started.is_set()
@@ -140,7 +161,7 @@ class Fixer:
             self.sleep(0.1)
         return self.running()
 
-    def fix(self) -> Optional[List[dict]]:
+    def fix(self) -> Optional[dict]:
         if not self.running():
             return None
         done = self.folder / "done.json"
@@ -191,17 +212,21 @@ def fix_now(now: dict, measure=None) -> str:
             "Stuck WMI host", "not ended: the Windows administrator prompt was declined", False,
             "end WmiPrvSE.exe in Task Manager, or update / remove the program that leaves it busy"))
         return text
-    ended = f.fix()
-    if not ended:
+    result = f.fix()
+    if not result or not result.get("ended"):
         return f"No busy {STUCK_WMI} now; one that gets stuck is ended before each test."
+    said = describe(result)
+    if result.get("back"):
+        f.gave_up = True
+        now.setdefault("items", []).append(conditions._item("Stuck WMI host", said, False, BACK_ADVICE))
+        return said[0].upper() + said[1:]
     before = now.get("other_cpu_idle")
     after = (measure or (lambda: conditions.other_rest(reads=10)))()
     items = [i for i in now.get("items", []) if i.get("name") != "Other programs at rest"]
     if after:
         now["other_cpu_idle"], now["other_cpu_idle_programs"] = after[0], after[1]
         items.append(conditions.rest_item(*after))
-    shares = ", ".join(f"{e['share']:.1f}%" for e in ended)
-    text = (f"Ended a stuck {STUCK_WMI} ({shares} of the CPU); other programs at rest "
+    text = (said[0].upper() + said[1:] + "; other programs at rest "
             + (f"{before:.1f}% -> {after[0]:.1f}%" if before is not None and after else "measured again"))
     items.append(conditions._item("Stuck WMI host", text, True))
     now["items"] = items
@@ -212,7 +237,7 @@ def ask_start(parent, title: str, text: str, now: Optional[dict], ask_plain, pla
     """The question before a session started at the PC (owner 2026-12-02: always, also when nothing is busy yet, so
     the choice is made while the person is there): on Windows "Fix and run" when the rest check saw a busy WMI host,
     else "Run, fix if needed"; elsewhere the panel's own Yes / No (ask_plain)."""
-    fixer().wanted = False
+    fixer().wanted = fixer().gave_up = False
     if platform != "win32":
         return ask_plain(text)
     from app.ui.long_question import ask_buttons
@@ -232,7 +257,7 @@ def choose_remote(fix: bool) -> str:
     """A start from the phone: the page's "fix" box. Nobody may be at the PC, so the Windows prompt is not waited
     for: the fix works once someone presses Yes there (or at once when an earlier start already did)."""
     f = fixer()
-    f.wanted = bool(fix)
+    f.wanted, f.gave_up = bool(fix), False
     if not fix or f.running():
         return ""
     from app.elevation import is_elevated       # the app runs as administrator: Windows does not ask again
@@ -254,12 +279,27 @@ def before_test(cool, stop, say) -> str:
 def fix_before_test() -> str:
     """Between tests, when the person chose "Fix and run": end a busy WMI host; the line for the run's note."""
     f = fixer()
-    if not f.wanted or not f.running():
+    if not f.wanted or f.gave_up or not f.running():
         return ""
-    ended = f.fix()
-    if not ended:
+    result = f.fix()
+    if not result or not result.get("ended"):
         return ""
-    return "ended a stuck " + STUCK_WMI + " (" + ", ".join(f"{e['share']:.1f}%" for e in ended) + " of the CPU)"
+    if result.get("back"):
+        f.gave_up = True
+    return describe(result)
+
+
+BACK_ADVICE = "close Intel Graphics Software or stop its service (IntelGraphicsSoftwareService), then run again"
+
+
+def describe(result: dict) -> str:
+    """One line for the report: what the fix ended and whether it stayed away."""
+    shares = ", ".join(f"{e['share']:.1f}%" for e in result["ended"])
+    tries = result.get("tries", 1)
+    if result.get("back"):
+        return (f"{STUCK_WMI} came back after {tries} tries ({shares} of the CPU): a program keeps it busy (often "
+                "Intel Graphics Software); close it or stop its service. Not tried again in this session")
+    return f"ended a stuck {STUCK_WMI} ({shares} of the CPU" + (f", {tries} tries)" if tries > 1 else ")")
 
 
 if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "--serve":

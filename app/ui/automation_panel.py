@@ -534,12 +534,13 @@ class AutomationPanel(QGroupBox):
         from app.environment import wmi_fix
         self.asking = True
         try:
-            self.status_label.setText(f"Measuring the PC at rest ({pc_now.IDLE_READS} s)...")
+            from app.ui.tests_page import resting
             try:
-                now = pc_now.timed_check()
+                now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
             except Exception:                 # a check that fails must never stop a run
                 logger.exception("Could not read the PC's conditions")
                 now = None
+            self.rest_left = None                 # measured: the Tests screen says it waits for the answer
             if now and now["items"]:
                 text += "\n\n" + pc_now.text(now["items"])
             if confirm is None:
@@ -549,6 +550,8 @@ class AutomationPanel(QGroupBox):
         finally:
             self.asking = False
         if not confirmed:
+            from app.ui.tests_page import rested
+            rested(self.window(), False)
             self.status_label.setText("Cancelled; nothing was run.")
             return False
         sid = self._create_session(workloads, profile, now)

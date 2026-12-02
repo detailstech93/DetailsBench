@@ -777,6 +777,28 @@ MARK_COLOR = {"running": "#2e7d32", "installing": "#1e88e5", "ok": "#2e7d32", "f
               "queued": "#f9a825"}
 MARK_TEXT = {"running": "Running now", "installing": "Downloading or installing now", "ok": "Done: it has a score", "failed": "Failed: no score (see the report)",
              "skipped": "Skipped", "queued": "In line: runs after the tests before it"}
+def resting(window, ids, panel=None) -> Callable[[int], None]:
+    """While the PC is measured at rest before a run (30 s): the seconds left in the window's status line and the
+    tests' dots blinking, as if the run had started (owner 2026-12-02: it looked as if nothing happened)."""
+    def tick(left: int) -> None:
+        if panel is not None:
+            panel.rest_left = left          # the Tests screen's progress line (run_tests._plan_state)
+        label = getattr(window, "status_label", None)
+        if label is not None:
+            label.setText(f"Measuring the PC at rest before the run: {left} s left...")
+        page = getattr(window, "tests_page", None)
+        if page is not None:
+            page.show_marks({i: "running" for i in ids})
+    return tick
+
+
+def rested(window, started: bool) -> None:
+    """The rest check's dots end: the run's own take over, or none when it was not started."""
+    page = getattr(window, "tests_page", None)
+    if page is not None and not started:
+        page.show_marks({})
+
+
 _DOTS: Dict[tuple, QIcon] = {}
 
 

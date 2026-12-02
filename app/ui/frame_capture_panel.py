@@ -1059,9 +1059,9 @@ class FrameCapturePanel(QGroupBox):
             text += "\n\n" + REMOTE_WARNING
         from app.environment import conditions as pc_now
         from app.environment import wmi_fix
-        self.status_label.setText(f"Measuring the PC at rest ({pc_now.IDLE_READS} s)...")
+        from app.ui.tests_page import rested, resting
         try:
-            now = pc_now.timed_check()
+            now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
         except Exception:                 # a check that fails must never stop a run
             logger.exception("Could not read the PC's conditions")
             now = None
@@ -1070,6 +1070,7 @@ class FrameCapturePanel(QGroupBox):
         if confirmed:
             logger.info("Game in a line of games, started without a question: %s", text)
         elif not wmi_fix.ask_start(self, "Capture frames?", text, now, self.confirm):
+            rested(self.window(), False)
             self.status_label.setText("Cancelled; nothing was started.")
             return False
         environment = self.get_environment()

@@ -371,7 +371,8 @@ def wait(seconds: float) -> None:
     time.sleep(seconds)
 
 
-def other_rest(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[Tuple[float, Dict[str, float]]]:
+def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
+               tick: Optional[Callable[[int], object]] = None) -> Optional[Tuple[float, Dict[str, float]]]:
     """The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
     each run's other programs), at rest before the run, and each program's middle (those of at least 1 %); None when
     it cannot be read."""
@@ -381,7 +382,9 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[Tup
             source = OtherProgramsSource()
         source.available()
         values, reads_by = [], []
-        for _ in range(reads):
+        for n in range(reads):
+            if tick is not None:
+                tick(reads - n)             # seconds left, shown while it measures (owner 2026-12-02)
             sleep(1.0)
             reading = source.read()
             value = reading.get("cpu_other")
@@ -498,7 +501,7 @@ def mesa_version(platform: str = sys.platform, run=None) -> Optional[str]:
 
 
 def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit, fs=file_system, mesa=mesa_version,
-                **kw) -> dict:
+                tick=None, **kw) -> dict:
     """The items with the time they were read (stored in the session's manifest), and the other programs' CPU at rest
     as `other_cpu_idle` (app/report_set.busy_runs measures each run's other programs against it), and the screen."""
     out = {"read_at": time.strftime("%Y-%m-%d %H:%M:%S"), "items": check(**kw)}
@@ -509,7 +512,7 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
         value = reader()
         if value:
             out[key] = value
-    rest, programs = idle(), {}
+    rest, programs = idle(tick=tick) if tick else idle(), {}
     if isinstance(rest, tuple):
         rest, programs = rest
     if rest is not None:
