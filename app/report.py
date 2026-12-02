@@ -552,7 +552,8 @@ def _memory_stress_block(title, last, value, series, readings) -> str:
         return out
 
     memory_charts = charts_of(MEMORY_CHARTS)
-    cpu_charts = charts_of(tuple(c for c in STRESS_CHARTS if c[1][0] != "cpu_work"))
+    cpu_charts = charts_of(tuple((t, tuple(n for n in names if "gpu" not in n), u)       # no graphics card here
+                                 for t, names, u in STRESS_CHARTS if names[0] != "cpu_work"))
     return (f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
             f'<p class="muted">{_text(last.get("note"))}. PASS means no wrong word, as in MemTest86: every word is '
             "checked one whole pass after it was written (own address, moving inversions, random patterns), and "

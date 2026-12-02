@@ -290,7 +290,8 @@ def test_memory_stress_passes_by_wrong_words_with_speed_as_information(tmp_path)
 def test_report_shows_memory_stress_like_memtest86():
     series = {"memory_work": {"unit": "GB/s", "points": [[1, 70], [2, 69], [3, 71]]},
               "tel_ram_used_gib": {"unit": "GiB", "points": [[1, 80], [2, 83], [3, 83]]},
-              "tel_cpu_package_power": {"unit": "W", "points": [[1, 100], [2, 102], [3, 101]]}}
+              "tel_cpu_package_power": {"unit": "W", "points": [[1, 100], [2, 102], [3, 101]]},
+              "tel_gpu0_power": {"unit": "W", "points": [[1, 10], [2, 12], [3, 11]]}}
     export = _stress_export({"memory_errors": (0, "count"), "memory_gbps": (70.2, "GB/s"), "memory_gb": (69.0, "GB"),
                              "memory_share": (72.0, "%"), "memory_passes": (36, "count"),
                              "memory_steadiness": (83.0, "%")}, series)
