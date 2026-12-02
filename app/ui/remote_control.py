@@ -521,7 +521,9 @@ class RemoteApi:
                "percent": None, "report": bool(report), "report_name": report.name if report else "",
                "step": "", "elapsed": "", "left": "", "tests": []}
         running = False
-        if page.busy:
+        if getattr(page, "rest_locked", False):     # the 30 s rest check before a run: counted down, Start locked
+            out.update(running=True, text=page.progress_label.text(), can_skip=False)
+        elif page.busy:
             s = page.get_state()
             running = s.running
             percent = progress_percent(s)

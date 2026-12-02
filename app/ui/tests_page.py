@@ -781,16 +781,21 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
     """While the PC is measured at rest before a run (30 s): the seconds left in the window's status line and the
     tests' dots blinking, as if the run had started (owner 2026-12-02: it looked as if nothing happened)."""
     def tick(left: int) -> None:
+        text = f"Measuring the PC at rest before the run: {left} s left..."
         if panel is not None:
             panel.rest_left = left          # the Tests screen's progress line (run_tests._plan_state)
         label = getattr(window, "status_label", None)
         if label is not None:
-            label.setText(f"Measuring the PC at rest before the run: {left} s left...")
+            label.setText(text)
         page = getattr(window, "tests_page", None)
         if page is not None:
             if not page.busy:               # owner 2026-12-02: nothing else starts while it measures
                 page.set_busy(True)
                 page.rest_locked = True
+            if getattr(page, "rest_locked", False):     # its progress box with the countdown, as for a run
+                page.progress_label.setText(text)
+                page.stop_btn.setEnabled(False)
+                page.progress_box.setVisible(True)
             page.show_marks({i: "running" for i in ids})
     return tick
 
@@ -800,6 +805,7 @@ def rest_done(window) -> None:
     page = getattr(window, "tests_page", None)
     if page is not None and getattr(page, "rest_locked", False):
         page.rest_locked = False
+        page.progress_box.setVisible(False)
         page.set_busy(False)
 
 
