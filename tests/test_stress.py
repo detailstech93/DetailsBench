@@ -147,7 +147,7 @@ def test_report_stress_verdict_numbers_and_charts():
                                                  "gpu_stability": (98.0, "%"), "gpu_errors": (0, "count")}, series))
     part = page[page.index("<h2>Stress tests"):]
     assert "CPU + GPU stress test" in part and ">Stable</div>" in part and "99 <span>%" in part
-    assert "<td>GPU power</td><td>150 W</td><td>171 W</td>" in part
+    assert "<td>GPU power</td><td>-</td><td>150 W</td><td>171 W</td>" in part
     assert part.count("<svg") == 2 and "Power&#58; GPU" in part
     for bad in ("<script", "http://", "https://", "src=", "@import"):
         assert bad not in page
@@ -327,3 +327,74 @@ def test_memory_run_is_void_when_its_buffer_leaves_the_ram(monkeypatch):
     assert stress.alive() == 0 and "left the RAM" in stress.failure and stress.total_gb > 0
     held[2] = 64 * 2 ** 20
     assert stress.alive() == 0                                               # stays void
+
+
+def test_what_held_it_back_from_the_driver_and_the_sensors():
+    from app.telemetry.lhm import LhmSensor
+    from app.telemetry.nvidia_smi import parse_query_output
+    from app.telemetry.sources import lhm_cpu_reading
+    line = "0, GPU, 83, 2200, 14001, 174.6, 100, 900, 24463, 175.00, Active, Not Active, Not Active, Active"
+    gpu = parse_query_output(line).gpus[0]
+    assert (gpu.power_limit_w, gpu.limit_power, gpu.limit_heat) == (175.0, True, True)
+    old = parse_query_output("0, GPU, 43, 240, 405, 10.5, 0, 822, 24463").gpus[0]      # older reading still read
+    assert old.vram_total_mib == 24463 and old.limit_power is None
+    sensors = [LhmSensor(f"/intelcpu/0/temperature/{i}", "/intelcpu/0", "CPU", n, "Temperature", v, "C")
+               for i, (n, v) in enumerate([("P-Core #1", 99.0), ("P-Core #1 Distance to TjMax", 1.0),
+                                           ("E-Core #1 Distance to TjMax", 9.0)])]
+    r = lhm_cpu_reading(sensors)
+    assert r["cpu_temperature_hottest"] == (99.0, "C") and r["cpu_tjmax_distance"] == (1.0, "C")
+    assert r["cpu_at_heat_limit"] == (1.0, "share")
+
+
+def test_linux_reads_the_cpu_power_limit():
+    from tests.test_lhm_provision import FakeSys
+    fs = FakeSys({"intel-rapl:0": ("package-0", 0, 10**12)})
+    fs.files["/rapl/intel-rapl:0/constraint_0_power_limit_uw"] = "55000000"
+    t = [0.0]
+    src = fs.source(clock=lambda: t[0])
+    src.read()
+    t[0] = 1.0
+    fs.files["/rapl/intel-rapl:0/energy_uj"] = "54000000"
+    r = src.read()
+    assert r["cpu_power_limit"] == (55.0, "W") and r["cpu_at_power_limit"] == (1.0, "share")
+
+
+def test_lowest_skips_the_start_and_a_steady_power_is_seen():
+    from app.telemetry.sampler import TelemetryResult, summarize
+    flat = [(float(t), {"cpu_load": (100.0, "%"), "cpu_package_power": (20.0 if t < 10 else 149.0, "W")})
+            for t in range(90)]
+    out = summarize(TelemetryResult(samples=flat))
+    assert out["tel_cpu_package_power_min"] == (149.0, "W") and out["tel_cpu_power_steady_share"][0] == 100.0
+    wavy = [(float(t), {"cpu_load": (100.0, "%"), "cpu_package_power": (100.0 + 8 * (t % 3), "W")})
+            for t in range(90)]
+    assert summarize(TelemetryResult(samples=wavy))["tel_cpu_power_steady_share"][0] < 50
+
+
+def _held(readings, parts):
+    from app.report import _held_back
+    return _held_back({k: {"mean": v, "min": v, "max": v} for k, v in readings.items()}, parts)
+
+
+def test_report_says_what_held_each_part_back():
+    heat = _held({"tel_cpu_package_power_avg": 120, "tel_cpu_temperature_hottest_max": 100,
+                  "tel_cpu_at_heat_limit_avg": 0.4}, ["cpu"])
+    assert "CPU: slowed by heat" in heat and "40 % of the time" in heat
+    cap = _held({"tel_gpu0_power_avg": 174, "tel_gpu0_limit_power_avg": 0.9, "tel_gpu0_power_limit_min": 175,
+                 "tel_gpu0_power_limit_max": 175,
+                 "tel_gpu0_limit_heat_avg": 0.0, "tel_gpu0_temperature_max": 80}, ["gpu"])
+    assert "GPU: power limit." in cap and "its limit of 175 W 90 %" in cap
+    steady = _held({"tel_cpu_package_power_avg": 149, "tel_cpu_power_steady_share": 96,
+                    "tel_cpu_at_heat_limit_avg": 0.0}, ["cpu"])
+    assert "read from its steady power" in steady and "Windows does not report" in steady
+    free = _held({"tel_cpu_package_power_avg": 102, "tel_cpu_power_steady_share": 30,
+                  "tel_cpu_temperature_hottest_max": 90, "tel_cpu_at_heat_limit_avg": 0.0}, ["cpu"])
+    assert "CPU: nothing held it back" in free and "102 W on average, hottest 90" in free
+    assert "not measured" in _held({}, ["cpu"])
+
+    moved = _held({"tel_cpu_package_power_avg": 116, "tel_cpu_package_power_min": 33, "tel_cpu_package_power_max": 140,
+                   "tel_cpu_load_avg": 98, "tel_cpu_power_steady_share": 56, "tel_cpu_at_heat_limit_avg": 0.0,
+                   "tel_cpu_temperature_hottest_max": 96}, ["cpu"])
+    assert "CPU: no clear limit seen" in moved and "between 33 and 140 W" in moved
+    boost = _held({"tel_gpu0_power_avg": 11, "tel_gpu0_limit_power_avg": 0.0, "tel_gpu0_limit_heat_avg": 0.0,
+                   "tel_gpu0_power_limit_min": 130, "tel_gpu0_power_limit_max": 175}, ["gpu"])
+    assert "GPU: nothing held it back" in boost and "its power limit: 130-175 W" in boost

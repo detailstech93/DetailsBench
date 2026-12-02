@@ -411,7 +411,8 @@ def test_telemetry_summary_over_the_measured_window_only():
     result = TelemetryResult(samples=[(1.0, {"gpu0_load": (10.0, "%")}), (50.0, {"gpu0_load": (90.0, "%")}),
                                       (60.0, {"gpu0_load": (100.0, "%")})])
     assert summarize(result)["tel_gpu0_load_avg"] == (200 / 3, "%")
-    assert summarize(result, (40.0, 70.0)) == {"tel_gpu0_load_avg": (95.0, "%"), "tel_gpu0_load_max": (100.0, "%")}
+    assert summarize(result, (40.0, 70.0)) == {"tel_gpu0_load_avg": (95.0, "%"), "tel_gpu0_load_max": (100.0, "%"),
+                                               "tel_gpu0_load_min": (90.0, "%")}
 
 
 def test_shown_frames_count_each_generated_frame():

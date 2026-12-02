@@ -101,7 +101,29 @@ def summarize(result: TelemetryResult, window: Optional[Tuple[float, float]] = N
     for key, vals in values.items():
         out[f"{METRIC_PREFIX}{key}_avg"] = (sum(vals) / len(vals), units[key])
         out[f"{METRIC_PREFIX}{key}_max"] = (max(vals), units[key])
+        settled = vals[LOWEST_SKIP:] if len(vals) >= 6 * LOWEST_SKIP else vals
+        out[f"{METRIC_PREFIX}{key}_min"] = (min(settled), units[key])
+    steady = _steady_power_share(result, window)
+    if steady is not None:
+        out[f"{METRIC_PREFIX}cpu_power_steady_share"] = (steady, "%")
     return out
+
+
+LOWEST_SKIP = 10        # samples: the lowest leaves out the start-up (the load rises over the first seconds)
+STEADY_BAND = 0.97      # power within 3 % of its highest
+
+
+def _steady_power_share(result: TelemetryResult, window) -> Optional[float]:
+    """Share (%) of the fully loaded samples (CPU 90 % or more) whose CPU power stayed within 3 % of its highest:
+    near 100 % means it sat at a ceiling. Only where the limit itself is not read (Windows); a guess, so the
+    report says so (owner 2026-12-02)."""
+    busy = [r for t, r in result.samples if (window is None or window[0] <= t <= window[1])
+            and "cpu_power_limit" not in r and "cpu_package_power" in r and (r.get("cpu_load") or (0,))[0] >= 90]
+    busy = busy[LOWEST_SKIP:] if len(busy) >= 6 * LOWEST_SKIP else busy
+    if len(busy) < 30:
+        return None
+    top = max(r["cpu_package_power"][0] for r in busy)
+    return 100.0 * sum(r["cpu_package_power"][0] >= STEADY_BAND * top for r in busy) / len(busy) if top > 0 else None
 
 
 CHART_KEYS = ("cpu_load", "cpu_temperature_hottest", "cpu_package_power", "cpu_core_clock_avg", "cpu_clock_avg",

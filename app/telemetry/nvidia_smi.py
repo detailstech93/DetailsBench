@@ -24,8 +24,16 @@ QUERY_FIELDS = (
     "utilization.gpu",
     "memory.used",
     "memory.total",
+    # what holds the card back (owner 2026-12-02), read on the RTX 5090 Laptop GPU (driver 617.42):
+    # "175.00, Not Active, Not Active, Not Active, Not Active"
+    "enforced.power.limit",
+    "clocks_throttle_reasons.sw_power_cap",
+    "clocks_throttle_reasons.hw_slowdown",
+    "clocks_throttle_reasons.sw_thermal_slowdown",
+    "clocks_throttle_reasons.hw_thermal_slowdown",
 )
 BASE_FIELDS = 7                 # the fields before memory.used
+MEMORY_FIELDS = 9               # up to memory.total (an older reading)
 
 
 def query_args() -> list:
@@ -46,6 +54,15 @@ class GpuReading:
     utilization_pct: Optional[float] = None
     vram_used_mib: Optional[float] = None
     vram_total_mib: Optional[float] = None
+    power_limit_w: Optional[float] = None
+    limit_power: Optional[bool] = None          # the driver holds the clocks down for power
+    limit_heat: Optional[bool] = None           # ... for heat (or the board's slowdown signal)
+
+
+def parse_active(texts) -> Optional[bool]:
+    """'Active' / 'Not Active' from nvidia-smi's clock reasons: True when any is active, None when none was read."""
+    known = [t.strip().lower() for t in texts if t.strip().lower() in ("active", "not active")]
+    return None if not known else "active" in known
 
 
 @dataclass
@@ -103,7 +120,7 @@ def parse_query_output(text: Optional[str]) -> NvidiaSmiParse:
         except Exception:
             row = None
 
-        if row is None or len(row) not in (BASE_FIELDS, len(QUERY_FIELDS)):
+        if row is None or len(row) not in (BASE_FIELDS, MEMORY_FIELDS, len(QUERY_FIELDS)):
             remembered_error = remembered_error or f"unexpected line: {stripped_line}"
             continue
 
@@ -125,6 +142,9 @@ def parse_query_output(text: Optional[str]) -> NvidiaSmiParse:
                 utilization_pct=parse_value(fields[6]),
                 vram_used_mib=parse_value(fields[7]) if len(fields) > 8 else None,
                 vram_total_mib=parse_value(fields[8]) if len(fields) > 8 else None,
+                power_limit_w=parse_value(fields[9]) if len(fields) > 9 else None,
+                limit_power=parse_active(fields[10:11]) if len(fields) > 10 else None,
+                limit_heat=parse_active(fields[11:14]) if len(fields) > 13 else None,
             )
         )
 

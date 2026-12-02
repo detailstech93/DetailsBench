@@ -85,6 +85,11 @@ class NvidiaSmiSource:
                                      ("load", gpu.utilization_pct, "%")):
                 if value is not None:
                     out[f"gpu{n}_{key}"] = (value, unit)
+            if gpu.power_limit_w is not None:
+                out[f"gpu{n}_power_limit"] = (gpu.power_limit_w, "W")
+            for key, active in (("limit_power", gpu.limit_power), ("limit_heat", gpu.limit_heat)):
+                if active is not None:
+                    out[f"gpu{n}_{key}"] = (1.0 if active else 0.0, "share")     # its average: share of the time
             if gpu.vram_used_mib is not None:
                 out[f"gpu{n}_vram_used"] = (round(gpu.vram_used_mib / 1024, 2), "GiB")
                 if gpu.vram_total_mib:
@@ -98,6 +103,10 @@ def is_loopback_url(url: str) -> bool:
     return parsed.scheme == "http" and parsed.hostname in ("127.0.0.1", "localhost", "::1")
 
 
+HEAT_LIMIT_MARGIN_C = 1
+POWER_LIMIT_SHARE = 0.95            # at 95 % of its set power limit or more: held by it
+
+
 def lhm_cpu_reading(sensors) -> Reading:
     """Hottest CPU temperature sensor, CPU package power, average of the per-core clocks.
 
@@ -107,6 +116,12 @@ def lhm_cpu_reading(sensors) -> Reading:
     out: Reading = {}
     temps = [s.value for p in _CPU_HW_PREFIXES for s in pick(sensors, "Temperature", p)
              if "distance" not in s.name.lower() and "tjmax" not in s.name.lower()]
+    # Intel: a core 0-1 C from TjMax is at its heat limit and slows itself (owner 2026-12-02: what held it back)
+    headroom = [s.value for p in _CPU_HW_PREFIXES for s in pick(sensors, "Temperature", p)
+                if "distance to tjmax" in s.name.lower()]
+    if headroom:
+        out["cpu_tjmax_distance"] = (min(headroom), "C")
+        out["cpu_at_heat_limit"] = (1.0 if min(headroom) <= HEAT_LIMIT_MARGIN_C else 0.0, "share")
     if temps:
         out["cpu_temperature_hottest"] = (max(temps), "C")
     power = [s.value for p in _CPU_HW_PREFIXES for s in pick(sensors, "Power", p, "package")]
@@ -366,7 +381,16 @@ class RaplSource:
                 except (OSError, ValueError):
                     return {}
             joules += delta / 1e6
-        return {"cpu_package_power": (joules / (now - last[0]), "W")}
+        out = {"cpu_package_power": (joules / (now - last[0]), "W")}
+        try:                                         # the long-term limit (PL1), readable without root
+            limit = sum(self._counter(zone, "constraint_0_power_limit_uw") for zone in energy) / 1e6
+        except (OSError, ValueError):
+            limit = 0
+        if limit > 0:
+            out["cpu_power_limit"] = (limit, "W")
+            out["cpu_at_power_limit"] = (1.0 if out["cpu_package_power"][0] >= POWER_LIMIT_SHARE * limit else 0.0,
+                                         "share")
+        return out
 
 
 DRM_ROOT = "/sys/class/drm"

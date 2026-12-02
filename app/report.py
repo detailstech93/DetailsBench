@@ -258,27 +258,87 @@ def _game_runs(export: Mapping) -> dict:
     return out
 
 
-def _readings_rows(extra: Mapping) -> list:
-    """Table rows (reading, average, highest) in whole numbers from a benchmark's metric summaries."""
+def _readings_rows(extra: Mapping, lowest: bool = False) -> list:
+    """Table rows (reading, [lowest,] average, highest) in whole numbers from a benchmark's metric summaries."""
     rows = []
     for label, keys, unit in GAME_READINGS:
         key = next((k for k in keys if f"tel_{k}_avg" in extra), None)
+        low = (_mapping(extra.get(f"tel_{key}_min")) or {}).get("min") if key and lowest else None
         avg = (_mapping(extra.get(f"tel_{key}_avg")) or {}).get("mean") if key else None
         top = (_mapping(extra.get(f"tel_{key}_max")) or {}).get("max") if key else None
         if unit == "GiB":           # memory in GiB with one decimal (0.4 GiB is not 0)
-            avg, top = (round(v, 1) if _whole(v) is not None else None for v in (avg, top))
+            low, avg, top = (round(v, 1) if _whole(v) is not None else None for v in (low, avg, top))
         else:
-            avg, top = _whole(avg), _whole(top)
+            low, avg, top = _whole(low), _whole(avg), _whole(top)
         if avg is None and top is None:
             if label == PLUG:
                 continue
-            rows.append(f'<tr><td>{label}</td><td colspan="2" class="muted">not measured (no reading '
-                        "in this run)</td></tr>")
+            rows.append(f'<tr><td>{label}</td><td colspan="{3 if lowest else 2}" class="muted">not measured (no '
+                        "reading in this run)</td></tr>")
             continue
-        rows.append(f"<tr><td>{label}</td>"
-                    f"<td>{'-' if avg is None else f'{avg:,} {unit}'}</td>"
-                    f"<td>{'-' if top is None else f'{top:,} {unit}'}</td></tr>")
+        cells = ([low] if lowest else []) + [avg, top]
+        rows.append(f"<tr><td>{label}</td>" + "".join(f"<td>{'-' if v is None else f'{v:,} {unit}'}</td>"
+                                                      for v in cells) + "</tr>")
     return rows
+
+
+HEAT_SHARE = 5          # % of the time at the heat limit: slowed by heat
+CAP_SHARE = 50          # % of the time at the power limit (read from the driver / Linux): held by it
+STEADY_SHARE = 80       # % of the loaded time at one steady power (Windows CPU, the limit not readable)
+
+
+def _held_back(readings: Mapping, parts) -> str:
+    """What held each part back during the test (owner 2026-12-02): its heat limit, its power limit, or nothing."""
+    def get(key, field="mean"):
+        v = (_mapping(readings.get(key)) or {}).get(field)
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
+
+    lines = []
+    for part in parts:
+        cpu = part == "cpu"
+        name = "CPU" if cpu else "GPU"
+        power = get("tel_cpu_package_power_avg" if cpu else "tel_gpu0_power_avg")
+        hottest = get("tel_cpu_temperature_hottest_max" if cpu else "tel_gpu0_temperature_max", "max")
+        heat = get("tel_cpu_at_heat_limit_avg" if cpu else "tel_gpu0_limit_heat_avg")
+        cap = get("tel_cpu_at_power_limit_avg" if cpu else "tel_gpu0_limit_power_avg")
+        low_limit = get("tel_cpu_power_limit_min" if cpu else "tel_gpu0_power_limit_min", "min")
+        limit = get("tel_cpu_power_limit_max" if cpu else "tel_gpu0_power_limit_max", "max")
+        # a laptop card's limit moves (Dynamic Boost): its range, not an average
+        limit_text = "" if not limit else f"{limit:.0f} W" if not low_limit or round(low_limit) == round(limit) \
+            else f"{low_limit:.0f}-{limit:.0f} W"
+        low_power = get("tel_cpu_package_power_min" if cpu else "tel_gpu0_power_min", "min")
+        top_power = get("tel_cpu_package_power_max" if cpu else "tel_gpu0_power_max", "max")
+        loaded = (get("tel_cpu_load_avg" if cpu else "tel_gpu0_load_avg") or 0) >= 90
+        steady = get("tel_cpu_power_steady_share") if cpu and cap is None else None
+        watts = f"{power:.0f} W on average" if power is not None else "power not measured"
+        hot = f", hottest {hottest:.0f} \u00b0C" if hottest is not None else ""
+        if power is None and hottest is None:
+            cls, text = "", f"<b>{name}:</b> not measured (no power or temperature reading here)."
+        elif heat is not None and 100 * heat >= HEAT_SHARE:
+            cls, text = "bad", (f"<b>{name}: slowed by heat.</b> It was at its heat limit {100 * heat:.0f} % of the "
+                                f"time and slowed itself to cool down ({watts}{hot}).")
+        elif cap is not None and 100 * cap >= CAP_SHARE:
+            held = f"its limit of {limit_text}" if limit else "its power limit"
+            cls, text = "warn", (f"<b>{name}: power limit.</b> It was held at {held} {100 * cap:.0f} % of the "
+                                 f"time ({watts}{hot}); the cooling was not what held it back.")
+        elif steady is not None and steady >= STEADY_SHARE and power is not None:
+            cls, text = "warn", (f"<b>{name}: power limit (read from its steady power).</b> Fully loaded, it stayed "
+                                 f"at about {power:.0f} W {steady:.0f} % of the time{hot}: that is a ceiling. "
+                                 "Windows does not report the processor's limit, so this is read from the power.")
+        elif cpu and cap is None and loaded and low_power and top_power and low_power < 0.85 * top_power:
+            # fully loaded, no heat limit, no steady ceiling: the power itself was moved (seen on the 275HX laptop
+            # 2026-12-02: 33-140 W, clock under its highest); Windows does not say who moved it
+            cls, text = "warn", (f"<b>{name}: no clear limit seen.</b> It did not reach its heat limit{hot}, but "
+                                 f"fully loaded its power moved between {low_power:.0f} and {top_power:.0f} W "
+                                 f"({watts}). The laptop's or the board's own power management most likely set it; "
+                                 "Windows does not report the processor's power limit.")
+        else:
+            limit_note = f" (its power limit: {limit_text})" if limit else ""
+            unknown = "" if heat is not None else "; its heat limit is not readable here"
+            cls, text = "good", (f"<b>{name}: nothing held it back.</b> {watts[0].upper() + watts[1:]}{hot}"
+                                 f"{limit_note}{unknown}.")
+        lines.append(f'<p class="held {cls}">{text}</p>')
+    return "<h4>What held it back</h4>" + "".join(lines) if lines else ""
 
 
 # (chart title, [series names], unit shown): the charts of a stress test, from its stored series
@@ -388,7 +448,9 @@ def _stress_section(export: Mapping) -> str:
                                  [p[1] for p in points], x_unit="s", y_unit=unit)
                 if svg:
                     charts.append(f'<div class="chart">{_safe_svg(svg)}</div>')
-        rows = _readings_rows(_mapping(metrics.get(name)) or {})
+        readings = _mapping(metrics.get(name)) or {}
+        rows = _readings_rows(readings, lowest=True)
+        parts = [p for p in ("cpu", "gpu") if value(f"{p}_stability") is not None or value(f"{p}_errors") is not None]
         blocks.append(
             f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
             f'<p class="muted">{_text(last.get("note"))}. Stable means: no wrong answer and the slowest 30 seconds '
@@ -397,9 +459,9 @@ def _stress_section(export: Mapping) -> str:
             + (" With both together a laptop shares one power limit between them: when the GPU takes more power "
                "the CPU slows down, and that shows here as lower CPU stability." if name == "stress_cpu_gpu" else "")
             + "</p>"
-            "<h4>Power, temperature and clocks</h4>"
-            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
-            "</thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+            + _held_back(readings, parts) + "<h4>Power, temperature and clocks</h4>"
+            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
+            "<th>Highest</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
             + ("<h4>Over time</h4>" + "".join(charts) if charts else
                "<p class=\"muted\">No readings over time were stored for this run.</p>")
             + "</div>")
@@ -563,9 +625,10 @@ def _memory_stress_block(title, last, value, series, readings) -> str:
             "RAM's correctness.</p>"
             + ("<h4>Over time</h4>" + "".join(memory_charts) if memory_charts else "")
             + "<h4>The processor running the test</h4><p class=\"muted\">The memory controller is part of the "
-            "processor, so its power and temperature are shown too.</p>"
-            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
-            "</thead><tbody>" + "".join(_readings_rows(readings)) + "</tbody></table></div>"
+            "processor, so its power and temperature are shown too.</p>" + _held_back(readings, ["cpu"])
+            + '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
+            "<th>Highest</th></tr></thead><tbody>" + "".join(_readings_rows(readings, lowest=True))
+            + "</tbody></table></div>"
             + "".join(cpu_charts) + "</div>")
 
 
@@ -1734,6 +1797,8 @@ def _style_block() -> str:
         ".muted{color:var(--muted);}.uneven{color:#b45309;font-weight:600;}"
         ".tile.good .value{color:#1a7f37;}"
         ".tile.bad .value{color:var(--test);}"
+        ".held{border-left:4px solid var(--line);padding:6px 12px;margin:6px 0;}"
+        ".held.good{border-color:#1a7f37;}.held.warn{border-color:#d97706;}.held.bad{border-color:var(--test);}"
         "table.kv th{text-align:left;padding-right:16px;}"
         "img.proof{max-width:100%;height:auto;border-radius:6px;}"
         ".shots{display:flex;flex-wrap:wrap;gap:10px;}.shots figure{margin:0;width:220px;}"

@@ -9,7 +9,9 @@ from app.telemetry.nvidia_smi import (
 
 def test_query_args():
     assert query_args() == [
-        "--query-gpu=index,name,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu,memory.used,memory.total",
+        "--query-gpu=index,name,temperature.gpu,clocks.sm,clocks.mem,power.draw,utilization.gpu,memory.used,memory.total,"
+        "enforced.power.limit,clocks_throttle_reasons.sw_power_cap,clocks_throttle_reasons.hw_slowdown,"
+        "clocks_throttle_reasons.sw_thermal_slowdown,clocks_throttle_reasons.hw_thermal_slowdown",
         "--format=csv,noheader,nounits",
     ]
 

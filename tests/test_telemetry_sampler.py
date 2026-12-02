@@ -80,8 +80,9 @@ def test_summarize_avg_and_max():
     res = TelemetryResult(samples=[(0.0, {"cpu_temp": (50.0, "C")}), (1.0, {"cpu_temp": (70.0, "C"),
                                                                             "gpu_power": (200.0, "W")})])
     out = summarize(res)
-    assert out == {"tel_cpu_temp_avg": (60.0, "C"), "tel_cpu_temp_max": (70.0, "C"),
-                   "tel_gpu_power_avg": (200.0, "W"), "tel_gpu_power_max": (200.0, "W")}
+    assert out == {"tel_cpu_temp_avg": (60.0, "C"), "tel_cpu_temp_max": (70.0, "C"), "tel_cpu_temp_min": (50.0, "C"),
+                   "tel_gpu_power_avg": (200.0, "W"), "tel_gpu_power_max": (200.0, "W"),
+                   "tel_gpu_power_min": (200.0, "W")}
     assert summarize(TelemetryResult()) == {}
 
 

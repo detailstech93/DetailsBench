@@ -130,6 +130,7 @@ def test_lhm_real_v096_format():
     parsed = parse_lhm_data(REAL_TREE)
     assert parsed.error is None and parsed.skipped == 1                     # only the "NaN %" load
     reading = lhm_cpu_reading(parsed.sensors)
+    assert reading.pop("cpu_tjmax_distance") == (57.0, "C") and reading.pop("cpu_at_heat_limit") == (0.0, "share")
     assert reading == {"cpu_temperature_hottest": (52.0, "C"),              # not the 57 "Distance to TjMax"
                        "cpu_package_power": (17.3, "W"),
                        "cpu_core_clock_avg": ((4063.0 + 4558.5) / 2, "MHz")}
