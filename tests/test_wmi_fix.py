@@ -5,6 +5,7 @@ import threading
 
 from app.environment import conditions, wmi_fix
 from app.environment.conditions import timed_check     # the real one: conftest stubs conditions.timed_check
+from app.environment.wmi_fix import ask_start          # the real one: conftest stubs it too
 
 
 class Src:
@@ -118,3 +119,39 @@ def test_a_declined_prompt_runs_without_the_fix(tmp_path, monkeypatch):
     assert "declined" in wmi_fix.fix_now(now)
     assert now["items"][0]["name"] == "Stuck WMI host" and not now["items"][0]["ok"]
     assert wmi_fix.before_test(lambda stop, say: "waited 1 min", None, lambda t: None) == "waited 1 min"
+
+
+def test_the_start_question_always_offers_the_fix_on_windows(tmp_path, monkeypatch):
+    import app.ui.long_question as lq
+    f = wmi_fix.Fixer(tmp_path, launch=lambda *a, **k: None, sleep=lambda s: None)
+    monkeypatch.setattr(wmi_fix, "_FIXER", f)
+    seen = {}
+
+    def ask(parent, title, text, buttons, default=0):
+        seen["buttons"], seen["text"] = [b[0] for b in buttons], text
+        return True
+    monkeypatch.setattr(lq, "ask_buttons", ask)
+    quiet = {"other_cpu_idle": 1.0, "items": []}
+    assert ask_start(None, "Run?", "Run these?", quiet, lambda t: False, platform="win32")
+    assert seen["buttons"] == ["Run, fix if needed", "Run", "Cancel"] and "administrator" in seen["text"]
+    busy = {"other_cpu_idle_programs": {"WmiPrvSE.exe": 4.1}}
+    ask_start(None, "Run?", "Run these?", busy, lambda t: False, platform="win32")
+    assert seen["buttons"][0] == "Fix and run"
+    assert ask_start(None, "Run?", "x", quiet, lambda t: "plain", platform="linux") == "plain"
+    assert not f.wanted
+
+
+def test_a_phone_start_with_the_box_does_not_wait_for_the_prompt(tmp_path, monkeypatch):
+    started = threading.Event()
+    f = wmi_fix.Fixer(tmp_path, launch=lambda *a, **k: started.set(), sleep=lambda s: None)
+    monkeypatch.setattr(wmi_fix, "_FIXER", f)
+    assert "administrator prompt at the PC" in wmi_fix.choose_remote(True)
+    assert f.wanted and started.wait(2)
+    assert wmi_fix.choose_remote(False) == "" and not f.wanted
+
+
+def test_the_phone_page_sends_the_fix_box():
+    from app.remote.server import check_start
+    out, why = check_start({"ids": ["cinebench_2026"], "repetitions": 1, "warmup_runs": 0, "cooldown_seconds": 0,
+                            "fix_wmi": True}, ["cinebench_2026"])
+    assert out and out["fix_wmi"] is True, why

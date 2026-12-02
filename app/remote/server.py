@@ -158,6 +158,11 @@ def check_start(body: object, offered: List[str]) -> Tuple[Optional[dict], str]:
         if not isinstance(shutdown, bool):
             return None, "shutdown_after must be true or false"
         out["shutdown_after"] = shutdown
+    fix = body.get("fix_wmi")                   # optional: end a stuck WmiPrvSE before each test (app/environment/wmi_fix)
+    if fix is not None:
+        if not isinstance(fix, bool):
+            return None, "fix_wmi must be true or false"
+        out["fix_wmi"] = fix
     return out, ""
 
 

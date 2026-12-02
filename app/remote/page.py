@@ -127,6 +127,9 @@ a { color:var(--accent); }
       <button id="skip" class="hidden">Skip this test</button>
       <button id="stop" class="stop" disabled>Emergency stop</button>
     </div>
+    <label class="test" style="margin-top:10px"><input id="fixWmi" type="checkbox"><span>Windows: end a stuck
+      WmiPrvSE.exe (Windows' WMI host, busy at rest) before each test. Windows asks once for administrator rights at
+      the PC; until someone presses Yes there, nothing is fixed.</span></label>
     <label class="test" id="offBox" style="margin-top:10px"><input id="off" type="checkbox"><span>Shut down the PC
       when the run ends (and the tests in line; only once every result and report is saved; 60 s to cancel). It can
       be changed at any time, also during the run.</span></label>
@@ -762,7 +765,8 @@ $("start").onclick = async () => {
   const ids = [...document.querySelectorAll("#tests input:checked")].map((c) => c.value);
   if (!ids.length) { $("message").textContent = section === "games" ? "Tick at least one game." : "Tick at least one test."; return; }
   const body = { ids, repetitions: parseInt($("rep").value, 10), warmup_runs: parseInt($("warm").value, 10),
-                 cooldown_seconds: parseInt($("cool").value, 10), shutdown_after: $("off").checked };
+                 cooldown_seconds: parseInt($("cool").value, 10), shutdown_after: $("off").checked,
+                 fix_wmi: $("fixWmi").checked };
   if (section === "games") body.game_presets = gamePresets(ids);
   else body.stress_minutes = parseInt($("stressMin").value, 10);
   // a model that most likely does not fit: warned before the run too (owner, 2026-11-19, every system)

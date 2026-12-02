@@ -193,8 +193,7 @@ def fix_now(now: dict, measure=None) -> str:
         return text
     ended = f.fix()
     if not ended:
-        text = f"No busy {STUCK_WMI} any more; nothing was ended."
-        return text
+        return f"No busy {STUCK_WMI} now; one that gets stuck is ended before each test."
     before = now.get("other_cpu_idle")
     after = (measure or (lambda: conditions.other_rest(reads=10)))()
     items = [i for i in now.get("items", []) if i.get("name") != "Other programs at rest"]
@@ -209,21 +208,37 @@ def fix_now(now: dict, measure=None) -> str:
     return text
 
 
-def ask_start(parent, title: str, text: str, now: Optional[dict], ask_plain) -> bool:
-    """The question before a session started at the PC: with "Fix and run" when the rest check saw a busy WMI host
-    (owner 2026-12-02), else the panel's own Yes / No (ask_plain)."""
+def ask_start(parent, title: str, text: str, now: Optional[dict], ask_plain, platform: str = sys.platform) -> bool:
+    """The question before a session started at the PC (owner 2026-12-02: always, also when nothing is busy yet, so
+    the choice is made while the person is there): on Windows "Fix and run" when the rest check saw a busy WMI host,
+    else "Run, fix if needed"; elsewhere the panel's own Yes / No (ask_plain)."""
     fixer().wanted = False
-    if not offer(now):
+    if platform != "win32":
         return ask_plain(text)
     from app.ui.long_question import ask_buttons
-    choice = ask_buttons(parent, title, text, [("Fix and run", FIX_CHOICE), ("Run", True), ("Cancel", False)],
-                         default=2)
+    fix = "Fix and run" if offer(now, platform) else "Run, fix if needed"
+    text += (f"\n\n{fix}: Windows asks once for administrator rights; then a {STUCK_WMI} (Windows' WMI host) "
+             f"busy at rest, above {REST_LIMIT:g}% of the CPU, is ended now and before each test.")
+    choice = ask_buttons(parent, title, text, [(fix, FIX_CHOICE), ("Run", True), ("Cancel", False)], default=2)
     if choice == FIX_CHOICE:
         said = fix_now(now)
         logger.info(said)
         if hasattr(parent, "status_label"):
             parent.status_label.setText(said)
     return bool(choice)
+
+
+def choose_remote(fix: bool) -> str:
+    """A start from the phone: the page's "fix" box. Nobody may be at the PC, so the Windows prompt is not waited
+    for: the fix works once someone presses Yes there (or at once when an earlier start already did)."""
+    f = fixer()
+    f.wanted = bool(fix)
+    if not fix or f.running():
+        return ""
+    if not f.start(wait_seconds=0):
+        return (f" Fixing a stuck {STUCK_WMI} needs Windows' administrator prompt at the PC; until Yes is pressed "
+                "there, nothing is fixed.")
+    return ""
 
 
 def before_test(cool, stop, say) -> str:

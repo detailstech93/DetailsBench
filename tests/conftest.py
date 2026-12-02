@@ -72,6 +72,10 @@ def _no_real_conditions_check(monkeypatch):
     computer: nothing is read here; app/environment/conditions.py is tested with fakes."""
     from app.environment import conditions
     monkeypatch.setattr(conditions, "timed_check", lambda **kw: {"read_at": "test", "items": []})
+    # the start question with "Run, fix if needed" (Windows) is a real dialog: here the panel's own Yes / No answers,
+    # as before it; tests/test_wmi_fix.py tests the real one
+    from app.environment import wmi_fix
+    monkeypatch.setattr(wmi_fix, "ask_start", lambda parent, title, text, now, ask_plain, **kw: ask_plain(text))
 
 
 @pytest.fixture(autouse=True)
