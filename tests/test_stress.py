@@ -214,3 +214,60 @@ def test_gpu_pass_size_ignores_the_fixed_cost_and_hiccups():
         now[0] += 0.040 + loops * 1e-6 + (0.5 if calls[0] % 4 == 0 else 0.0)
     loops = pass_loops(one_pass, 0.25, clock=lambda: now[0])
     assert 240_000 <= loops <= 260_000       # 0.25 s of GPU work, not 0.25 s including the fixed cost
+
+
+def test_memory_sum_matches_numpy_after_each_flip():
+    import numpy as np
+    from app.stress.memory import expected_sum
+    block = np.arange(1000, 1000 + 4096, dtype=np.uint64)
+    for flips in range(4):
+        assert int(block.sum(dtype=np.uint64)) == expected_sum(1000, 4096, flips)
+        np.invert(block, out=block)
+
+
+class _StopAfter:
+    def __init__(self, calls):
+        self.calls = calls
+
+    def is_set(self):
+        self.calls -= 1
+        return self.calls < 0
+
+
+def test_memory_worker_checks_every_block_and_counts_wrong_sums(monkeypatch):
+    import multiprocessing as mp
+    from app.stress import memory
+    monkeypatch.setattr(memory, "BLOCK_WORDS", 1024)
+    counts, errors, short = mp.Array("q", 1), mp.Array("q", 1), mp.Value("b", 0)
+    memory._worker(0, 4096, _StopAfter(9), counts, errors, short)           # 4 blocks a pass
+    assert counts[0] >= 8 and errors[0] == 0 and short.value == 0
+    monkeypatch.setattr(memory, "expected_sum", lambda *a: -1)               # every sum wrong: every block counted
+    memory._worker(0, 4096, _StopAfter(5), counts, errors, short)
+    assert errors[0] >= 4
+
+
+def test_memory_stress_mode_reports_its_size_and_stability(tmp_path):
+    clock = Clock()
+    part = FakePart(clock, [300] * 190, workers=8)
+    part.gigabytes = 15.5
+    wl = StressWorkload("memory", minutes=lambda: 3, memory_factory=lambda: part, clock=clock)
+    result = wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock)))
+    assert result.status == "completed" and result.score == 100.0 and part.stopped
+    assert result.metrics["memory_gb"] == (15.5, "GB") and result.metrics["memory_stability"] == (100.0, "%")
+    assert "15.5 GB of RAM checked" in result.note and "MEMORY stable" in result.note
+    assert wl.id == "stress_memory" and "memory_work" in result.series
+
+
+def test_report_shows_memory_stress_tiles():
+    export = _stress_export({"memory_stability": (99.0, "%"), "memory_errors": (1, "count")}, {})
+    export["runs"][0]["benchmark_name"] = "stress_memory"
+    page = render_session_report(export)
+    part = page[page.index("<h2>Stress tests"):]
+    assert "Memory (RAM) stress test" in part and "Memory wrong answers" in part and ">NOT stable</div>" in part
+
+
+def test_memory_stress_goes_with_the_memory():
+    from app.library import attribution as at
+    from tests.test_library_attribution import LAPTOP
+    a = at.attribute("stress_memory", "stress", LAPTOP)
+    assert a["part"] == "memory" and a["library"] and not a["ranked"]

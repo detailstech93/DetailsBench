@@ -22,6 +22,7 @@ MODES = {
     "cpu": ("stress_cpu", "Stress test: CPU"),
     "gpu": ("stress_gpu", "Stress test: GPU"),
     "both": ("stress_cpu_gpu", "Stress test: CPU + GPU together"),
+    "memory": ("stress_memory", "Stress test: memory (RAM)"),
 }
 
 
@@ -55,12 +56,13 @@ class StressWorkload(Workload):
     benchmark_type = "stress"
 
     def __init__(self, mode: str, minutes: Optional[Callable[[], int]] = None, cpu_factory=None, gpu_factory=None,
-                 clock: Callable[[], float] = time.monotonic, tick: float = 1.0):
+                 clock: Callable[[], float] = time.monotonic, tick: float = 1.0, memory_factory=None):
         self.mode = mode
         self.id, self.display_name = MODES[mode]
         self.minutes = minutes or stress_minutes
         self.cpu_factory = cpu_factory
         self.gpu_factory = gpu_factory
+        self.memory_factory = memory_factory
         self.clock = clock
         self.tick = tick
 
@@ -73,7 +75,10 @@ class StressWorkload(Workload):
     fixed_counts = (0, 1)                           # no warm-up, one run: the minutes are the test
 
     def availability(self) -> Tuple[bool, str]:
-        from app.stress import cpu, gpu
+        from app.stress import cpu, gpu, memory
+        if self.mode == "memory":
+            ok, why = memory.available()
+            return (True, f"{self.minutes()} min; {why}") if ok else (False, why)
         parts = []
         if self.mode in ("cpu", "both"):
             ok, why = cpu.available()
@@ -95,6 +100,9 @@ class StressWorkload(Workload):
         from app.stress.cpu import CpuStress
         from app.stress.gpu import GpuStress
         out = {}
+        if self.mode == "memory":
+            from app.stress.memory import MemoryStress
+            out["memory"] = (self.memory_factory or MemoryStress)()
         if self.mode in ("gpu", "both"):
             # the GPU first: it sizes its passes on a quiet machine, before the CPU stress starts
             out["gpu"] = (self.gpu_factory or GpuStress)()
@@ -147,6 +155,9 @@ class StressWorkload(Workload):
         if status != "completed":
             return WorkloadResult(status, error=error, duration_seconds=duration)
         metrics, notes, scores = {"stress_minutes": (float(self.minutes()), "min")}, [], []
+        gigabytes = getattr(running.get("memory"), "gigabytes", None)
+        if gigabytes:
+            metrics["memory_gb"] = (round(gigabytes, 1), "GB")
         judged = self.minutes() >= JUDGE_MINUTES
         series = {}
         for name in running:
@@ -168,8 +179,9 @@ class StressWorkload(Workload):
         if not scores:
             return WorkloadResult("invalid", error="the stress ran too briefly to measure its stability",
                                   duration_seconds=duration)
+        size = f"{gigabytes:.1f} GB of RAM checked; " if gigabytes else ""
         return WorkloadResult("completed", score=min(scores), unit="%", metrics=metrics, duration_seconds=duration,
-                              note=f"Stress: {self.minutes()} min; " + "; ".join(notes), measured_window=measured,
+                              note=f"Stress: {self.minutes()} min; " + size + "; ".join(notes), measured_window=measured,
                               series=series)
 
 

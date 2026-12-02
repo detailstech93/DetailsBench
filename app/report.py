@@ -336,7 +336,7 @@ def _stress_section(export: Mapping) -> str:
     blocks = []
     for name, runs in sorted(by_test.items()):
         title = esc({"stress_cpu": "CPU stress test", "stress_gpu": "GPU stress test",
-                     "stress_cpu_gpu": "CPU + GPU stress test"}.get(name, name))
+                     "stress_cpu_gpu": "CPU + GPU stress test", "stress_memory": "Memory (RAM) stress test"}.get(name, name))
         if not runs:
             blocks.append(f'<div class="game"><h3>{title}</h3><p>No run.</p></div>')
             continue
@@ -354,15 +354,16 @@ def _stress_section(export: Mapping) -> str:
         tiles, unstable = [], False
         minutes = value("stress_minutes")
         judged = minutes is None or minutes >= 3      # a shorter run is mostly the warm-up
-        for part in ("cpu", "gpu"):
+        for part in ("cpu", "gpu", "memory"):
             score, errors = value(f"{part}_stability"), value(f"{part}_errors")
             if score is None and errors is None:
                 continue
             bad = bool(errors) or (judged and score is not None and round(score) < 97)
             unstable = unstable or bad
-            tiles.append((f"{part.upper()} stability", f"{_whole(score)} <span>%</span>" if _whole(score) is not None
+            label = "Memory" if part == "memory" else part.upper()
+            tiles.append((f"{label} stability", f"{_whole(score)} <span>%</span>" if _whole(score) is not None
                           else "<span>not measured</span>", bad))
-            tiles.append((f"{part.upper()} wrong answers", f"{_whole(errors) or 0}", bool(errors)))
+            tiles.append((f"{label} wrong answers", f"{_whole(errors) or 0}", bool(errors)))
         verdict = ('<div class="tile {}"><div class="label">Result</div><div class="value">{}</div></div>'
                    .format("bad" if unstable else "good" if judged else "",
                            "NOT stable" if unstable else "Stable" if judged else "Too short to judge"))

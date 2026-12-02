@@ -80,7 +80,7 @@ KEY_METRICS = [
     (r"mlperf_client.*", [(r"ttft_s", "first token")]),
     (r"blender_benchmark.*", [(r"samples_per_minute@(\w+)", "{}")]),
     (r"sevenzip_fm_benchmark", [(r"compress_rating", "compress"), (r"decompress_rating", "decompress")]),
-    (r"stress_.*", [(r"(cpu|gpu)_stability", "{} stability"), (r"(cpu|gpu)_errors", "{} wrong answers"),
+    (r"stress_.*", [(r"(cpu|gpu|memory)_stability", "{} stability"), (r"(cpu|gpu|memory)_errors", "{} wrong answers"),
                     (r"stress_minutes", "length (min)")]),
 ]
 
