@@ -102,7 +102,8 @@ def test_the_conditions_come_from_the_games_file_and_the_screen(tmp_path):
     folder = tmp_path / "My Games" / "Far Cry 6"
     folder.mkdir(parents=True)
     (folder / "gamerprofile.xml").write_text(PROFILE.replace('DxrShadows="0"', 'DxrShadows="1"'), encoding="utf-8")
-    items = game_conditions(2369390, "1920x1080 at 60 Hz", env={"PCBM_DOCUMENTS": str(tmp_path)})
+    items = game_conditions(2369390, "1920x1080 at 60 Hz", env={"PCBM_DOCUMENTS": str(tmp_path)},
+                            native=lambda: (1920, 1080))
     assert items[:4] == ["Screen mode during the benchmark: 1920x1080 at 60 Hz", "Resolution: 1920x1080",
                          "Window mode: Full screen", "Quality preset: High"]
     assert "Ray traced shadows: On" in items and "Upscaler: Off" in items

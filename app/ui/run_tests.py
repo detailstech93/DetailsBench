@@ -113,6 +113,7 @@ class PresetBox(QGroupBox):
         self.games, self.offered, self.gpu = games, offered, gpu
         from app.games import screen_modes
         self.screens = screen_modes.resolutions()    # None: unknown, every resolution offered
+        hint = screen_modes.bigger_hint(self.screens, screen_modes.native_size(), screen_modes.screen_adapter())
         self.per_game: Dict[str, presets.GamePreset] = {app_id: initial for app_id, _ in games}
         self.all_preset = initial
         form = QFormLayout(self)
@@ -128,12 +129,16 @@ class PresetBox(QGroupBox):
         self.which.currentIndexChanged.connect(self._target_changed)
         self.combos: Dict[str, QComboBox] = {}
         self.rows: Dict[str, QLabel] = {}
+        self.bigger = QLabel(hint or "")             # owner 2026-12-02: 1440p / 4K on a smaller screen
+        self.bigger.setWordWrap(True)
+        self.bigger.setVisible(bool(hint))
         for key in self.KEYS:
             combo = QComboBox()
             combo.currentIndexChanged.connect(lambda _=0, k=key: self._changed(k))
             label = QLabel(self.NAMES[key] + ":")
             form.addRow(label, combo)
             self.combos[key], self.rows[key] = combo, label
+        form.addRow(self.bigger)
         if gpu:
             card = QLabel(f"Graphics card: {gpu}. Only what it can run and what the game has are offered.")
             card.setStyleSheet("color: palette(placeholder-text);")

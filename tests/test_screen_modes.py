@@ -79,3 +79,30 @@ def test_a_proton_game_s_modes_match_the_position_cyberpunk_saved():
     positions = screen_positions(data, sizes)
     assert positions["1920x1080"] == 15 and positions["1280x720"] == 3
     assert screen_modes.proton_modes("Screen 0: no modes") is None
+
+
+def test_screen_own_size_from_xrandr_is_the_preferred_mode_not_a_bigger_one():
+    from app.games.screen_modes import native_from_xrandr
+    text = ("Screen 0: minimum 16 x 16, current 3840 x 2160, maximum 32767 x 32767\n"
+            "HDMI-1 connected 1920x1080+1920+0\n   1920x1080     60.00 +  50.00\n   1280x720      60.00\n"
+            "eDP-1 connected primary 3840x2160+0+0\n   3840x2160     60.00*\n   1920x1080     60.00 +\n")
+    assert native_from_xrandr(text) == (1920, 1080)          # the primary's preferred mode, not its scaled one
+    assert native_from_xrandr("HDMI-1 disconnected\n") is None
+
+
+def test_bigger_than_the_screen_hint_names_the_dsr_factor_or_vsr():
+    from app.games.screen_modes import bigger_hint, drawn_bigger, dsr_factor
+    full_hd = {(1920, 1080), (1280, 720)}
+    hint = bigger_hint(full_hd, (1920, 1080), "NVIDIA GeForce RTX 4070", "win32")
+    assert "this screen is 1920x1080" in hint and "1.78x (2560x1440), 4.00x (3840x2160)" in hint
+    assert "Virtual Super Resolution" in bigger_hint(full_hd, (1920, 1080), "AMD Radeon(TM) Graphics", "win32")
+    assert "no setting" in bigger_hint(full_hd, (1920, 1080), "Intel(R) UHD Graphics", "win32")
+    assert "not built for Linux" in bigger_hint(full_hd, (1920, 1080), None, "linux")
+    assert bigger_hint(full_hd | {(2560, 1440), (3840, 2160)}, (1920, 1080), "NVIDIA", "win32") is None
+    assert bigger_hint(None, None, "NVIDIA", "win32") is None                   # screens unknown: nothing hidden
+    wide = bigger_hint({(2560, 1600)}, (2560, 1600), "NVIDIA", "win32")          # 1440p fits; 4K is another shape
+    assert "3840x2160 cannot be reached with DSR" in wide and "2560x1440" not in wide and "DSR - Factors" not in wide
+    assert dsr_factor((3840, 2160), (2560, 1440)) == 2.25 and dsr_factor((3840, 2160), (2560, 1600)) is None
+    assert drawn_bigger("3840x2160 at 60 Hz", (1920, 1080)) == (
+        " (drawn bigger than the screen's own 1920x1080 and scaled down to it: DSR / VSR)")
+    assert drawn_bigger("1920x1080 at 60 Hz", (1920, 1080)) == "" and drawn_bigger("3840x2160", None) == ""
