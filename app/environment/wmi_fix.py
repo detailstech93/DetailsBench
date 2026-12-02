@@ -15,6 +15,7 @@ It ends itself when the app closes or leaves the file "stop".
 import json
 import logging
 import os
+import subprocess
 import sys
 import threading
 import time
@@ -30,6 +31,52 @@ MEASURE_SECONDS = 3.0
 TRIES = 2
 SETTLE_SECONDS = 10.0
 ANSWER_SECONDS = 60.0
+# owner 2026-12-02 (only this service, and never when the tests run on an Intel graphics card): it keeps WmiPrvSE
+# busy while it runs (Intel's forum, staff confirmed; on this PC ending the host helped only with it stopped). The
+# helper stops it for a session and starts it again when the run ends, or when the app closes
+BUSY_MAKERS = ("IntelGraphicsSoftwareService",)
+STOP_SECONDS = 20.0
+
+
+def _service_status(name: str) -> Optional[str]:
+    try:
+        import psutil
+        return psutil.win_service_get(name).status()
+    except Exception:
+        return None
+
+
+def pause_services(run=subprocess.run, status=_service_status, sleep=time.sleep, names=BUSY_MAKERS) -> List[str]:
+    """Stop the running ones (sc.exe stop); the names stopped."""
+    stopped = []
+    for name in names:
+        if status(name) != "running":
+            continue
+        try:
+            run(["sc.exe", "stop", name], capture_output=True, timeout=30)
+        except Exception as e:
+            logger.warning("Could not stop %s: %s", name, e)
+            continue
+        waited = 0.0
+        while status(name) != "stopped" and waited < STOP_SECONDS:
+            sleep(0.5)
+            waited += 0.5
+        if status(name) == "stopped":
+            stopped.append(name)
+        else:
+            logger.warning("%s did not stop", name)
+    return stopped
+
+
+def resume_services(names, run=subprocess.run) -> List[str]:
+    started = []
+    for name in names:
+        try:
+            run(["sc.exe", "start", name], capture_output=True, timeout=30)
+            started.append(name)
+        except Exception as e:
+            logger.warning("Could not start %s again: %s", name, e)
+    return started
 
 
 def _wmi_path() -> str:
@@ -92,22 +139,39 @@ def end_and_check(ps=None, sleep=time.sleep, path: Optional[str] = None) -> dict
     return {"ended": ended, "tries": tries, "back": back}
 
 
-def serve(app_pid: int, folder: Path, ps=None, sleep=time.sleep, every: float = 0.5) -> None:
-    """The elevated helper: answers each "ask" until the app closes or leaves "stop"."""
+def serve(app_pid: int, folder: Path, ps=None, sleep=time.sleep, every: float = 0.5,
+          pause=None, resume=None) -> None:
+    """The elevated helper: answers each "ask" until the app closes or leaves "stop". The ask's text is one of three
+    fixed words: "" ends a busy WMI host, "pause" stops BUSY_MAKERS, "resume" starts again what it stopped (also
+    done when it ends)."""
     if ps is None:
         import psutil as ps
+    pause, resume = pause or pause_services, resume or resume_services
     ask, done, stop = folder / "ask", folder / "done.json", folder / "stop"
-    while ps.pid_exists(app_pid) and not stop.exists():
-        if ask.exists():
-            try:
-                ask.unlink()
-            except OSError:
-                pass
-            result = end_and_check(ps, sleep)
-            tmp = folder / "done.tmp"
-            tmp.write_text(json.dumps(result), encoding="utf-8")
-            os.replace(tmp, done)
-        sleep(every)
+    paused: List[str] = []
+    try:
+        while ps.pid_exists(app_pid) and not stop.exists():
+            if ask.exists():
+                try:
+                    what = ask.read_text(encoding="utf-8").strip()
+                    ask.unlink()
+                except OSError:
+                    what = ""
+                if what == "pause":
+                    paused += [n for n in pause() if n not in paused]
+                    result = {"paused": paused}
+                elif what == "resume":
+                    result = {"resumed": resume(paused)}
+                    paused = []
+                else:
+                    result = end_and_check(ps, sleep)
+                tmp = folder / "done.tmp"
+                tmp.write_text(json.dumps(result), encoding="utf-8")
+                os.replace(tmp, done)
+            sleep(every)
+    finally:
+        if paused:
+            resume(paused)
 
 
 class Fixer:
@@ -126,6 +190,8 @@ class Fixer:
         self.outcome = None                 # the helper's end (app/frames/elevated.ElevatedOutcome)
         self.wanted = False                 # this session's person chose "Fix and run": fix before each test too
         self.gave_up = False                # it came back after TRIES tries: not tried again in this session
+        self.paused: List[str] = []         # BUSY_MAKERS the helper stopped for this run
+        self.pause_checked = False          # this session's pause was decided (once per session)
 
     def running(self) -> bool:
         return self._thread is not None and self._thread.is_alive() and self._started.is_set()
@@ -162,6 +228,9 @@ class Fixer:
         return self.running()
 
     def fix(self) -> Optional[dict]:
+        return self.command("")
+
+    def command(self, what: str) -> Optional[dict]:
         if not self.running():
             return None
         done = self.folder / "done.json"
@@ -169,7 +238,7 @@ class Fixer:
             done.unlink()
         except OSError:
             pass
-        (self.folder / "ask").write_text("", encoding="utf-8")
+        (self.folder / "ask").write_text(what, encoding="utf-8")
         end = self.clock() + ANSWER_SECONDS
         while self.clock() < end:
             if done.exists():
@@ -212,14 +281,17 @@ def fix_now(now: dict, measure=None) -> str:
             "Stuck WMI host", "not ended: the Windows administrator prompt was declined", False,
             "end WmiPrvSE.exe in Task Manager, or update / remove the program that leaves it busy"))
         return text
+    paused = pause_once(f)
+    if paused:
+        now.setdefault("items", []).append(conditions._item("Intel Graphics Software", paused, True))
     result = f.fix()
     if not result or not result.get("ended"):
-        return f"No busy {STUCK_WMI} now; one that gets stuck is ended before each test."
+        return _join(paused, f"No busy {STUCK_WMI} now; one that gets stuck is ended before each test.")
     said = describe(result)
     if result.get("back"):
         f.gave_up = True
         now.setdefault("items", []).append(conditions._item("Stuck WMI host", said, False, BACK_ADVICE))
-        return said[0].upper() + said[1:]
+        return _join(paused, said)
     before = now.get("other_cpu_idle")
     after = (measure or (lambda: conditions.other_rest(reads=10)))()
     items = [i for i in now.get("items", []) if i.get("name") != "Other programs at rest"]
@@ -230,14 +302,55 @@ def fix_now(now: dict, measure=None) -> str:
             + (f"{before:.1f}% -> {after[0]:.1f}%" if before is not None and after else "measured again"))
     items.append(conditions._item("Stuck WMI host", text, True))
     now["items"] = items
-    return text
+    return _join(paused, text)
+
+
+def _join(*parts: str) -> str:
+    text = "; ".join(p for p in parts if p)
+    return text[:1].upper() + text[1:]
+
+
+def tests_on_intel_gpu(names=None) -> bool:
+    """Every graphics card of the PC is Intel's (integrated or Arc): its tests run on one (unknown: so too)."""
+    if names is None:
+        from app.system_info import get_gpu_names
+        names = get_gpu_names()
+    return not names or all("intel" in n.lower() for n in names)
+
+
+def pause_once(f: "Fixer", intel=None) -> str:
+    """Once a session: stop BUSY_MAKERS unless the tests run on an Intel graphics card; the line for the report."""
+    if f.pause_checked or not f.running():
+        return ""
+    f.pause_checked = True
+    if f.paused:
+        return ""
+    if (intel or tests_on_intel_gpu)():
+        return ("Intel Graphics Software left running: the tests run on an Intel graphics card (it keeps "
+                f"{STUCK_WMI} busy, about 4% of the CPU)")
+    result = f.command("pause") or {}
+    f.paused = list(result.get("paused") or [])
+    return ("Intel Graphics Software's service stopped for the run (it keeps " + STUCK_WMI + " busy); it is started "
+            "again when the run ends") if f.paused else ""
+
+
+def after_run(line_done: bool) -> None:
+    """A run ended (the Tests screen): with no test left in line, start again what the helper stopped."""
+    f = _FIXER
+    if f is None or not line_done:
+        return
+    f.pause_checked = False
+    if f.paused:
+        result = f.command("resume")
+        logger.info("Started again after the run: %s", (result or {}).get("resumed", f.paused))
+        f.paused = []
 
 
 def ask_start(parent, title: str, text: str, now: Optional[dict], ask_plain, platform: str = sys.platform) -> bool:
     """The question before a session started at the PC (owner 2026-12-02: always, also when nothing is busy yet, so
     the choice is made while the person is there): on Windows "Fix and run" when the rest check saw a busy WMI host,
     else "Run, fix if needed"; elsewhere the panel's own Yes / No (ask_plain)."""
-    fixer().wanted = fixer().gave_up = False
+    fixer().wanted = fixer().gave_up = fixer().pause_checked = False
     if platform != "win32":
         return ask_plain(text)
     from app.ui.long_question import ask_buttons
@@ -257,7 +370,7 @@ def choose_remote(fix: bool) -> str:
     """A start from the phone: the page's "fix" box. Nobody may be at the PC, so the Windows prompt is not waited
     for: the fix works once someone presses Yes there (or at once when an earlier start already did)."""
     f = fixer()
-    f.wanted, f.gave_up = bool(fix), False
+    f.wanted, f.gave_up, f.pause_checked = bool(fix), False, False
     if not fix or f.running():
         return ""
     from app.elevation import is_elevated       # the app runs as administrator: Windows does not ask again
@@ -279,14 +392,17 @@ def before_test(cool, stop, say) -> str:
 def fix_before_test() -> str:
     """Between tests, when the person chose "Fix and run": end a busy WMI host; the line for the run's note."""
     f = fixer()
-    if not f.wanted or f.gave_up or not f.running():
+    if not f.wanted or not f.running():
         return ""
+    paused = pause_once(f)                  # a start from the phone: its first test
+    if f.gave_up:
+        return paused
     result = f.fix()
     if not result or not result.get("ended"):
-        return ""
+        return paused
     if result.get("back"):
         f.gave_up = True
-    return describe(result)
+    return "; ".join(p for p in (paused, describe(result)) if p)
 
 
 BACK_ADVICE = "close Intel Graphics Software or stop its service (IntelGraphicsSoftwareService), then run again"

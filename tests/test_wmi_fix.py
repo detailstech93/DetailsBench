@@ -6,6 +6,7 @@ import threading
 from app.environment import conditions, wmi_fix
 from app.environment.conditions import timed_check     # the real one: conftest stubs conditions.timed_check
 from app.environment.wmi_fix import ask_start          # the real one: conftest stubs it too
+from app.environment.wmi_fix import pause_services, tests_on_intel_gpu   # real ones (conftest stubs)
 
 
 class Src:
@@ -104,8 +105,10 @@ def test_fix_and_run_ends_the_host_measures_again_and_keeps_the_new_rest(tmp_pat
         said = wmi_fix.fix_now(now, measure=lambda: (1.5, {}))
         assert "Ended a stuck WmiPrvSE.exe (4.1% of the CPU)" in said and "8.0% -> 1.5%" in said
         assert now["other_cpu_idle"] == 1.5
-        assert [i["name"] for i in now["items"]] == ["Other programs at rest", "Stuck WMI host"]
-        assert now["items"][0]["ok"]
+        # conftest: an Intel-only PC, so its service is left running and said so
+        assert [i["name"] for i in now["items"]] == ["Intel Graphics Software", "Other programs at rest",
+                                                     "Stuck WMI host"]
+        assert now["items"][1]["ok"]
         assert wmi_fix.fix_before_test() == ""          # asked again before a test: nothing busy any more
         f.wanted = False
         assert wmi_fix.fix_before_test() == ""                                             # "Run": never
@@ -204,7 +207,7 @@ def test_a_host_that_comes_back_is_tried_twice_then_named_and_left_alone(tmp_pat
     monkeypatch.setattr(wmi_fix, "_FIXER", f)
     now = {"other_cpu_idle": 7.6, "items": []}
     assert "came back" in wmi_fix.fix_now(now)
-    assert now["other_cpu_idle"] == 7.6 and not now["items"][0]["ok"]       # nothing claimed fixed
+    assert now["other_cpu_idle"] == 7.6 and not now["items"][-1]["ok"]      # nothing claimed fixed
     assert wmi_fix.fix_before_test() == ""                                  # not tried again this session
     f.wanted, f.gave_up = True, False
     assert "came back" in wmi_fix.fix_before_test() and f.gave_up
@@ -257,3 +260,60 @@ def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
     resting(window, [], panel)(5)
     rest_done(window)
     assert page.busy
+
+
+def test_the_intel_service_is_stopped_only_when_running_and_counted_only_when_it_stopped():
+    states = {"IntelGraphicsSoftwareService": ["running", "running", "stopped", "stopped"], "Quiet": ["stopped"],
+              "Stubborn": ["running"] * 100}
+    ran = []
+    status = lambda n: states[n].pop(0) if len(states[n]) > 1 else states[n][0]
+    run = lambda args, **kw: ran.append(args)
+    names = ("IntelGraphicsSoftwareService", "Quiet", "Stubborn")
+    assert pause_services(run=run, status=status, sleep=lambda s: None, names=names) == ["IntelGraphicsSoftwareService"]
+    assert ran == [["sc.exe", "stop", "IntelGraphicsSoftwareService"], ["sc.exe", "stop", "Stubborn"]]
+
+
+def test_the_helper_pauses_resumes_and_starts_again_what_it_stopped_when_it_ends(tmp_path):
+    started = []
+    turns = iter([True, True, False])
+
+    def pause():
+        (tmp_path / "ask").write_text("resume")         # the next ask
+        return ["IntelGraphicsSoftwareService"]
+    (tmp_path / "ask").write_text("pause")
+    wmi_fix.serve(99, tmp_path, PS([], alive=lambda: next(turns)), sleep=lambda s: None, pause=pause,
+                  resume=lambda names: started.append(list(names)) or list(names))
+    assert json.loads((tmp_path / "done.json").read_text()) == {"resumed": ["IntelGraphicsSoftwareService"]}
+    assert started == [["IntelGraphicsSoftwareService"]]            # once: not again when it ends
+
+    started.clear()
+    turns = iter([True, False])                                     # the app closed mid-run
+    (tmp_path / "ask").write_text("pause")
+    wmi_fix.serve(99, tmp_path, PS([], alive=lambda: next(turns)), sleep=lambda s: None,
+                  pause=lambda: ["IntelGraphicsSoftwareService"], resume=lambda n: started.append(list(n)))
+    assert started == [["IntelGraphicsSoftwareService"]]
+
+
+def test_tests_on_an_intel_card_only_when_every_card_is_intel(monkeypatch):
+    import app.system_info as si
+    monkeypatch.setattr(si, "get_gpu_names", lambda: None)
+    assert tests_on_intel_gpu(["Intel(R) Arc(TM) Graphics"])
+    assert tests_on_intel_gpu() and tests_on_intel_gpu([])          # unknown: the service is left alone
+    assert not tests_on_intel_gpu(["Intel(R) UHD Graphics 770", "NVIDIA GeForce RTX 4090"])
+
+
+def test_the_service_is_paused_once_unless_intel_and_started_again_when_the_line_ends(tmp_path, monkeypatch):
+    f = wmi_fix.Fixer(tmp_path, launch=lambda *a, **k: None, sleep=lambda s: None)
+    monkeypatch.setattr(wmi_fix, "_FIXER", f)
+    monkeypatch.setattr(f, "running", lambda: True)
+    asked = []
+    monkeypatch.setattr(f, "command", lambda what: asked.append(what) or (
+        {"paused": ["IntelGraphicsSoftwareService"]} if what == "pause" else {"resumed": []}))
+    assert "left running" in wmi_fix.pause_once(f, intel=lambda: True) and asked == []
+    f.pause_checked = False
+    assert "stopped for the run" in wmi_fix.pause_once(f, intel=lambda: False)
+    assert wmi_fix.pause_once(f, intel=lambda: False) == "" and asked == ["pause"]     # once a session
+    wmi_fix.after_run(False)                        # tests still in line
+    assert asked == ["pause"] and f.paused
+    wmi_fix.after_run(True)
+    assert asked == ["pause", "resume"] and f.paused == [] and not f.pause_checked
