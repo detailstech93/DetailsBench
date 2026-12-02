@@ -318,20 +318,32 @@ def _busy_readings(run: Mapping, parts, scene: bool = False) -> Optional[tuple]:
         busy = {t for t, v in load.items() if v >= BUSY_LOAD}
     if len(busy) < 5:
         return None
+    import bisect
+    times = sorted(load)
+    gaps = sorted(b - a for a, b in zip(times, times[1:])) or [1.0]
+    step = gaps[len(gaps) // 2]         # 1 s, or ~3 s once a long run's readings were thinned out
+
+    def on(t):
+        """A reading taken while the part was busy: the load point nearest in time is busy (each reading of a
+        thinned-out run has its own times, owner 2026-12-02: Cinebench's power matched none of its load times)."""
+        i = bisect.bisect_left(times, t)
+        near = min((times[j] for j in (i - 1, i) if 0 <= j < len(times)), key=lambda x: abs(x - t))
+        return abs(near - t) <= step / 2 + 0.6 and near in busy
+
     readings = {}
     for name in series:
         if not str(name).startswith("tel_"):
             continue
-        values = [v for t, v in points(name).items() if t in busy]
+        values = [v for t, v in points(name).items() if on(t)]
         if values:
             readings[f"{name}_avg"] = {"mean": sum(values) / len(values)}
             readings[f"{name}_min"] = {"min": min(values)}
             readings[f"{name}_max"] = {"max": max(values)}
-    power = [v for t, v in points("tel_cpu_package_power").items() if t in busy]
+    power = [v for t, v in points("tel_cpu_package_power").items() if on(t)]
     if "cpu" in parts and "tel_cpu_power_limit" not in series and len(power) >= 30 and max(power) > 0:
         top = max(power)
         readings["tel_cpu_power_steady_share"] = {"mean": 100.0 * sum(v >= 0.97 * top for v in power) / len(power)}
-    return readings, len(busy), len(load)
+    return readings, round(len(busy) * step), round(len(load) * step)        # seconds, not readings
 
 
 def _during_test(run: Mapping, metrics: Mapping, scene: bool = False) -> str:

@@ -584,3 +584,14 @@ def test_a_drive_test_file_left_by_a_closed_app_is_removed_but_never_one_in_use(
         drive._IN_USE.discard(str(left))
     assert drive.remove_leftover(str(tmp_path)) == 1000 and not left.exists()
     assert (tmp_path / "other.bin").exists() and drive.remove_leftover(str(tmp_path)) == 0
+
+
+def test_busy_readings_match_a_thinned_out_runs_readings_by_nearest_time():
+    """A long run's readings are thinned to one every ~3 s, each series with its own times (Cinebench 2026, session
+    168: its power matched none of its load times, and the report said the CPU was not measured)."""
+    from app.report import _busy_readings
+    load = [[1.2 + 3 * i, 99.0 if 5 <= i < 95 else 10.0] for i in range(100)]
+    power = [[0.7 + 3 * i, 120.0 if 5 <= i < 95 else 30.0] for i in range(100)]
+    run = {"series": {"tel_cpu_load": {"points": load}, "tel_cpu_package_power": {"points": power}}}
+    readings, busy, total = _busy_readings(run, ["cpu"])
+    assert readings["tel_cpu_package_power_avg"]["mean"] == 120.0 and (busy, total) == (270, 300)
