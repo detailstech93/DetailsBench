@@ -179,7 +179,9 @@ class StressWorkload(Workload):
         if not scores:
             return WorkloadResult("invalid", error="the stress ran too briefly to measure its stability",
                                   duration_seconds=duration)
-        size = f"{gigabytes:.1f} GB of RAM checked; " if gigabytes else ""
+        total = getattr(running.get("memory"), "total_gb", None)
+        share = f" ({100 * gigabytes / total:.0f} % of {total:.0f} GB)" if gigabytes and total else ""
+        size = f"{gigabytes:.1f} GB of RAM checked{share}; " if gigabytes else ""
         return WorkloadResult("completed", score=min(scores), unit="%", metrics=metrics, duration_seconds=duration,
                               note=f"Stress: {self.minutes()} min; " + size + "; ".join(notes), measured_window=measured,
                               series=series)

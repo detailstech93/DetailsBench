@@ -271,12 +271,12 @@ def test_memory_worker_counts_each_wrong_word_and_repairs_it(monkeypatch):
 def test_memory_stress_mode_reports_its_size_and_stability(tmp_path):
     clock = Clock()
     part = FakePart(clock, [300] * 190, workers=8)
-    part.gigabytes = 15.5
+    part.gigabytes, part.total_gb = 15.5, 31.0
     wl = StressWorkload("memory", minutes=lambda: 3, memory_factory=lambda: part, clock=clock)
     result = wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock)))
     assert result.status == "completed" and result.score == 100.0 and part.stopped
     assert result.metrics["memory_gb"] == (15.5, "GB") and result.metrics["memory_stability"] == (100.0, "%")
-    assert "15.5 GB of RAM checked" in result.note and "MEMORY stable" in result.note
+    assert "15.5 GB of RAM checked (50 % of 31 GB)" in result.note and "MEMORY stable" in result.note
     assert wl.id == "stress_memory" and "memory_work" in result.series
 
 
@@ -293,3 +293,19 @@ def test_memory_stress_goes_with_the_memory():
     from tests.test_library_attribution import LAPTOP
     a = at.attribute("stress_memory", "stress", LAPTOP)
     assert a["part"] == "memory" and a["library"] and not a["ranked"]
+
+
+def test_memory_run_is_void_when_its_buffer_leaves_the_ram(monkeypatch):
+    import psutil
+    from types import SimpleNamespace
+    from app.stress.memory import MemoryStress
+    stress = MemoryStress(2, 2 * 64 * 2 ** 20)                              # 64 MB a worker, never started
+    stress._procs = [SimpleNamespace(pid=1, is_alive=lambda: True), SimpleNamespace(pid=2, is_alive=lambda: True)]
+    held = {1: 64 * 2 ** 20, 2: 10 * 2 ** 20}
+    monkeypatch.setattr(psutil, "Process", lambda pid: SimpleNamespace(
+        memory_info=lambda: SimpleNamespace(rss=held[pid])))
+    assert stress.alive() == 2 and stress.failure is None                    # worker 2 still filling its buffer
+    stress._counts[0] = stress._counts[1] = 1
+    assert stress.alive() == 0 and "left the RAM" in stress.failure and stress.total_gb > 0
+    held[2] = 64 * 2 ** 20
+    assert stress.alive() == 0                                               # stays void
