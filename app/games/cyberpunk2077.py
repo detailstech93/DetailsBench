@@ -365,6 +365,11 @@ def plan(
     return changes, refused
 
 
+# full screen draws at the screen's own mode, so that mode during the benchmark must be the chosen resolution, or no
+# run counts (app/ui/frame_capture_panel.wrong_screen). Owner 2026-12-03: Shadow of the Tomb Raider left exclusive
+# full screen on its own and drew at the desktop's 1920x1080 while 2560x1440 was chosen, and it was stored as 1440p
+SCREEN_SHOWS_RESOLUTION = True
+
 def apply(data, changes: List[Change]) -> dict:
     out = copy.deepcopy(data)
 

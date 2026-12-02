@@ -190,8 +190,9 @@ def settings_problem(rec) -> Optional[str]:
 
 
 def wrong_screen(forced, capture) -> Optional[str]:
-    """Why the runs did not use the chosen resolution, for a game whose screen shows it (Borderlands 3 in
-    Fullscreen, owner 2026-11-17); None when it matched or cannot be told (screen mode unknown)."""
+    """Why the runs did not use the chosen resolution, for a game whose screen shows it (the five games in full
+    screen: Borderlands 3 2026-11-17, the others 2026-12-03); None when it matched or cannot be told (screen mode
+    unknown)."""
     want = (getattr(forced, "requested", None) or {}).get("resolution")
     mod = getattr(getattr(forced, "adapter", None), "module", None)
     mode = getattr(capture, "display_mode", None)

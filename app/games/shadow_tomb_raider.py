@@ -61,6 +61,11 @@ plan = partial(_rt.plan, spec=SETTINGS)
 apply = partial(_rt.apply, spec=SETTINGS)
 verify = partial(_rt.verify, spec=SETTINGS)
 
+# full screen draws at the screen's own mode, so that mode during the benchmark must be the chosen resolution, or no
+# run counts (app/ui/frame_capture_panel.wrong_screen). Owner 2026-12-03: Shadow of the Tomb Raider left exclusive
+# full screen on its own and drew at the desktop's 1920x1080 while 2560x1440 was chosen, and it was stored as 1440p
+SCREEN_SHOWS_RESOLUTION = True
+
 
 # The game's own result: Documents\Shadow of the Tomb Raider\SOTTR_<PC>_<date>.txt (NucBox K10, 2026-11-13: "Average
 # Benchmark Statistics ... Average FPS: 32.7"). Its Min FPS reads 0.0 (the load), so only the average is taken.
