@@ -39,6 +39,7 @@ class RunState:
     fraction: float = 0.0           # of the run going on now (a stress test knows it from its minutes)
     share: Optional[float] = None   # a download: the part done (0..1), with no runs
     marks: Optional[Dict[str, str]] = None  # a plan: test id -> running / ok / failed / skipped (the dots)
+    order: Optional[List[str]] = None       # a plan: the tests in the order they run (the number in each dot)
 
 
 def with_install_dot(state: RunState, test_id: Optional[str]) -> RunState:
@@ -697,12 +698,15 @@ class TestsPage(QWidget):
                               "Adds this test to the run going on: it runs after its tests, with its numbers of "
                               "runs, in the same report." if queue else "")
 
-    def show_marks(self, marks: Optional[Dict[str, str]]):
+    def show_marks(self, marks: Optional[Dict[str, str]], order: Optional[List[str]] = None):
         """A dot by each test of a plan (owner, 2026-10-22): green blinking while it runs, green when it has a score,
         red when it failed, grey when skipped; the others have none. Kept after the run until the next one."""
         if marks is None:
             return
         self.marks = dict(marks)
+        if order is not None:
+            self.order = list(order)        # kept after the run, like the dots
+        places = {wid: n for n, wid in enumerate(getattr(self, "order", []), 1)}
         for test_id, mark in list(marks.items()):
             if mark == "installing":
                 for other in getattr(self, "siblings", {}).get(test_id, []):
@@ -721,9 +725,10 @@ class TestsPage(QWidget):
                     entry = self.entry(test_id)
                     button.setEnabled(entry is not None and self.can_queue(entry))
             color = MARK_COLOR.get(mark) if not blinks or lit else None
-            item.setIcon(0, _dot(color) if color else _dot(None) if blinks else QIcon())
+            place = places.get(test_id) if mark else None
+            item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else QIcon())
             if mark:
-                item.setToolTip(0, MARK_TEXT[mark])
+                item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
             if blinks and test_id != self.scrolled_to:
                 self.tree.scrollToItem(item)       # follow the run once per test; the owner can still scroll away
                 self.scrolled_to = test_id
@@ -731,7 +736,7 @@ class TestsPage(QWidget):
     def refresh_progress(self):
         state = self.get_state()
         line = self.waiting() if state.running else {}
-        self.show_marks({**line, **(state.marks or {})} if line else state.marks)
+        self.show_marks({**line, **(state.marks or {})} if line else state.marks, state.order)
         if self.started_at is not None:
             self.elapsed_label.setText(elapsed_text(time.monotonic() - self.started_at))
         if state.running:
@@ -772,26 +777,35 @@ MARK_COLOR = {"running": "#2e7d32", "installing": "#1e88e5", "ok": "#2e7d32", "f
               "queued": "#f9a825"}
 MARK_TEXT = {"running": "Running now", "installing": "Downloading or installing now", "ok": "Done: it has a score", "failed": "Failed: no score (see the report)",
              "skipped": "Skipped", "queued": "In line: runs after the tests before it"}
-_DOTS: Dict[Optional[str], QIcon] = {}
+_DOTS: Dict[tuple, QIcon] = {}
 
 
-def _dot(color: Optional[str]) -> QIcon:
-    """A round dot (None: an empty one of the same size, so the name does not jump while it blinks)."""
-    if color not in _DOTS:
-        from PySide6.QtGui import QColor, QPainter, QPixmap
-        pix = QPixmap(12, 12)
+def _dot(color: Optional[str], place: Optional[int] = None) -> QIcon:
+    """A round dot (None: an empty one of the same size, so the name does not jump while it blinks), with the
+    test's place in the run in it (owner 2026-12-02: to see the order)."""
+    if (color, place) not in _DOTS:
+        from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
+        size = 16 if place else 12
+        pix = QPixmap(size, size)
         pix.fill(Qt.transparent)
         if color:
             painter = QPainter(pix)
             painter.setRenderHint(QPainter.Antialiasing)
             painter.setBrush(QColor(color))
             painter.setPen(Qt.NoPen)
-            painter.drawEllipse(1, 1, 10, 10)
+            painter.drawEllipse(1, 1, size - 2, size - 2)
+            if place:
+                font = QFont()
+                font.setPixelSize(10 if place < 10 else 8)
+                font.setBold(True)
+                painter.setFont(font)
+                painter.setPen(QColor("#ffffff"))
+                painter.drawText(pix.rect(), Qt.AlignCenter, str(place))
             painter.end()
         icon = QIcon(pix)
         icon.addPixmap(pix, QIcon.Disabled)     # the rows are locked during a run; keep the colour, not grey
-        _DOTS[color] = icon
-    return _DOTS[color]
+        _DOTS[(color, place)] = icon
+    return _DOTS[(color, place)]
 
 
 def _brush(color: str):

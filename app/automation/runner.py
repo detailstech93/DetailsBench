@@ -169,6 +169,13 @@ class AutomationRunner:
         self.queued_ids: List[str] = []             # every test queued so (for its "In line" dot)
         self._closed = False                        # the plan has ended: nothing more can be queued
 
+    def order(self) -> List[str]:
+        """The tests' places in the run (owner 2026-12-02: a number in each dot): the plan, then the line."""
+        with self._queue_lock:
+            waiting = [p.workload.id for p in self._queued]
+        ids = [p.workload.id for p in self.plan]
+        return ids + [w for w in waiting if w not in ids]
+
     def marks(self) -> Dict[str, str]:
         """Each test the plan has reached, for the dot on the Tests screen (owner, 2026-10-22): "running" (the test
         going on, or next during a pause), then "ok" (it has a score), "failed" (no score) or "skipped". Tests not

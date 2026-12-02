@@ -4,7 +4,7 @@ holds a pattern made from its own position and the pass, so a block read back wr
 caught. The OS cache is bypassed (Windows FILE_FLAG_NO_BUFFERING + WRITE_THROUGH, Linux O_DIRECT), so the drive
 itself is read and written, not the RAM.
 
-A drive wears with what is written (its TBW), so each pass writes the file once and reads and checks it three
+A drive wears with what is written (its TBW), so each pass writes the file once and reads and checks it ten
 times (reading heats it as well, without wear); the note says how much was written. The app deletes only the test
 file, which it created, when the test ends.
 """
@@ -17,12 +17,35 @@ from pathlib import Path
 from typing import Optional
 
 BLOCK = 64 * 1024 * 1024
-READS_PER_WRITE = 3
+READS_PER_WRITE = 10      # owner 2026-12-02: the drive stays busy and hot with far less wear (writes ~1/11)
+THREADS = 4         # owner 2026-12-02: one thread left the drive idle while it made and checked a block (19 % busy)
 MAX_BYTES = 16 * 1024 ** 3
 SHARE_OF_FREE = 0.2                     # of the drive's free space, never more than MAX_BYTES
 MIN_FREE_LEFT = 4 * 1024 ** 3           # the test does not start with less free space than this left over
 FILE_NAME = "pcbm_drive_stress.bin"
 ALL_BITS = 2 ** 64 - 1
+_IN_USE: set = set()                    # test files a drive test of this app is using now
+
+
+def remove_leftover(folder: Optional[str] = None) -> int:
+    """Delete the test file a drive test left when the app was closed half way (owner 2026-12-02: looked for at
+    each scan of the apps). Only this test's own file, by its fixed name, and never while a test uses it (Windows
+    also refuses: the test holds it open). The bytes freed; 0 when there was none."""
+    if folder is None:
+        from app.paths import get_data_dir
+        folder = str(get_data_dir())
+    path = Path(folder) / FILE_NAME
+    if str(path) in _IN_USE:
+        return 0
+    try:
+        size = path.stat().st_size
+        path.unlink()
+    except OSError:
+        return 0
+    import logging
+    logging.getLogger(__name__).info("Removed a drive test file left by a test cut short: %s (%.1f GB)", path,
+                                     size / 1024 ** 3)
+    return size
 
 
 def test_size(free_bytes: int) -> int:
@@ -60,8 +83,9 @@ class _File:
             k32.SetFilePointerEx.argtypes = [wintypes.HANDLE, ctypes.c_longlong, ctypes.c_void_p, wintypes.DWORD]
             k32.CloseHandle.argtypes = [wintypes.HANDLE]
             self.k32, self.ct, self.wt = k32, ctypes, wintypes
-            # GENERIC_READ | GENERIC_WRITE, OPEN_ALWAYS, FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH
-            self.handle = k32.CreateFileW(path, 0xC0000000, 0, None, 4, 0x20000000 | 0x80000000, None)
+            # GENERIC_READ | GENERIC_WRITE, shared with the test's other threads (never FILE_SHARE_DELETE: nothing
+            # can delete it while in use), OPEN_ALWAYS, FILE_FLAG_NO_BUFFERING | FILE_FLAG_WRITE_THROUGH
+            self.handle = k32.CreateFileW(path, 0xC0000000, 3, None, 4, 0x20000000 | 0x80000000, None)
             if self.handle in (None, wintypes.HANDLE(-1).value):
                 raise OSError(ctypes.get_last_error(), f"cannot open {path} unbuffered")
         else:
@@ -93,7 +117,8 @@ class _File:
 
 
 class DriveStress:
-    """start() the writer / checker thread, read() (MiB moved, wrong blocks) any time, stop() it and delete the
+    """start() the writer / checker threads (each its own blocks of the file, so the drive always has work while
+    another thread makes or checks a block), read() (MiB moved, wrong blocks) any time, stop() them and delete the
     test file. MiB is the unit of work (gb_per_unit), so the report shows MB/s."""
     gb_per_unit = 1 / 1024
 
@@ -103,6 +128,7 @@ class DriveStress:
             folder = str(get_data_dir())
         self.folder = folder
         self.path = str(Path(folder) / FILE_NAME)
+        remove_leftover(folder)                 # its space counts as free again
         import shutil
         self.size = size_bytes if size_bytes is not None else test_size(shutil.disk_usage(folder).free)
         self.written = 0                        # bytes, for the note (wear)
@@ -110,7 +136,8 @@ class DriveStress:
         self._moved = 0
         self._errors = 0
         self._stop = threading.Event()
-        self._thread: Optional[threading.Thread] = None
+        self._lock = threading.Lock()
+        self._threads: list = []
         self.workers = 1
 
     @property
@@ -121,32 +148,42 @@ class DriveStress:
         if not self.size:
             raise RuntimeError("too little free space on the app's data drive for the test file "
                                f"(it needs {MIN_FREE_LEFT // 1024 ** 3} GB left over)")
-        self._thread = threading.Thread(target=self._run, name="pcbm-drive-stress", daemon=True)
-        self._thread.start()
+        _IN_USE.add(self.path)
+        count = max(1, min(THREADS, self.size // BLOCK))
+        self._threads = [threading.Thread(target=self._run, args=(i, count), name=f"pcbm-drive-stress-{i}",
+                                          daemon=True) for i in range(count)]
+        for t in self._threads:
+            t.start()
         return self
 
-    def _run(self) -> None:
-        blocks = self.size // BLOCK
+    def _count(self, moved: int, errors: int = 0, written: int = 0) -> None:
+        with self._lock:
+            self._moved += moved
+            self._errors += errors
+            self.written += written
+
+    def _run(self, index: int = 0, count: int = 1) -> None:
+        import numpy as np
+        blocks = range(index, self.size // BLOCK, count)
         buf, want = mmap.mmap(-1, BLOCK), mmap.mmap(-1, BLOCK)          # page-aligned, as unbuffered I/O needs
         f = None
         try:
             f = _File(self.path)
             pass_no = 0
             while not self._stop.is_set():
-                for block in range(blocks):
+                for block in blocks:
                     fill(buf, block, pass_no)
                     f.io(buf, block, write=True)
-                    self.written += BLOCK
-                    self._moved += BLOCK // 2 ** 20
+                    self._count(BLOCK // 2 ** 20, written=BLOCK)
                     if self._stop.is_set():
                         return
                 for _ in range(READS_PER_WRITE):
-                    for block in range(blocks):
+                    for block in blocks:
                         f.io(buf, block, write=False)
                         fill(want, block, pass_no)
-                        if buf[:] != want[:]:
-                            self._errors += 1
-                        self._moved += BLOCK // 2 ** 20
+                        same = np.array_equal(np.frombuffer(buf, dtype=np.uint64),      # no copy of the block
+                                              np.frombuffer(want, dtype=np.uint64))
+                        self._count(BLOCK // 2 ** 20, errors=0 if same else 1)
                         if self._stop.is_set():
                             return
                 pass_no += 1
@@ -162,16 +199,17 @@ class DriveStress:
         return self._moved, self._errors
 
     def alive(self) -> bool:
-        return self._thread is not None and self._thread.is_alive()
+        return bool(self._threads) and all(t.is_alive() for t in self._threads)
 
     def stop(self, grace: float = 30.0) -> None:
         self._stop.set()
-        if self._thread is not None:
-            self._thread.join(grace)
+        for t in self._threads:
+            t.join(grace)
         try:
             os.remove(self.path)                # only the file this test created
         except OSError:
             pass
+        _IN_USE.discard(self.path)
 
 
 def available(folder: Optional[str] = None) -> tuple:

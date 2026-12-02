@@ -522,6 +522,7 @@ def plan_state(panel, result: dict) -> RunState:
     worker = getattr(panel, "worker", None)
     if worker is not None and result.get("started"):
         state.marks = worker.runner.marks()
+        state.order = worker.runner.order()
     return state
 
 

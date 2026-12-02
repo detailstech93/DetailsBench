@@ -313,6 +313,7 @@ def test_a_test_queued_during_the_run_runs_after_the_planned_ones(db, tmp_path):
         if not seen:
             seen["queued"] = runner.queue([PlanItem(later, 1, 1), PlanItem(Scripted("a", []), 1, 0)])
             seen["marks"] = runner.marks()
+            seen["order"] = runner.order()
     a = Scripted("a", [ok(1.0), ok(2.0)], on_run=add)
     journal = PlanJournal(tmp_path / "plan.json")
     journal.finish = lambda: None                       # keep the file to read it here
@@ -320,7 +321,7 @@ def test_a_test_queued_during_the_run_runs_after_the_planned_ones(db, tmp_path):
     summary = runner.run()
     taken, refused = seen["queued"]
     assert [p.workload.id for p in taken] == ["later"] and refused == {"a": "already in this run"}
-    assert seen["marks"]["later"] == "queued"
+    assert seen["marks"]["later"] == "queued" and seen["order"] == ["a", "later"]     # the number in each dot
     assert [(r.workload_id, r.run_index, r.is_warmup) for r in summary.records] == \
         [("a", 1, False), ("a", 2, False), ("later", 0, True), ("later", 1, False)]
     assert {r["benchmark_name"] for r in database.get_runs(sid)} == {"a", "later"}

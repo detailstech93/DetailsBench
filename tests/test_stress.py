@@ -570,3 +570,17 @@ def test_drive_and_system_stress_go_with_their_parts():
     assert at.attribute("stress_system", "stress", LAPTOP)["part"] == "system"
     drive = at.attribute("stress_drive", "stress", LAPTOP)
     assert drive["part"] in ("storage", None) and not drive["ranked"]
+
+
+def test_a_drive_test_file_left_by_a_closed_app_is_removed_but_never_one_in_use(tmp_path):
+    from app.stress import drive
+    left = tmp_path / drive.FILE_NAME
+    left.write_bytes(b"x" * 1000)
+    (tmp_path / "other.bin").write_bytes(b"keep")
+    drive._IN_USE.add(str(left))
+    try:
+        assert drive.remove_leftover(str(tmp_path)) == 0 and left.exists()      # a test is using it
+    finally:
+        drive._IN_USE.discard(str(left))
+    assert drive.remove_leftover(str(tmp_path)) == 1000 and not left.exists()
+    assert (tmp_path / "other.bin").exists() and drive.remove_leftover(str(tmp_path)) == 0

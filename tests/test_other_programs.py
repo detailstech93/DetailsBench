@@ -133,3 +133,15 @@ def test_on_linux_the_game_is_what_steam_launched_not_another_program():
     src.available()
     # 4 cores over 1 s: firefox and kswapd0 2 s each = 50% each; the game, its Wine and its NTFS reads are the test
     assert src.read() == {"cpu_other": (100.0, "%"), "cpu_other_firefox": (50.0, "%"), "cpu_other_kswapd0": (50.0, "%")}
+
+
+def test_a_stress_test_is_never_run_again_its_other_programs_are_information():
+    from app.report import _header_section
+    from app.report_set import busy_runs, run_again_text
+    export = _export()
+    for r in export["runs"]:
+        r.update(benchmark_name="stress_memory", benchmark_type="stress")
+    assert busy_runs(export, "stress_memory") == [] and run_again_text(export) == ""
+    assert busy_runs(export, "stress_memory", stress=True)[0].startswith("run 2: 14% (chrome.exe 9%")
+    top = _header_section(export)
+    assert "Run again" not in top and "Other programs during" in top and "(information;" in top

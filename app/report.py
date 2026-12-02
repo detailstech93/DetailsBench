@@ -724,7 +724,7 @@ def _drive_stress_block(title, last, value, series, readings) -> str:
             charts.append(f'<div class="chart">{_safe_svg(svg)}</div>')
     return (f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
             f'<p class="muted">{_text(last.get("note"))}. PASS means no block read back wrong, as in H2testw / f3: '
-            "a test file on the drive holding the app's data is written, then read back and checked three times, "
+            "a test file on the drive holding the app's data is written, then read back and checked ten times, "
             "again and again; every 64 MB block holds its own position, so a block from the wrong place is caught "
             "too. The operating system's cache is bypassed, so the drive itself is read. Writing wears a drive a "
             "little (see \"Written\" against its rated TBW). The test file is deleted at the end.</p>"
@@ -1376,6 +1376,11 @@ def _header_section(export: Mapping) -> str:
         if busy:
             parts.append(f'<p class="badge again">Run again: other programs were using {busy_what(busy)} during '
                          f'{esc(_label(name, _emulated(export), titles))}: {esc("; ".join(busy))}</p>')
+        info = [] if busy else busy_runs(export, name, stress=True)
+        if info:            # a stress test: shown, not a reason to run it again
+            parts.append(f'<p class="muted">Other programs during {esc(_label(name, _emulated(export), titles))} '
+                         f'(information; a stress test is judged by its own work and checks): '
+                         f'{esc("; ".join(info))}</p>')
     for name in _tested_names(export):        # the Skip button: how far the test got (owner, 2026-10-20)
         note = skipped_note([_mapping(r) or {} for r in export.get("runs") or []
                              if (_mapping(r) or {}).get("benchmark_name") == name])

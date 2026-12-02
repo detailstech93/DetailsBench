@@ -161,11 +161,17 @@ def busy_percent(export: Mapping) -> float:
     return BUSY_PERCENT if rest is None else min(BUSY_LIMIT, max(BUSY_PERCENT, rest + ABOVE_IDLE))
 
 
-def busy_runs(export: Mapping, name: str) -> List[str]:
+def busy_runs(export: Mapping, name: str, stress: bool = False) -> List[str]:
     """Each measured run of the test where other programs kept the CPU busy: "run 2: 12% (chrome.exe 9%), the
     other runs 6%". With two runs or more, each against the middle of its session's runs (ABOVE_RUNS over it, always
     at BUSY_LIMIT); a lone run against the rest before the session (busy_percent). Then the runs where they kept the
-    test's graphics card busy: "run 2: graphics card 9% (msedge.exe 7%)", never under GPU_BUSY_PERCENT."""
+    test's graphics card busy: "run 2: graphics card 9% (msedge.exe 7%)", never under GPU_BUSY_PERCENT.
+    A stress test is never "Run again" (owner 2026-12-02: its result is its stability / PASS, not a score compared
+    with others, and a memory or drive load makes Windows' own System / Memory Compression work too); stress=True
+    gives its runs, for the report to show as information."""
+    if not stress and any(r.get("benchmark_name") == name and r.get("benchmark_type") == "stress"
+                          for r in export.get("runs") or []):
+        return []
     return _busy(export, name, OTHER, "") + _busy(export, name, GPU_OTHER, "graphics card ")
 
 

@@ -1363,6 +1363,11 @@ class MainWindow(QMainWindow):
         self.rescan_btn.setEnabled(False)
         self.rescan_btn.setText("Scanning...")
         self.tests_page.set_scanning(True)          # no test starts until the scan ends (owner, 2026-10-20)
+        try:                                        # a drive test cut short by a closed app left its file
+            from app.stress.drive import remove_leftover
+            remove_leftover()
+        except Exception:
+            logger.exception("Could not look for a drive test file left behind")
         self.status_label.setText("Scanning benchmarks and system capabilities...")
         
         # Instantiate worker and keep referenced on self._scan_worker
