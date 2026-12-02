@@ -134,6 +134,41 @@ def lhm_cpu_reading(sensors) -> Reading:
     return out
 
 
+def drive_reading(drives) -> Reading:
+    """The busiest drive's readings (owner 2026-12-02: what held a storage test back). drives: [(activity %,
+    temperature C, warning C)] for every drive; the busiest is the one a storage test is on, so no drive letter has
+    to be matched. At or over its warning temperature a drive slows itself (NVMe thermal throttling)."""
+    known = [d for d in drives if d[0] is not None and d[1] is not None]
+    if not known:
+        return {}
+    activity, temp, warning = max(known, key=lambda d: d[0])
+    out: Reading = {"drive_activity": (activity, "%"), "drive_temperature": (temp, "C")}
+    if warning:
+        out["drive_warning_temperature"] = (warning, "C")
+        out["drive_at_heat_limit"] = (1.0 if temp >= warning else 0.0, "share")
+    return out
+
+
+def lhm_drive_reading(sensors) -> Reading:
+    """LibreHardwareMonitor's drives (/nvme/N, /hdd/N, /ssd/N): Composite Temperature, Warning Temperature and
+    Total Activity, as read on the laptop's two NVMe drives 2026-12-02 (FORESEE warning 85 C, Kingston 74 C)."""
+    drives = {}
+    for s in sensors or []:
+        hw = str(getattr(s, "hardware_id", "") or "")
+        if not hw.startswith(("/nvme/", "/hdd/", "/ssd/")):
+            continue
+        d = drives.setdefault(hw, {})
+        name = s.name.lower()
+        if s.sensor_type == "Load" and name == "total activity":
+            d["activity"] = s.value
+        elif s.sensor_type == "Temperature" and name == "warning temperature":
+            d["warning"] = s.value
+        elif s.sensor_type == "Temperature" and "critical" not in name and "limit" not in name:
+            if name == "composite temperature" or "temp" not in d:
+                d["temp"] = s.value
+    return drive_reading([(d.get("activity"), d.get("temp"), d.get("warning")) for d in drives.values()])
+
+
 def lhm_amd_gpu_reading(sensors) -> Reading:
     """AMD graphics (integrated too) from LibreHardwareMonitor's /gpu-amd hardware: its "GPU Core" load, clock and
     temperature, and its package power (else core). The first AMD GPU only."""
@@ -234,7 +269,7 @@ class LhmSource:
 
     def read(self) -> Reading:
         sensors = self._sensors()
-        return {**lhm_amd_gpu_reading(sensors), **lhm_cpu_reading(sensors)}
+        return {**lhm_drive_reading(sensors), **lhm_amd_gpu_reading(sensors), **lhm_cpu_reading(sensors)}
 
 
 class PsutilSource:
@@ -478,6 +513,84 @@ class AmdGpuSource:
         return out
 
 
+HWMON_ROOT = "/sys/class/hwmon"
+BLOCK_ROOT = "/sys/block"
+
+
+class NvmeDriveSource:
+    """Linux NVMe drives, no root: the kernel's nvme hwmon chip (temp1_input; temp1_max, the drive's warning
+    threshold) and the busy time of its namespaces (/sys/block/nvmeXnY/stat, io_ticks in ms). The Linux side of
+    lhm_drive_reading; written from the kernel's documented files, not yet tried on a Linux PC with NVMe."""
+    name = "NVMe drives"
+
+    def __init__(self, hwmon_root: str = HWMON_ROOT, block_root: str = BLOCK_ROOT, clock: Callable = time.monotonic,
+                 listdir: Callable[[str], list] = os.listdir, read_text: Optional[Callable[[str], str]] = None,
+                 realpath: Callable[[str], str] = os.path.realpath):
+        self.hwmon_root, self.block_root = hwmon_root, block_root
+        self.clock, self.listdir, self.realpath = clock, listdir, realpath
+        self.read_text = read_text or _read_text
+        self._last = {}                               # controller -> (time, io_ticks ms)
+
+    def _drives(self) -> list:
+        """[(controller name like nvme0, hwmon path)]."""
+        found = []
+        try:
+            names = sorted(self.listdir(self.hwmon_root))
+        except OSError:
+            return found
+        for n in names:
+            path = f"{self.hwmon_root}/{n}"
+            try:
+                if self.read_text(f"{path}/name").strip() != "nvme":
+                    continue
+            except OSError:
+                continue
+            controller = self.realpath(f"{path}/device").rstrip("/").split("/")[-1]
+            if controller.startswith("nvme"):
+                found.append((controller, path))
+        return found
+
+    def _number(self, path: str) -> Optional[float]:
+        try:
+            return float(self.read_text(path).strip())
+        except (OSError, ValueError):
+            return None
+
+    def _io_ticks(self, controller: str) -> Optional[float]:
+        try:
+            spaces = [b for b in self.listdir(self.block_root) if b.startswith(controller + "n")]
+        except OSError:
+            return None
+        ticks = None
+        for b in spaces:
+            try:
+                fields = self.read_text(f"{self.block_root}/{b}/stat").split()
+                ticks = (ticks or 0) + float(fields[9])
+            except (OSError, ValueError, IndexError):
+                continue
+        return ticks
+
+    def available(self) -> Tuple[bool, str]:
+        drives = self._drives()
+        return (True, f"{len(drives)} NVMe drive(s)") if drives else (False, "no NVMe hwmon chip under " +
+                                                                            self.hwmon_root)
+
+    def read(self) -> Reading:
+        drives, now = [], self.clock()
+        for controller, path in self._drives():
+            temp, warning = self._number(f"{path}/temp1_input"), self._number(f"{path}/temp1_max")
+            ticks = self._io_ticks(controller)
+            last = self._last.get(controller)
+            if ticks is not None:
+                self._last[controller] = (now, ticks)
+            activity = None
+            if ticks is not None and last and now > last[0]:
+                activity = max(0.0, min(100.0, (ticks - last[1]) / ((now - last[0]) * 1000.0) * 100.0))
+            drives.append((activity, temp / 1000.0 if temp is not None else None,
+                           warning / 1000.0 if warning else None))
+        return drive_reading(drives)
+
+
 THERMAL_ROOT = "/sys/class/thermal"
 DEVFREQ_ROOT = "/sys/class/devfreq"
 
@@ -582,4 +695,5 @@ def default_sources(platform_name: str = sys.platform) -> list:
         sources.insert(1, AmdGpuSource())           # after psutil, before nvidia-smi
         sources.insert(0, ThermalZoneSource())
         sources.append(RaplSource())
+        sources.append(NvmeDriveSource())
     return sources

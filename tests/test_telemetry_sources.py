@@ -219,7 +219,7 @@ def test_default_sources_per_platform():
     assert [s.name for s in default_sources("win32")] == ["psutil", "LibreHardwareMonitor", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs"]
     assert [s.name for s in default_sources("linux")] == ["thermal zones", "psutil", "amdgpu", "nvidia-smi",
-                                                          "GPU memory", "other programs", "RAPL"]
+                                                          "GPU memory", "other programs", "RAPL", "NVMe drives"]
 
 
 def test_thermal_zones_give_cpu_and_gpu_temperature_and_the_gpu_clock():

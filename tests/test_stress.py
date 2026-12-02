@@ -1,3 +1,4 @@
+import pytest
 import threading
 
 from app.automation.workload import RunContext
@@ -427,3 +428,47 @@ def test_a_game_reads_every_second_of_its_benchmark_scene():
     html = _during_test(run, {}, scene=True)
     assert "the 31 seconds of the benchmark scene" in html and "GPU: no limit seen" in html
     assert "<td>GPU load</td><td>40 %</td>" in html and "<td>GPU power</td><td>130 W</td>" in html
+
+
+def test_the_busiest_drive_is_read_on_windows_and_linux():
+    from app.telemetry.lhm import LhmSensor
+    from app.telemetry.sources import NvmeDriveSource, lhm_drive_reading
+
+    def sensor(hw, kind, name, value):
+        return LhmSensor(f"{hw}/{name}", hw, "drive", name, kind, value, "")
+    sensors = [sensor("/nvme/0", "Temperature", "Composite Temperature", 47.0),
+               sensor("/nvme/0", "Temperature", "Warning Temperature", 85.0),
+               sensor("/nvme/0", "Load", "Total Activity", 2.0),
+               sensor("/nvme/1", "Temperature", "Composite Temperature", 76.0),
+               sensor("/nvme/1", "Temperature", "Temperature #2", 80.0),
+               sensor("/nvme/1", "Temperature", "Warning Temperature", 74.0),
+               sensor("/nvme/1", "Temperature", "Critical Temperature", 79.0),
+               sensor("/nvme/1", "Load", "Total Activity", 100.0)]
+    assert lhm_drive_reading(sensors) == {"drive_activity": (100.0, "%"), "drive_temperature": (76.0, "C"),
+                                          "drive_warning_temperature": (74.0, "C"), "drive_at_heat_limit": (1.0, "share")}
+    files = {"/h/hwmon3/name": "nvme\n", "/h/hwmon3/temp1_input": "52850\n", "/h/hwmon3/temp1_max": "84850\n",
+             "/h/hwmon1/name": "coretemp\n", "/b/nvme0n1/stat": " ".join(["0"] * 9 + ["1000"] + ["0"] * 7)}
+    dirs = {"/h": ["hwmon1", "hwmon3"], "/b": ["nvme0n1", "sda"]}
+    t = [0.0]
+    src = NvmeDriveSource("/h", "/b", clock=lambda: t[0], listdir=lambda p: dirs[p],
+                          read_text=lambda p: files[p], realpath=lambda p: "/sys/devices/pci/nvme/nvme0")
+    assert src.available() == (True, "1 NVMe drive(s)") and src.read() == {}          # activity needs two reads
+    t[0] = 2.0
+    files["/b/nvme0n1/stat"] = " ".join(["0"] * 9 + ["2600"] + ["0"] * 7)            # 1.6 s busy of 2 s
+    r = src.read()
+    assert r["drive_activity"][0] == pytest.approx(80.0) and r["drive_temperature"] == (52.85, "C")
+    assert r["drive_warning_temperature"] == (84.85, "C") and r["drive_at_heat_limit"] == (0.0, "share")
+
+
+def test_storage_report_says_whether_the_drive_slowed_from_heat():
+    from app.report import _during_test
+    act = [[t, 100.0 if 5 <= t < 45 else 0.0] for t in range(50)]
+    temp = [[t, 60.0 + t * 0.4] for t in range(50)]
+    hot = [[t, 1.0 if 60.0 + t * 0.4 >= 74 else 0.0] for t in range(50)]
+    run = {"benchmark_type": "storage", "series": {"tel_drive_activity": {"points": act},
+                                                   "tel_drive_temperature": {"points": temp},
+                                                   "tel_drive_warning_temperature": {"points": [[t, 74.0] for t in range(50)]},
+                                                   "tel_drive_at_heat_limit": {"points": hot}}}
+    html = _during_test(run, {})
+    assert "the 40 seconds the drive was working" in html and "Drive: slowed by heat" in html
+    assert "it slows itself at 74" in html and "<td>Drive temperature</td><td>62" in html

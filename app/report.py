@@ -171,6 +171,12 @@ GAME_READINGS = (
 )
 
 
+DRIVE_READINGS = (
+    ("Drive activity (busiest drive)", ("drive_activity",), "%"),
+    ("Drive temperature", ("drive_temperature",), "\u00b0C"),
+) + GAME_READINGS
+
+
 def _note_parts(note: Any) -> dict:
     """"Settings used: a, b; Forced: c; Readings: ..." -> {"Settings used": "a, b", ...}."""
     out = {}
@@ -258,11 +264,12 @@ def _game_runs(export: Mapping) -> dict:
     return out
 
 
-def _readings_rows(extra: Mapping, lowest: bool = False, hide_missing: bool = False) -> list:
+def _readings_rows(extra: Mapping, lowest: bool = False, hide_missing: bool = False,
+                   rows_of=None) -> list:
     """Table rows (reading, [lowest,] average, highest) in whole numbers from a benchmark's metric summaries.
     hide_missing: leave out a reading with no value (the busy seconds: not every reading is kept per second)."""
     rows = []
-    for label, keys, unit in GAME_READINGS:
+    for label, keys, unit in rows_of or GAME_READINGS:
         key = next((k for k in keys if f"tel_{k}_avg" in extra), None)
         low = (_mapping(extra.get(f"tel_{key}_min")) or {}).get("min") if key and lowest else None
         avg = (_mapping(extra.get(f"tel_{key}_avg")) or {}).get("mean") if key else None
@@ -285,7 +292,8 @@ def _readings_rows(extra: Mapping, lowest: bool = False, hide_missing: bool = Fa
 
 BUSY_LOAD = 80          # % load: the seconds a part was working (a test's pauses between its parts left out)
 TEST_PARTS_SHOWN = {"cpu": ["cpu"], "web": ["cpu"], "gpu": ["gpu", "cpu"], "ai": ["gpu", "cpu"],
-                    "game": ["gpu", "cpu"]}
+                    "game": ["gpu", "cpu"], "storage": ["drive"]}
+BUSY_SERIES = {"gpu": "tel_gpu0_load", "cpu": "tel_cpu_load", "drive": "tel_drive_activity"}
 
 
 def _busy_readings(run: Mapping, parts, scene: bool = False) -> Optional[tuple]:
@@ -302,7 +310,7 @@ def _busy_readings(run: Mapping, parts, scene: bool = False) -> Optional[tuple]:
                 out[round(p[0], 1)] = p[1]
         return out
 
-    load = points("tel_gpu0_load" if parts[0] == "gpu" else "tel_cpu_load")
+    load = points(BUSY_SERIES[parts[0]])
     if scene:       # a game: every second of its benchmark scene (the FPS curve's span); a CPU-bound game's
         fps = sorted(points("fps"))                     # graphics card is under 80 %, those seconds count most
         busy = {t for t in load if fps and fps[0] - 1 <= t <= fps[-1] + 1}
@@ -335,14 +343,30 @@ def _during_test(run: Mapping, metrics: Mapping, scene: bool = False) -> str:
         return ('<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
                 "</thead><tbody>" + "".join(_readings_rows(metrics)) + "</tbody></table></div>")
     readings, busy, total = found
-    main = "graphics card" if parts[0] == "gpu" else "processor"
+    main = {"gpu": "graphics card", "drive": "drive"}.get(parts[0], "processor")
     span = (f"Readings over the {busy} seconds of the benchmark scene in the last run (the same seconds as the FPS)."
             if scene else f"Readings over the {busy} seconds the {main} was working ({BUSY_LOAD} % load or more) of "
             f"{total} in the last run; the pauses between the test's parts are left out.")
     return (_held_back(readings, parts, constant_load=False) + f'<p class="muted">{span}</p>'
             '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
-            "<th>Highest</th></tr></thead><tbody>" + "".join(_readings_rows(readings, lowest=True, hide_missing=True))
+            "<th>Highest</th></tr></thead><tbody>" + "".join(_readings_rows(
+                readings, lowest=True, hide_missing=True, rows_of=DRIVE_READINGS if parts == ["drive"] else None))
             + "</tbody></table></div>")
+
+
+def _drive_held_back(get) -> str:
+    """The busiest drive (the one tested): at its warning temperature an NVMe drive slows itself."""
+    temp = get("tel_drive_temperature_max", "max")
+    warning = get("tel_drive_warning_temperature_max", "max")
+    heat = get("tel_drive_at_heat_limit_avg")
+    limit = f" (it slows itself at {warning:.0f} \u00b0C)" if warning else ""
+    if temp is None:
+        return '<p class="held "><b>Drive:</b> not measured (no drive temperature reading here).</p>'
+    if heat is not None and 100 * heat >= HEAT_SHARE:
+        return (f'<p class="held bad"><b>Drive: slowed by heat.</b> It was at its warning temperature{limit} '
+                f"{100 * heat:.0f} % of the time (hottest {temp:.0f} \u00b0C), so it slowed itself down.</p>")
+    return (f'<p class="held good"><b>Drive: no limit seen.</b> Hottest {temp:.0f} \u00b0C{limit}'
+            + ("" if warning else "; its warning temperature is not readable here") + ".</p>")
 
 
 HEAT_SHARE = 5          # % of the time at the heat limit: slowed by heat
@@ -360,6 +384,9 @@ def _held_back(readings: Mapping, parts, constant_load: bool = True) -> str:
 
     lines = []
     for part in parts:
+        if part == "drive":
+            lines.append(_drive_held_back(get))
+            continue
         cpu = part == "cpu"
         name = "CPU" if cpu else "GPU"
         power = get("tel_cpu_package_power_avg" if cpu else "tel_gpu0_power_avg")
