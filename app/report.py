@@ -351,6 +351,10 @@ def _stress_section(export: Mapping) -> str:
         def value(key):
             return (_mapping(m.get(key)) or {}).get("value")
 
+        if name == "stress_memory" and value("memory_gbps") is not None:
+            blocks.append(_memory_stress_block(title, last, value, _mapping(last.get("series")) or {},
+                                               _mapping(metrics.get(name)) or {}))
+            continue
         tiles, unstable = [], False
         minutes = value("stress_minutes")
         judged = minutes is None or minutes >= 3      # a shorter run is mostly the warm-up
@@ -511,6 +515,59 @@ def _game_section(export: Mapping) -> str:
 
 BLENDER_TESTS = ("blender_benchmark", "blender_benchmark_gpu")
 BLENDER_SCENES = ("monster", "junkshop", "classroom")
+MEMORY_CHARTS = (
+    ("Memory checked each second", ("memory_work",), "GB/s"),
+    ("RAM in use", ("tel_ram_used_gib",), "GiB"),
+)
+
+
+def _memory_stress_block(title, last, value, series, readings) -> str:
+    """The RAM test like MemTest86's summary (owner 2026-12-02): PASS / FAIL by wrong words, how much RAM, the
+    passes and the speed; then the speed and the RAM in use over time; the processor's readings last."""
+    from app.charts import line_chart
+    errors = _whole(value("memory_errors")) or 0
+    share = value("memory_share")
+    checked = f"{value('memory_gb') or 0:.1f} <span>GB</span>" + (f" <span>({share:.0f} %)</span>" if share else "")
+    tiles = [("Result", "FAIL" if errors else "PASS", "bad" if errors else "good"),
+             ("RAM checked", checked, ""), ("Wrong words", str(errors), "bad" if errors else ""),
+             ("Full passes", str(_whole(value("memory_passes"))) if value("memory_passes") is not None else "-", ""),
+             ("Average speed", f"{value('memory_gbps'):.1f} <span>GB/s</span>", "")]
+    if value("memory_steadiness") is not None:
+        tiles.append(("Speed steadiness (info)", f"{_whole(value('memory_steadiness'))} <span>%</span>", ""))
+    tile_html = "".join(f'<div class="tile {cls}"><div class="label">{label}</div><div class="value">{text}</div>'
+                        "</div>" for label, text, cls in tiles)
+
+    def charts_of(groups):
+        out = []
+        for chart_title, names, unit in groups:
+            for s_name in names:
+                points = (_mapping(series.get(s_name)) or {}).get("points") or []
+                if len(points) < 2 or (s_name == "tel_cpu_clock_avg" and "tel_cpu_core_clock_avg" in series):
+                    continue
+                svg = line_chart(f"{chart_title}: {SERIES_NAMES.get(s_name, s_name)}" if s_name.startswith("tel_")
+                                 else chart_title, [p[0] for p in points], [p[1] for p in points], x_unit="s",
+                                 y_unit=unit)
+                if svg:
+                    out.append(f'<div class="chart">{_safe_svg(svg)}</div>')
+        return out
+
+    memory_charts = charts_of(MEMORY_CHARTS)
+    cpu_charts = charts_of(tuple(c for c in STRESS_CHARTS if c[1][0] != "cpu_work"))
+    return (f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
+            f'<p class="muted">{_text(last.get("note"))}. PASS means no wrong word, as in MemTest86: every word is '
+            "checked one whole pass after it was written (own address, moving inversions, random patterns), and "
+            "a run where Windows / Linux moved part of the test's memory to the disk does not count. Inside the "
+            "operating system only the free RAM can be tested, and a wrong word cannot be traced to a memory "
+            "stick. The speed steadiness is shown for information: other programs and heat change it, not the "
+            "RAM's correctness.</p>"
+            + ("<h4>Over time</h4>" + "".join(memory_charts) if memory_charts else "")
+            + "<h4>The processor running the test</h4><p class=\"muted\">The memory controller is part of the "
+            "processor, so its power and temperature are shown too.</p>"
+            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
+            "</thead><tbody>" + "".join(_readings_rows(readings)) + "</tbody></table></div>"
+            + "".join(cpu_charts) + "</div>")
+
+
 BLENDER_CHARTS = tuple(c for c in STRESS_CHARTS if c[1][0] != "cpu_work")
 # AI tests (owner, 2026-10-20): graphics card memory and the PC's memory over the whole test; a full VRAM (the model
 # does not fit, layers move to the CPU) shows why a model is slow. Every GPU (owner, 2026-10-20): NVIDIA, AMD, Intel and

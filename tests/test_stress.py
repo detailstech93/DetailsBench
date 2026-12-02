@@ -268,24 +268,41 @@ def test_memory_worker_counts_each_wrong_word_and_repairs_it(monkeypatch):
     assert errors[0] == 2 and np.array_equal(buf, np.arange(2048, dtype=np.uint64))
 
 
-def test_memory_stress_mode_reports_its_size_and_stability(tmp_path):
+def test_memory_stress_passes_by_wrong_words_with_speed_as_information(tmp_path):
     clock = Clock()
-    part = FakePart(clock, [300] * 190, workers=8)
-    part.gigabytes, part.total_gb = 15.5, 31.0
+    rates = [400] * 120 + [300] * 70                                         # the speed drops: still PASS
+    part = FakePart(clock, rates, workers=8)
+    part.gigabytes, part.total_gb, part.gb_per_unit, part.passes = 15.5, 31.0, 0.125, 12
     wl = StressWorkload("memory", minutes=lambda: 3, memory_factory=lambda: part, clock=clock)
     result = wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock)))
-    assert result.status == "completed" and result.score == 100.0 and part.stopped
-    assert result.metrics["memory_gb"] == (15.5, "GB") and result.metrics["memory_stability"] == (100.0, "%")
-    assert "15.5 GB of RAM checked (50 % of 31 GB)" in result.note and "MEMORY stable" in result.note
-    assert wl.id == "stress_memory" and "memory_work" in result.series
+    assert result.status == "completed" and result.unit == "GB/s" and part.stopped
+    assert result.metrics["memory_errors"] == (0.0, "count") and result.metrics["memory_share"] == (50.0, "%")
+    assert result.metrics["memory_passes"] == (12.0, "count") and round(result.metrics["memory_steadiness"][0]) == 75
+    assert "15.5 GB of RAM checked (50 % of 31 GB)" in result.note and "MEMORY PASS: 0 wrong words" in result.note
+    unit, points = result.series["memory_work"]
+    assert unit == "GB/s" and points[5][1] == 50.0 and wl.id == "stress_memory"
+    part.err = 2
+    clock.t = 0
+    failed = wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock)))
+    assert "MEMORY FAIL: 2 wrong words" in failed.note and failed.metrics["memory_errors"] == (2.0, "count")
 
 
-def test_report_shows_memory_stress_tiles():
-    export = _stress_export({"memory_stability": (99.0, "%"), "memory_errors": (1, "count")}, {})
+def test_report_shows_memory_stress_like_memtest86():
+    series = {"memory_work": {"unit": "GB/s", "points": [[1, 70], [2, 69], [3, 71]]},
+              "tel_ram_used_gib": {"unit": "GiB", "points": [[1, 80], [2, 83], [3, 83]]},
+              "tel_cpu_package_power": {"unit": "W", "points": [[1, 100], [2, 102], [3, 101]]}}
+    export = _stress_export({"memory_errors": (0, "count"), "memory_gbps": (70.2, "GB/s"), "memory_gb": (69.0, "GB"),
+                             "memory_share": (72.0, "%"), "memory_passes": (36, "count"),
+                             "memory_steadiness": (83.0, "%")}, series)
     export["runs"][0]["benchmark_name"] = "stress_memory"
     page = render_session_report(export)
     part = page[page.index("<h2>Stress tests"):]
-    assert "Memory (RAM) stress test" in part and "Memory wrong answers" in part and ">NOT stable</div>" in part
+    assert "Memory (RAM) stress test" in part and ">PASS</div>" in part and "NOT stable" not in part
+    assert "69.0 <span>GB</span> <span>(72 %)</span>" in part and "70.2 <span>GB/s" in part and ">36</div>" in part
+    assert "Speed steadiness (info)" in part and part.count("<svg") == 3
+    assert part.index("Memory checked each second") < part.index("The processor running the test")
+    export["runs"][0]["metrics"]["memory_errors"]["value"] = 3
+    assert ">FAIL</div>" in render_session_report(export)
 
 
 def test_memory_stress_goes_with_the_memory():

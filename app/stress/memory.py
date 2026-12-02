@@ -145,6 +145,14 @@ class MemoryStress(CpuStress):
             self._procs.append(p)
         return self
 
+    gb_per_unit = BLOCK_WORDS * 8 * 2 / 2 ** 30          # a 64 MB block is read once and written once
+
+    @property
+    def passes(self) -> int:
+        """Whole sweeps every worker finished (the slowest worker's count)."""
+        per_pass = max(1, self.words // BLOCK_WORDS)
+        return min(self._counts[:]) // per_pass if self._counts[:] else 0
+
     @property
     def gigabytes(self) -> float:
         return self.words * 8 * self.workers / 2 ** 30

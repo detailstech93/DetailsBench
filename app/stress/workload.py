@@ -155,9 +155,9 @@ class StressWorkload(Workload):
         if status != "completed":
             return WorkloadResult(status, error=error, duration_seconds=duration)
         metrics, notes, scores = {"stress_minutes": (float(self.minutes()), "min")}, [], []
-        gigabytes = getattr(running.get("memory"), "gigabytes", None)
-        if gigabytes:
-            metrics["memory_gb"] = (round(gigabytes, 1), "GB")
+        if "memory" in running:
+            return self._memory_result(running["memory"], per_second["memory"], last["memory"], times, metrics,
+                                       duration, measured)
         judged = self.minutes() >= JUDGE_MINUTES
         series = {}
         for name in running:
@@ -172,20 +172,47 @@ class StressWorkload(Workload):
             series[f"{name}_work"] = ("% of best second", [(t, 100.0 * w / best if best else 0.0)
                                                          for t, w in zip(times, work)])
             unstable = bool(errors) or (score is not None and round(score) < STABLE_PERCENT)   # as shown
-            verdict = ("NOT stable" if unstable else "stable") if judged or errors else \
-                f"too short to judge (run {JUDGE_MINUTES} min or more)"
+            verdict = ("NOT stable" if unstable else "stable") if judged or errors else                 f"too short to judge (run {JUDGE_MINUTES} min or more)"
             notes.append(f"{name.upper()} {verdict}: stability {score:.0f} %, {errors} wrong answers"
                          if score is not None else f"{name.upper()}: too short to judge, {errors} wrong answers")
         if not scores:
             return WorkloadResult("invalid", error="the stress ran too briefly to measure its stability",
                                   duration_seconds=duration)
-        total = getattr(running.get("memory"), "total_gb", None)
-        share = f" ({100 * gigabytes / total:.0f} % of {total:.0f} GB)" if gigabytes and total else ""
-        size = f"{gigabytes:.1f} GB of RAM checked{share}; " if gigabytes else ""
         return WorkloadResult("completed", score=min(scores), unit="%", metrics=metrics, duration_seconds=duration,
-                              note=f"Stress: {self.minutes()} min; " + size + "; ".join(notes), measured_window=measured,
+                              note=f"Stress: {self.minutes()} min; " + "; ".join(notes), measured_window=measured,
                               series=series)
 
+    def _memory_result(self, part, work, last, times, metrics, duration, measured) -> WorkloadResult:
+        """Like MemTest86 (owner 2026-12-02): PASS with no wrong word, FAIL with any; the score is the speed (GB/s,
+        read + write); how steady the speed stayed is information only (other programs and heat change it, not
+        the RAM's correctness)."""
+        per_unit = getattr(part, "gb_per_unit", None) or 0.0
+        errors = last[1]
+        measured_work = work[warm_up_seconds(len(work)):] if len(work) > 2 * WINDOW_SECONDS else work
+        if not measured_work or not per_unit:
+            return WorkloadResult("invalid", error="the memory stress ran too briefly to measure",
+                                  duration_seconds=duration)
+        speed = per_unit * sum(measured_work) / len(measured_work)
+        steady = stability(work)
+        gigabytes, total = getattr(part, "gigabytes", None), getattr(part, "total_gb", None)
+        metrics.update({"memory_errors": (float(errors), "count"), "memory_gbps": (round(speed, 1), "GB/s")})
+        if gigabytes:
+            metrics["memory_gb"] = (round(gigabytes, 1), "GB")
+            if total:
+                metrics["memory_share"] = (round(100 * gigabytes / total, 1), "%")
+        passes = getattr(part, "passes", None)
+        if passes is not None:
+            metrics["memory_passes"] = (float(passes), "count")
+        if steady is not None:
+            metrics["memory_steadiness"] = (steady, "%")
+        share = f" ({100 * gigabytes / total:.0f} % of {total:.0f} GB)" if gigabytes and total else ""
+        note = (f"Stress: {self.minutes()} min; {gigabytes or 0:.1f} GB of RAM checked{share}; "
+                f"MEMORY {'FAIL' if errors else 'PASS'}: {errors} wrong words, {speed:.1f} GB/s"
+                + (f", {passes} full passes" if passes is not None else "")
+                + (f", speed steadiness {steady:.0f} %" if steady is not None else ""))
+        series = {"memory_work": ("GB/s", [(t, w * per_unit) for t, w in zip(times, work)])}
+        return WorkloadResult("completed", score=round(speed, 1), unit="GB/s", metrics=metrics,
+                              duration_seconds=duration, note=note, measured_window=measured, series=series)
 
 def _alive(part) -> bool:
     """Every CPU worker process (alive() counts them) or the GPU thread is still running."""
