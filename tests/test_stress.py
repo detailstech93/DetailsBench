@@ -414,3 +414,16 @@ def test_a_benchmark_reads_its_busy_seconds_only():
                                                    "tel_cpu_package_power_max": {"max": 90}})
     assert "<th>Lowest</th>" not in old and "<td>CPU power</td><td>50 W</td><td>90 W</td>" in old
     assert _during_test({"benchmark_type": "storage", "series": run["series"]}, {}).count("Lowest") == 0
+
+
+def test_a_game_reads_every_second_of_its_benchmark_scene():
+    from app.report import _during_test
+    fps = [[t + 0.5, 90.0] for t in range(10, 40)]
+    load = [[t, 40.0 if t % 2 else 99.0] for t in range(0, 60)]                    # CPU-bound seconds count too
+    power = [[t, 120.0 + t] for t in range(0, 60)]
+    run = {"benchmark_type": "game", "series": {"fps": {"points": fps}, "tel_gpu0_load": {"points": load},
+                                                "tel_gpu0_power": {"points": power},
+                                                "tel_gpu0_limit_heat": {"points": [[t, 0.0] for t in range(60)]}}}
+    html = _during_test(run, {}, scene=True)
+    assert "the 31 seconds of the benchmark scene" in html and "GPU: no limit seen" in html
+    assert "<td>GPU load</td><td>40 %</td>" in html and "<td>GPU power</td><td>130 W</td>" in html

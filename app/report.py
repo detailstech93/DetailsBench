@@ -288,7 +288,7 @@ TEST_PARTS_SHOWN = {"cpu": ["cpu"], "web": ["cpu"], "gpu": ["gpu", "cpu"], "ai":
                     "game": ["gpu", "cpu"]}
 
 
-def _busy_readings(run: Mapping, parts) -> Optional[tuple]:
+def _busy_readings(run: Mapping, parts, scene: bool = False) -> Optional[tuple]:
     """(readings like the metric summaries, busy seconds, all seconds) from the run's stored series, over the
     seconds its main part was busy (owner 2026-12-02: a Geekbench rests between its parts; those seconds would
     make the lowest an idle reading and pull the average down). None without series or busy seconds."""
@@ -303,7 +303,11 @@ def _busy_readings(run: Mapping, parts) -> Optional[tuple]:
         return out
 
     load = points("tel_gpu0_load" if parts[0] == "gpu" else "tel_cpu_load")
-    busy = {t for t, v in load.items() if v >= BUSY_LOAD}
+    if scene:       # a game: every second of its benchmark scene (the FPS curve's span); a CPU-bound game's
+        fps = sorted(points("fps"))                     # graphics card is under 80 %, those seconds count most
+        busy = {t for t in load if fps and fps[0] - 1 <= t <= fps[-1] + 1}
+    else:
+        busy = {t for t, v in load.items() if v >= BUSY_LOAD}
     if len(busy) < 5:
         return None
     readings = {}
@@ -322,19 +326,20 @@ def _busy_readings(run: Mapping, parts) -> Optional[tuple]:
     return readings, len(busy), len(load)
 
 
-def _during_test(run: Mapping, metrics: Mapping) -> str:
+def _during_test(run: Mapping, metrics: Mapping, scene: bool = False) -> str:
     """What held the test back and its readings (lowest / average / highest) over its busy seconds; without
     stored series, the whole run's average and highest as before."""
     parts = TEST_PARTS_SHOWN.get(str(run.get("benchmark_type") or ""), [])
-    found = _busy_readings(run, parts) if parts else None
+    found = _busy_readings(run, parts, scene) if parts else None
     if found is None:
         return ('<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
                 "</thead><tbody>" + "".join(_readings_rows(metrics)) + "</tbody></table></div>")
     readings, busy, total = found
     main = "graphics card" if parts[0] == "gpu" else "processor"
-    return (_held_back(readings, parts, constant_load=False)
-            + f'<p class="muted">Readings over the {busy} seconds the {main} was working ({BUSY_LOAD} % load or '
-            f"more) of {total} in the last run; the pauses between the test's parts are left out.</p>"
+    span = (f"Readings over the {busy} seconds of the benchmark scene in the last run (the same seconds as the FPS)."
+            if scene else f"Readings over the {busy} seconds the {main} was working ({BUSY_LOAD} % load or more) of "
+            f"{total} in the last run; the pauses between the test's parts are left out.")
+    return (_held_back(readings, parts, constant_load=False) + f'<p class="muted">{span}</p>'
             '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
             "<th>Highest</th></tr></thead><tbody>" + "".join(_readings_rows(readings, lowest=True, hide_missing=True))
             + "</tbody></table></div>")
@@ -613,6 +618,7 @@ def _game_section(export: Mapping) -> str:
         if parts.get("Forced"):
             settings_html += f'<p class="muted">Set by the app before the run: {esc(parts["Forced"])}.</p>'
 
+        found = _busy_readings(runs[-1], ["gpu", "cpu"], scene=True)
         rows = _readings_rows(extra)
         charts = _series_charts(runs[-1], GAME_CHARTS)
         span = parts.get("Readings") or "the whole run (game start to close)"
@@ -628,9 +634,10 @@ def _game_section(export: Mapping) -> str:
             + _scene_html(parts)
             + _proof_html([_note_parts(r.get("note")).get("Proof screenshot") for r in runs])
             + "<h4>During the benchmark</h4>"
-            f'<p class="muted">Readings over {esc(span)}.</p>'
-            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
-            "</thead><tbody>" + "".join(rows) + "</tbody></table></div>"
+            + (_during_test(runs[-1], extra, scene=True) if found else
+               f'<p class="muted">Readings over {esc(span)}.</p>'
+               '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
+               "</thead><tbody>" + "".join(rows) + "</tbody></table></div>")
             + ("<h4>Over time</h4>" + "".join(charts) if charts else "")
             + "</div>")
     return "<section><h2>Game results</h2>" + "".join(blocks) + "</section>"
