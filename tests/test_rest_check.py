@@ -1,5 +1,5 @@
 """The rest check before a run (owner 2026-12-02): each program's share, the countdown and the locked screen, and
-why WmiPrvSE is busy: who starts programs, and a program that asks WMI about each one (Adobe Genuine Service)."""
+who starts programs when WmiPrvSE is busy (no program is named as its asker: owner 2026-12-02)."""
 
 from types import SimpleNamespace
 
@@ -53,14 +53,14 @@ def test_programs_that_start_at_rest_are_counted_by_who_starts_them():
     assert s.summary(2.0) == {"per_s": 2.0, "top": "claude.exe", "top_per_s": 1.0}
 
 
-def test_a_busy_wmi_host_names_adobe_genuine_and_who_starts_programs():
+def test_a_busy_wmi_host_names_who_starts_programs():
     starts = {"per_s": 1.7, "top": "claude.exe", "top_per_s": 0.9}
-    advice = conditions.rest_item(5.0, {"WmiPrvSE.exe": 4.1}, starts, ["AGMService.exe"])["advice"]
-    assert "Adobe Genuine Service asks Windows about every program that starts" in advice
+    advice = conditions.rest_item(5.0, {"WmiPrvSE.exe": 4.1}, starts)["advice"]
+    assert "keeps asking it" in advice and "Adobe" not in advice
     assert "1.7 programs a second started at rest, most by claude.exe (0.9 a second)" in advice
-    quiet = conditions.rest_item(5.0, {"WmiPrvSE.exe": 4.1}, {"per_s": 0.1, "top": None, "top_per_s": 0}, [])
-    assert "Adobe" not in quiet["advice"] and "a second" not in quiet["advice"]
-    assert "Adobe" not in conditions.rest_item(5.0, {"chrome.exe": 4.0}, starts, ["AGMService.exe"])["advice"]
+    quiet = conditions.rest_item(5.0, {"WmiPrvSE.exe": 4.1}, {"per_s": 0.1, "top": None, "top_per_s": 0})
+    assert "a second" not in quiet["advice"]
+    assert "a second" not in conditions.rest_item(5.0, {"chrome.exe": 4.0}, starts)["advice"]
 
 
 def test_the_rest_check_counts_down_while_it_measures():

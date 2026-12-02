@@ -29,11 +29,9 @@ IDLE_READS = 30                 # one-second reads of the other programs at rest
 # the runs' own spread (report_set.ABOVE_RUNS), so less is not told apart from noise
 REST_LIMIT = 2.0
 STUCK_WMI = "WmiPrvSE.exe"
-# programs that ask Windows' WMI about every program that starts, so WmiPrvSE works for each start. Found 2026-12-02
-# with Windows' WMI trace log: Adobe Genuine Service asked 100 times a minute, WmiPrvSE 4.1% of the CPU; with it
-# uninstalled 0.01% (the same programs starting)
-WMI_ASKERS = {"AGMService.exe": "Adobe Genuine Service asks Windows about every program that starts; Adobe lets you "
-                                "uninstall it (Control Panel > Programs > Adobe Genuine Service), its apps keep working"}
+# a busy WmiPrvSE works for a program that asks it, often about each program that starts (2026-12-02: one asked 100
+# times a minute, 4.1% of the CPU): who starts programs at rest is named. No program is named by the app as the
+# asker (owner 2026-12-02: one PC's case must not be told to every user)
 STARTS_NAMED = 0.2          # new programs a second at rest worth naming (owner's PC: 0.7-1.7 a second)
 
 
@@ -446,31 +444,19 @@ def other_idle(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[flo
     return rest[0] if rest else None
 
 
-def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = None,
-              askers: Optional[List[str]] = None) -> dict:
+def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = None) -> dict:
     """The "Other programs at rest" row: a problem above REST_LIMIT, with the programs and what to do. A busy
-    WmiPrvSE is named with why: who starts programs (`starts`, Starts.summary) and a WMI asker that reacts to each."""
+    WmiPrvSE is named with who starts programs (`starts`, Starts.summary)."""
     named = ", ".join(f"{n} {v:.1f}%" for n, v in programs.items())
     value = f"{rest:.1f}% of the CPU" + (f" ({named})" if named else "")
     advice = ""
     if STUCK_WMI in programs:
         advice = f"{STUCK_WMI} is Windows' WMI host: another program keeps asking it. "
-        advice += "".join(WMI_ASKERS[a] + ". " for a in askers or [] if a in WMI_ASKERS)
         if starts and starts.get("per_s", 0) >= STARTS_NAMED:
             advice += f"{starts['per_s']:g} programs a second started at rest" + (
                 f", most by {starts['top']} ({starts['top_per_s']:g} a second)" if starts.get("top") else "") + ". "
     advice += "Close the other programs, or the scores of tests that use every core come out up to that much lower"
     return _item("Other programs at rest", value, rest <= REST_LIMIT, advice)
-
-
-def running(names: List[str]) -> List[str]:
-    """Which of these programs run now (by process name)."""
-    try:
-        import psutil
-        now = {p.info["name"] for p in psutil.process_iter(["name"])}
-    except Exception:
-        return []
-    return [n for n in names if n in now]
 
 
 def screen_now() -> Optional[dict]:
@@ -585,6 +571,5 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
             out["other_cpu_idle_programs"] = programs
         if starts:
             out["process_starts_at_rest"] = starts
-        askers = running(list(WMI_ASKERS)) if STUCK_WMI in programs else []
-        out["items"].append(rest_item(rest, programs, starts, askers))
+        out["items"].append(rest_item(rest, programs, starts))
     return out
