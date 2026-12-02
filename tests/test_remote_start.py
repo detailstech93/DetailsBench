@@ -894,3 +894,16 @@ def test_the_phone_warns_before_running_a_model_that_most_likely_does_not_fit():
     # owner, 2026-11-19: before the download and, once downloaded, before the run; on every system
     from app.remote.page import PAGE
     assert "t.fit && !t.install" in PAGE and "most likely does not fit on this computer" in PAGE and "confirm(" in PAGE
+
+
+def test_a_phone_start_is_answered_at_once_and_starts_right_after(tmp_path, qapp):
+    """s170 (2026-12-02): the PC measures its rest for 30 s before a run; the phone closed the request meanwhile."""
+    from PySide6.QtCore import QCoreApplication
+    from app.ui.remote_control import remote_start
+    seen = []
+    w = _window(tmp_path, [_entry("sevenzip_benchmark")])
+    ok, text = remote_start(w, ["sevenzip_benchmark"], 1, 0, 0, launch=lambda *a, **k: seen.append(1) or True,
+                            defer=True)
+    assert ok and "measures itself at rest for 30 s" in text and not seen
+    QCoreApplication.processEvents()
+    assert seen == [1]

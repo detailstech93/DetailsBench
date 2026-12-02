@@ -541,6 +541,8 @@ class AutomationPanel(QGroupBox):
                 logger.exception("Could not read the PC's conditions")
                 now = None
             self.rest_left = None                 # measured: the Tests screen says it waits for the answer
+            from app.ui.tests_page import rest_done
+            rest_done(self.window())
             if now and now["items"]:
                 text += "\n\n" + pc_now.text(now["items"])
             if confirm is None:

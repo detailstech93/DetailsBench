@@ -1059,12 +1059,13 @@ class FrameCapturePanel(QGroupBox):
             text += "\n\n" + REMOTE_WARNING
         from app.environment import conditions as pc_now
         from app.environment import wmi_fix
-        from app.ui.tests_page import rested, resting
+        from app.ui.tests_page import rest_done, rested, resting
         try:
             now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
         except Exception:                 # a check that fails must never stop a run
             logger.exception("Could not read the PC's conditions")
             now = None
+        rest_done(self.window())
         if now and now["items"]:
             text += "\n\n" + pc_now.text(now["items"])
         if confirmed:

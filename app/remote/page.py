@@ -127,7 +127,7 @@ a { color:var(--accent); }
       <button id="skip" class="hidden">Skip this test</button>
       <button id="stop" class="stop" disabled>Emergency stop</button>
     </div>
-    <label class="test" style="margin-top:10px"><input id="fixWmi" type="checkbox"><span>Windows: end a stuck
+    <label class="test" style="margin-top:10px"><input id="fixWmi" type="checkbox" checked><span>Windows: end a stuck
       WmiPrvSE.exe (Windows' WMI host, busy at rest) before each test. Windows asks once for administrator rights at
       the PC (not when the app runs as administrator); until someone presses Yes there, nothing is fixed.</span></label>
     <label class="test" id="offBox" style="margin-top:10px"><input id="off" type="checkbox"><span>Shut down the PC

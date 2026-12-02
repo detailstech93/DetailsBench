@@ -788,8 +788,19 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
             label.setText(f"Measuring the PC at rest before the run: {left} s left...")
         page = getattr(window, "tests_page", None)
         if page is not None:
+            if not page.busy:               # owner 2026-12-02: nothing else starts while it measures
+                page.set_busy(True)
+                page.rest_locked = True
             page.show_marks({i: "running" for i in ids})
     return tick
+
+
+def rest_done(window) -> None:
+    """Measured: the screen is unlocked again (the start question that follows holds the window itself)."""
+    page = getattr(window, "tests_page", None)
+    if page is not None and getattr(page, "rest_locked", False):
+        page.rest_locked = False
+        page.set_busy(False)
 
 
 def rested(window, started: bool) -> None:

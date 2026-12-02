@@ -218,7 +218,7 @@ def game_lists(w) -> dict:
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,
                  launch: Optional[Callable] = None, stress_minutes: Optional[int] = None,
                  game_presets: Optional[dict] = None, shutdown_after: bool = False,
-                 fix_wmi: bool = False) -> Tuple[bool, str]:
+                 fix_wmi: bool = False, defer: bool = False) -> Tuple[bool, str]:
     """Start the tests the page picked, like Run selected on the Tests screen but without its windows.
     game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset)."""
     from app.ui import run_tests
@@ -267,14 +267,26 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
         return True
     from app.environment import wmi_fix
     fix_note = wmi_fix.choose_remote(fix_wmi) if sys.platform == "win32" else ""
+
+    def go(fn):
+        """defer: answer the phone at once and start right after (owner 2026-12-02, s170: the PC measures its rest
+        for 30 s first, and the phone closed the request while it waited)."""
+        if not defer:
+            return fn
+
+        def later(*args, **kwargs):
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, lambda: fn(*args, **kwargs))
+            return True
+        return later
     if any(e.source == "steam" for e in entries):   # Steam games each run alone, in line, as from the PC's dialog
         prepared = run_tests.Prepared([e for e in entries if e.source != "steam"],
                                       [e for e in entries if e.source == "steam"], choice, games,
                                       run_tests.read_offered(games, data_dir), confirmed=True, order=list(ids),
                                       tools_ready=tools_ready)
-        started = (launch or run_tests.begin)(window, prepared)
+        started = go(launch or run_tests.begin)(window, prepared)
     else:
-        started = (launch or run_tests.launch)(window, entries, choice, confirm=confirm, tools_ready=tools_ready)
+        started = go(launch or run_tests.launch)(window, entries, choice, confirm=confirm, tools_ready=tools_ready)
     if not started:
         return False, panel.status_label.text() or "Not started."
     window.status_label.setText(f"Started from the remote page: {len(entries)} test(s).")
@@ -284,6 +296,8 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     if admin:
         note += " Windows will ask for administrator rights on the PC: someone must press Yes there."
     note += fix_note
+    if defer:
+        note += " The PC first measures itself at rest for 30 s."
     if shutdown:
         note += " The PC shuts down when the run ends, once everything is saved (60 s to cancel at the PC)."
     return True, f"Started {len(entries)} test(s), {repetitions} measured run(s) each.{note}"
@@ -553,10 +567,9 @@ class RemoteApi:
 
     def start(self, ids, repetitions, warmup_runs, cooldown_seconds, stress_minutes=None,
               game_presets=None, shutdown_after=False, fix_wmi=False) -> Tuple[bool, str]:
-        # the PC measures its rest for 30 s before the run (app/environment/conditions.IDLE_READS)
         return self.main.run(lambda: remote_start(self.window, ids, repetitions, warmup_runs, cooldown_seconds,
                                                   stress_minutes=stress_minutes, game_presets=game_presets,
-                                                  shutdown_after=shutdown_after, fix_wmi=fix_wmi), timeout=90.0)
+                                                  shutdown_after=shutdown_after, fix_wmi=fix_wmi, defer=True))
 
     def _phone_queueable(self) -> List[str]:
         """Queue next from the phone (owner, 2026-10-24): the automatic tests that join the run going on with no
@@ -952,6 +965,8 @@ class RemoteDialog(QDialog):
         addresses = self.control.server.addresses()
         self.address.setText("\n".join(a.rstrip("/") for a in addresses) if addresses else
                              f"http://127.0.0.1:{self.control.server.port} (no network address: this PC only)")
+        # every address whole (owner 2026-12-02: the second line, the Tailscale 100.x one, was cut in half)
+        self.address.setMinimumHeight(self.address.sizeHint().height())
         from app.remote.server import wsl_note
         from app.ui.run_tests import on_wsl
         note = "" if self.control.server.local_only else wsl_note(addresses, sys.platform.startswith("linux") and on_wsl())

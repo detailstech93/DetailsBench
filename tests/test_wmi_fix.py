@@ -230,3 +230,27 @@ def test_the_rest_check_counts_down_while_it_measures():
     reads = [{"cpu_other": (1.0, "%")}] * 3
     conditions.other_rest(Src(reads), reads=3, sleep=lambda s: None, tick=left.append)
     assert left == [3, 2, 1]
+
+
+def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
+    from types import SimpleNamespace
+    from app.ui.tests_page import rest_done, resting
+
+    class Page:
+        busy = False
+
+        def set_busy(self, busy):
+            self.busy = busy
+
+        def show_marks(self, marks):
+            self.marks = marks
+    page, panel = Page(), SimpleNamespace()
+    window = SimpleNamespace(tests_page=page, status_label=SimpleNamespace(setText=lambda t: None))
+    resting(window, ["cinebench_2026"], panel)(30)
+    assert page.busy and page.marks == {"cinebench_2026": "running"} and panel.rest_left == 30
+    rest_done(window)
+    assert not page.busy
+    page.busy = True                    # a run going on locked it: measuring does not unlock it
+    resting(window, [], panel)(5)
+    rest_done(window)
+    assert page.busy
