@@ -1,52 +1,83 @@
 """Memory (RAM) stress: one process per logical CPU, together holding half of the RAM free at the start, far
-beyond the caches. Each worker sweeps its buffer in 64 MB blocks: every bit of the block is flipped (written) and
-the block is read back and checked against the sum it must have. Like memtest's moving inversions, every bit goes
-0 -> 1 -> 0 on every other pass, and the start pattern is each word's own position, so a word written to the wrong
-place changes the sum too.
+beyond the caches. The checks follow MemTest86's tests (memtest86.com/tech_individual-test-descr.html):
+- own address: every word starts as its own position, so a word written to the wrong place is caught;
+- moving inversions: each pass reads and checks every word first, then writes the next pattern into it, sweeping
+  up on one pass and down on the next. A word is read one whole pass after it was written, so from the RAM, not the
+  caches, and it shows whether the RAM kept it that long;
+- patterns: every other pass flips every bit (0 -> 1 -> 0), the passes between use a new random pattern.
+Every word is compared exactly (in 128 KB pieces against a small reference that stays in the cache).
 
-Same code on Windows and Linux, x64 and ARM64 (numpy only). A wrong sum is an error; blocks per second is the work.
+Same code on Windows and Linux, x64 and ARM64 (numpy only). A wrong word is an error; 64 MB blocks per second is
+the work.
 """
 
 from typing import Optional
 
 from app.stress.cpu import CpuStress
 
-BLOCK_WORDS = 8 * 1024 * 1024           # 64 MB of 64-bit words
+BLOCK_WORDS = 8 * 1024 * 1024           # 64 MB of 64-bit words: one unit of work
+CHUNK_WORDS = 16 * 1024                 # 128 KB: stays in the cache with every core working (1 MB halved the speed)
 SHARE_OF_FREE = 0.5                     # leaves the rest for Windows / Linux, so nothing is paged to disk
 MIN_BYTES = 256 * 1024 * 1024
-MASK = 2 ** 64
+ALL_BITS = 2 ** 64 - 1
 
 
-def expected_sum(start: int, words: int, flips: int) -> int:
-    """Sum (mod 2^64) of the words start..start+words-1 after `flips` inversions of every bit."""
-    plain = words * (2 * start + words - 1) // 2
-    return (plain if flips % 2 == 0 else words * (MASK - 1) - plain) % MASK
-
-
-def _worker(index: int, words: int, stop, counts, errors, short):
-    """Runs in its own process until stop is set; counts[index] blocks checked, errors[index] wrong sums."""
+def masks(seed: int):
+    """0 (own address), its inverse, a random pattern, its inverse, another random pattern... forever."""
     import numpy as np
-    try:
-        buf = np.arange(words, dtype=np.uint64)
-    except MemoryError:
-        short.value = 1
-        return
-    flips = 0
-    while not stop.is_set():
-        flips += 1
-        for start in range(0, words, BLOCK_WORDS):
-            block = buf[start:start + BLOCK_WORDS]
-            np.invert(block, out=block)
-            if int(block.sum(dtype=np.uint64)) != expected_sum(start, len(block), flips):
-                with errors.get_lock():
-                    errors[index] += 1
-                block[:] = np.arange(start, start + len(block), dtype=np.uint64)   # back to a known pattern
-                if flips % 2:
-                    np.invert(block, out=block)
+    rng = np.random.default_rng(seed)
+    mask = 0
+    while True:
+        yield mask
+        yield mask ^ ALL_BITS
+        mask = int(rng.integers(0, 2 ** 63, dtype=np.uint64)) * 2 + int(rng.integers(0, 2))
+
+
+def _sweep(buf, mask, new_mask, ref, tmp, down, counts, errors, index, stop) -> bool:
+    """Check every word against (position XOR mask), then write position XOR new_mask. False when stopped."""
+    import numpy as np
+    words = len(buf)
+    starts = range(0, words, CHUNK_WORDS)
+    done = 0
+    for start in (reversed(starts) if down else starts):
+        chunk = buf[start:start + CHUNK_WORDS]
+        n = len(chunk)
+        np.bitwise_xor(chunk, np.uint64(mask), out=tmp[:n])
+        np.subtract(tmp[:n], np.uint64(start), out=tmp[:n])
+        if not np.array_equal(tmp[:n], ref[:n]):
+            wrong = int(np.count_nonzero(tmp[:n] != ref[:n]))
+            with errors.get_lock():
+                errors[index] += wrong
+        np.add(ref[:n], np.uint64(start), out=chunk)        # the next pattern, also repairing a wrong word
+        np.bitwise_xor(chunk, np.uint64(new_mask), out=chunk)
+        done += n
+        if done >= BLOCK_WORDS:
+            done -= BLOCK_WORDS
             with counts.get_lock():
                 counts[index] += 1
             if stop.is_set():
-                return
+                return False
+    return True
+
+
+def _worker(index: int, words: int, stop, counts, errors, short):
+    """Runs in its own process until stop is set; counts[index] 64 MB blocks checked, errors[index] wrong words."""
+    import numpy as np
+    try:
+        buf = np.arange(words, dtype=np.uint64)             # own address, mask 0
+    except MemoryError:
+        short.value = 1
+        return
+    ref = np.arange(CHUNK_WORDS, dtype=np.uint64)
+    tmp = np.empty(CHUNK_WORDS, dtype=np.uint64)
+    pattern = masks(20261202 + index)
+    mask = next(pattern)
+    down = False
+    while not stop.is_set():
+        new_mask = next(pattern)
+        if not _sweep(buf, mask, new_mask, ref, tmp, down, counts, errors, index, stop):
+            return
+        mask, down = new_mask, not down
 
 
 def buffer_bytes() -> int:

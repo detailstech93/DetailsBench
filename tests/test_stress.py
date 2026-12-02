@@ -216,13 +216,12 @@ def test_gpu_pass_size_ignores_the_fixed_cost_and_hiccups():
     assert 240_000 <= loops <= 260_000       # 0.25 s of GPU work, not 0.25 s including the fixed cost
 
 
-def test_memory_sum_matches_numpy_after_each_flip():
-    import numpy as np
-    from app.stress.memory import expected_sum
-    block = np.arange(1000, 1000 + 4096, dtype=np.uint64)
-    for flips in range(4):
-        assert int(block.sum(dtype=np.uint64)) == expected_sum(1000, 4096, flips)
-        np.invert(block, out=block)
+def test_memory_patterns_flip_every_bit_every_other_pass():
+    from itertools import islice
+    from app.stress.memory import ALL_BITS, masks
+    m = list(islice(masks(1), 6))
+    assert m[0] == 0 and m[1] == ALL_BITS and m[3] == m[2] ^ ALL_BITS and m[5] == m[4] ^ ALL_BITS
+    assert len({m[2], m[4]}) == 2 and all(0 <= x <= ALL_BITS for x in m)
 
 
 class _StopAfter:
@@ -234,16 +233,39 @@ class _StopAfter:
         return self.calls < 0
 
 
-def test_memory_worker_checks_every_block_and_counts_wrong_sums(monkeypatch):
+def _memory_parts():
     import multiprocessing as mp
+    return mp.Array("q", 1), mp.Array("q", 1), mp.Value("b", 0)
+
+
+def test_memory_worker_checks_every_word_up_and_down(monkeypatch):
+    import numpy as np
     from app.stress import memory
     monkeypatch.setattr(memory, "BLOCK_WORDS", 1024)
-    counts, errors, short = mp.Array("q", 1), mp.Array("q", 1), mp.Value("b", 0)
-    memory._worker(0, 4096, _StopAfter(9), counts, errors, short)           # 4 blocks a pass
-    assert counts[0] >= 8 and errors[0] == 0 and short.value == 0
-    monkeypatch.setattr(memory, "expected_sum", lambda *a: -1)               # every sum wrong: every block counted
-    memory._worker(0, 4096, _StopAfter(5), counts, errors, short)
-    assert errors[0] >= 4
+    monkeypatch.setattr(memory, "CHUNK_WORDS", 256)
+    counts, errors, short = _memory_parts()
+    memory._worker(0, 4096 + 100, _StopAfter(30), counts, errors, short)    # an uneven last piece too
+    assert counts[0] >= 20 and errors[0] == 0 and short.value == 0
+    buf = np.arange(4096, dtype=np.uint64)
+    ref, tmp = np.arange(256, dtype=np.uint64), np.empty(256, dtype=np.uint64)
+    assert memory._sweep(buf, 0, 7, ref, tmp, True, counts, errors, 0, _StopAfter(99))
+    assert errors[0] == 0 and int(buf[5]) == 5 ^ 7                         # the next pattern is written
+
+
+def test_memory_worker_counts_each_wrong_word_and_repairs_it(monkeypatch):
+    import numpy as np
+    from app.stress import memory
+    monkeypatch.setattr(memory, "BLOCK_WORDS", 1024)
+    monkeypatch.setattr(memory, "CHUNK_WORDS", 256)
+    counts, errors, short = _memory_parts()
+    buf = np.arange(2048, dtype=np.uint64)
+    buf[10] ^= np.uint64(1 << 40)                                           # one flipped bit
+    buf[1500] = np.uint64(3)                                                # one word written to the wrong place
+    ref, tmp = np.arange(256, dtype=np.uint64), np.empty(256, dtype=np.uint64)
+    memory._sweep(buf, 0, memory.ALL_BITS, ref, tmp, False, counts, errors, 0, _StopAfter(99))
+    assert errors[0] == 2
+    memory._sweep(buf, memory.ALL_BITS, 0, ref, tmp, True, counts, errors, 0, _StopAfter(99))
+    assert errors[0] == 2 and np.array_equal(buf, np.arange(2048, dtype=np.uint64))
 
 
 def test_memory_stress_mode_reports_its_size_and_stability(tmp_path):
