@@ -143,6 +143,8 @@ def test_the_start_question_always_offers_the_fix_on_windows(tmp_path, monkeypat
 
 def test_a_phone_start_with_the_box_does_not_wait_for_the_prompt(tmp_path, monkeypatch):
     started = threading.Event()
+    import app.elevation as elevation
+    monkeypatch.setattr(elevation, "is_elevated", lambda *a, **k: False)
     f = wmi_fix.Fixer(tmp_path, launch=lambda *a, **k: started.set(), sleep=lambda s: None)
     monkeypatch.setattr(wmi_fix, "_FIXER", f)
     assert "administrator prompt at the PC" in wmi_fix.choose_remote(True)
@@ -155,3 +157,19 @@ def test_the_phone_page_sends_the_fix_box():
     out, why = check_start({"ids": ["cinebench_2026"], "repetitions": 1, "warmup_runs": 0, "cooldown_seconds": 0,
                             "fix_wmi": True}, ["cinebench_2026"])
     assert out and out["fix_wmi"] is True, why
+
+
+def test_a_phone_start_with_the_app_run_as_administrator_fixes_at_once(tmp_path, monkeypatch):
+    import app.elevation as elevation
+    monkeypatch.setattr(elevation, "is_elevated", lambda *a, **k: True)
+    hold = threading.Event()
+
+    def launch(*a, on_started, **k):
+        on_started()
+        hold.wait(2)
+    f = wmi_fix.Fixer(tmp_path, launch=launch, sleep=lambda s: hold.wait(0.01))
+    monkeypatch.setattr(wmi_fix, "_FIXER", f)
+    try:
+        assert wmi_fix.choose_remote(True) == "" and f.running()
+    finally:
+        hold.set()

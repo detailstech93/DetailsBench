@@ -235,7 +235,8 @@ def choose_remote(fix: bool) -> str:
     f.wanted = bool(fix)
     if not fix or f.running():
         return ""
-    if not f.start(wait_seconds=0):
+    from app.elevation import is_elevated       # the app runs as administrator: Windows does not ask again
+    if not f.start(wait_seconds=10.0 if is_elevated() else 0.0):
         return (f" Fixing a stuck {STUCK_WMI} needs Windows' administrator prompt at the PC; until Yes is pressed "
                 "there, nothing is fixed.")
     return ""

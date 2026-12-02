@@ -129,7 +129,7 @@ a { color:var(--accent); }
     </div>
     <label class="test" style="margin-top:10px"><input id="fixWmi" type="checkbox"><span>Windows: end a stuck
       WmiPrvSE.exe (Windows' WMI host, busy at rest) before each test. Windows asks once for administrator rights at
-      the PC; until someone presses Yes there, nothing is fixed.</span></label>
+      the PC (not when the app runs as administrator); until someone presses Yes there, nothing is fixed.</span></label>
     <label class="test" id="offBox" style="margin-top:10px"><input id="off" type="checkbox"><span>Shut down the PC
       when the run ends (and the tests in line; only once every result and report is saved; 60 s to cancel). It can
       be changed at any time, also during the run.</span></label>
