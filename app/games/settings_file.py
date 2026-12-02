@@ -741,16 +741,15 @@ def game_setting(app_id, key: str, env: Optional[Mapping[str, str]] = None, reg=
 
 
 def game_conditions(app_id, display_mode: Optional[str] = None, env: Optional[Mapping[str, str]] = None,
-                    reg=None, since: Optional[float] = None, native=None) -> List[str]:
+                    reg=None, since: Optional[float] = None, screen=None) -> List[str]:
     """["label: value", ...] for the report: the screen's mode during the benchmark and the graphics settings the
     game's own file holds after the run (read only; before a forced file is put back). A game that writes its own
     report (Far Cry 6) is shown from that report for the settings it shows. Never raises."""
     items = []
     if display_mode:
         from app.games import screen_modes
-        native = native() if native else screen_modes.native_size()
-        items.append(f"Screen mode during the benchmark: {display_mode}"
-                     + screen_modes.drawn_bigger(display_mode, native))
+        shown = screen() if screen else screen_modes.main_screen()
+        items.append(f"Screen mode during the benchmark: {screen_modes.screen_text(display_mode, shown)}")
     adapter = adapter_for(app_id)
     values: Dict[str, object] = {}
     if adapter is not None and adapter.base != "launch":

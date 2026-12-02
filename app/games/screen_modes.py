@@ -182,9 +182,69 @@ def native_from_xrandr(text: str) -> Optional[Tuple[int, int]]:
     return shown[0]["preferred"] if shown else None
 
 
+CTA_VICS = {4: (1280, 720), 16: (1920, 1080), 31: (1920, 1080), 32: (1920, 1080), 33: (1920, 1080),
+            34: (1920, 1080), 63: (1920, 1080), 64: (1920, 1080), **{v: (3840, 2160) for v in range(93, 98)},
+            **{v: (4096, 2160) for v in range(98, 103)}, **{v: (3840, 2160) for v in range(114, 118)}}
+HDMI_VICS = {1: (3840, 2160), 2: (3840, 2160), 3: (3840, 2160), 4: (4096, 2160)}
+
+
+def edid_info(edid: bytes) -> Optional[dict]:
+    """The screen's own name and sizes from its EDID (the display's, never a size a driver adds): the detailed
+    timings of the base block and of CTA-861 extensions, their video codes (4K is often only there) and the HDMI
+    block's 4K codes. A KVM such as the GL.iNet Comet is the screen the card sees: its EDID decides what is real."""
+    if len(edid) < 128 or edid[:8] != bytes([0, 255, 255, 255, 255, 255, 255, 0]):
+        return None
+    sizes, name = set(), None
+
+    def timing(d: bytes):
+        if d[0] | d[1]:                                     # a pixel clock: a detailed timing
+            w, h = d[2] | (d[4] & 0xF0) << 4, d[5] | (d[7] & 0xF0) << 4
+            if d[17] & 0x80:                                # interlaced: a field is half the picture
+                h *= 2
+            if w and h:
+                sizes.add((w, h))
+            return None
+        return d
+
+    for i in range(4):
+        d = timing(edid[54 + 18 * i:72 + 18 * i])
+        if d is not None and d[3] == 0xFC:                  # the display's own name
+            name = d[5:18].split(b"\n")[0].decode("ascii", "replace").strip() or None
+    for b in range(1, len(edid) // 128):
+        ext = edid[128 * b:128 * (b + 1)]
+        if ext[0] != 0x02:                                  # CTA-861 only
+            continue
+        dtd = ext[2] or 127
+        i = 4
+        while i < min(dtd, 127):
+            tag, length = ext[i] >> 5, ext[i] & 31
+            data = ext[i + 1:i + 1 + length]
+            if tag == 2:                                    # video data block
+                sizes |= {CTA_VICS[v & 0x7F if v & 0x7F <= 64 else v] for v in data
+                          if (v & 0x7F if v & 0x7F <= 64 else v) in CTA_VICS}
+            elif tag == 3 and data[:3] == bytes([0x03, 0x0C, 0x00]) and len(data) > 7 and data[7] & 0x20:
+                j = 8 + (2 if data[7] & 0x80 else 0) + (2 if data[7] & 0x40 else 0)       # HDMI 1.4 block
+                if len(data) > j + 1:
+                    count = data[j + 1] >> 5
+                    sizes |= {HDMI_VICS[v] for v in data[j + 2:j + 2 + count] if v in HDMI_VICS}
+            i += 1 + length
+        j = dtd
+        while j + 18 <= 127 and ext[2]:
+            timing(ext[j:j + 18])
+            j += 18
+    return {"name": name, "sizes": sizes}
+
+
 def _native_windows() -> Optional[Tuple[int, int]]:
-    """The main screen's preferred mode (its own size from its EDID, never a DSR / VSR size): QueryDisplayConfig
-    for the path whose desktop is at 0,0, then DisplayConfigGetDeviceInfo(GET_TARGET_PREFERRED_MODE). Read only."""
+    """The main screen's preferred mode (its own size from its EDID, never a DSR / VSR size)."""
+    found = _main_screen_windows()
+    return found["native"] if found else None
+
+
+def _main_screen_windows() -> Optional[dict]:
+    """The main screen (the path whose desktop is at 0,0): its preferred mode (DisplayConfigGetDeviceInfo
+    GET_TARGET_PREFERRED_MODE), its name and its EDID's own sizes (GET_TARGET_NAME's device path names its registry
+    key under Enum\\DISPLAY). Read only."""
     import ctypes
     from ctypes import wintypes as w
 
@@ -234,16 +294,61 @@ def _native_windows() -> Optional[Tuple[int, int]]:
     paths, modes = (PATH * paths_n.value)(), (MODE * modes_n.value)()
     if user32.QueryDisplayConfig(2, ctypes.byref(paths_n), paths, ctypes.byref(modes_n), modes, None):
         return None
+    class TARGET_NAME(ctypes.Structure):
+        _fields_ = [("header", HEADER), ("flags", ctypes.c_uint32), ("outputTechnology", ctypes.c_uint32),
+                    ("edidManufactureId", ctypes.c_uint16), ("edidProductCodeId", ctypes.c_uint16),
+                    ("connectorInstance", ctypes.c_uint32), ("monitorFriendlyDeviceName", ctypes.c_wchar * 64),
+                    ("monitorDevicePath", ctypes.c_wchar * 128)]
+
     found = []
-    for path in paths[:paths_n.value]:
+    for n, path in enumerate(paths[:paths_n.value]):
         i = path.sourceInfo.modeInfoIdx
         main = i < modes_n.value and modes[i].infoType == 1 and modes[i].x == 0 and modes[i].y == 0
         want = PREFERRED()
         want.header.type, want.header.size = 3, ctypes.sizeof(PREFERRED)      # GET_TARGET_PREFERRED_MODE
         want.header.adapterId, want.header.id = path.targetInfo.adapterId, path.targetInfo.id
-        if user32.DisplayConfigGetDeviceInfo(ctypes.byref(want.header)) == 0 and want.width and want.height:
-            found.append((not main, (int(want.width), int(want.height))))
-    return min(found)[1] if found else None
+        if user32.DisplayConfigGetDeviceInfo(ctypes.byref(want.header)) != 0 or not want.width or not want.height:
+            continue
+        screen = {"native": (int(want.width), int(want.height)), "name": None, "sizes": None}
+        target = TARGET_NAME()
+        target.header.type, target.header.size = 2, ctypes.sizeof(TARGET_NAME)  # GET_TARGET_NAME
+        target.header.adapterId, target.header.id = path.targetInfo.adapterId, path.targetInfo.id
+        if user32.DisplayConfigGetDeviceInfo(ctypes.byref(target.header)) == 0:
+            screen["name"] = target.monitorFriendlyDeviceName or None
+            info = edid_info(_registry_edid(target.monitorDevicePath) or b"")
+            if info:
+                screen["name"] = screen["name"] or info["name"]
+                screen["sizes"] = info["sizes"] | {screen["native"]}
+        found.append((not main, n, screen))
+    return min(found)[2] if found else None
+
+
+def _registry_edid(device_path: str) -> Optional[bytes]:
+    """The EDID Windows keeps for a monitor: \\\\?\\DISPLAY#AUS24B2#5&fa25fcb&0&UID8448#{...} is
+    HKLM\\SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\AUS24B2\\5&fa25fcb&0&UID8448\\Device Parameters, EDID."""
+    parts = (device_path or "").split("#")
+    if len(parts) < 3:
+        return None
+    import winreg
+    try:
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, "SYSTEM\\CurrentControlSet\\Enum\\DISPLAY\\"
+                            f"{parts[1]}\\{parts[2]}\\Device Parameters") as key:
+            value = winreg.QueryValueEx(key, "EDID")[0]
+        return bytes(value)
+    except OSError:
+        return None
+
+
+def main_screen() -> Optional[dict]:
+    """{"native": (w, h), "name": "GL-RM1" or None, "sizes": the EDID's own sizes or None}, or None (Windows only;
+    Linux: the native size alone)."""
+    try:
+        if sys.platform == "win32":
+            return _main_screen_windows()
+        native = native_size()
+        return {"native": native, "name": None, "sizes": None} if native else None
+    except Exception:
+        return None
 
 
 def native_size() -> Optional[Tuple[int, int]]:
@@ -323,13 +428,21 @@ def bigger_hint(screens: Optional[Set[Tuple[int, int]]], native: Optional[Tuple[
                    "screen (dGPU-only / MUX mode in the maker's app), DSR or VSR can then be turned on.")
 
 
-def drawn_bigger(display_mode: Optional[str], native: Optional[Tuple[int, int]]) -> str:
+def drawn_bigger(display_mode: Optional[str], native: Optional[Tuple[int, int]], own=None) -> str:
     """" (drawn bigger than the screen's own 1920x1080 and scaled down to it: DSR / VSR)" when the game's mode was
-    bigger than the screen, else "". The report names how the size was reached."""
+    bigger than the screen and not one of the screen's own sizes (own: from its EDID; a GL.iNet Comet prefers 1080p
+    but takes 4K itself), else "". The report names how the size was reached."""
     size = parse(str(display_mode or "").split(" ")[0])
-    if not size or not native or size[0] * size[1] <= native[0] * native[1]:
+    if not size or not native or size[0] * size[1] <= native[0] * native[1] or (own and size in own):
         return ""
     return f" (drawn bigger than the screen's own {native[0]}x{native[1]} and scaled down to it: DSR / VSR)"
+
+
+def screen_text(display_mode: Optional[str], screen: Optional[dict]) -> str:
+    """"3840x2160 at 30 Hz on GL-RM1" plus how a size bigger than the screen was reached, for the report."""
+    screen = screen or {}
+    return (str(display_mode) + (f" on {screen['name']}" if screen.get("name") else "")
+            + drawn_bigger(display_mode, screen.get("native"), screen.get("sizes")))
 
 
 def refusal(value, modes: Optional[Set[Tuple[int, int]]]) -> Optional[str]:

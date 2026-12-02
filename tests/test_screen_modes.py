@@ -106,3 +106,38 @@ def test_bigger_than_the_screen_hint_names_the_dsr_factor_or_vsr():
     assert drawn_bigger("3840x2160 at 60 Hz", (1920, 1080)) == (
         " (drawn bigger than the screen's own 1920x1080 and scaled down to it: DSR / VSR)")
     assert drawn_bigger("1920x1080 at 60 Hz", (1920, 1080)) == "" and drawn_bigger("3840x2160", None) == ""
+
+
+def _edid(name: str, dtd_size, vics) -> bytes:
+    """A small EDID: a base block with one detailed timing and the name, and a CTA-861 block with video codes."""
+    base = bytearray(128)
+    base[:8] = bytes([0, 255, 255, 255, 255, 255, 255, 0])
+    w, h = dtd_size
+    base[54:72] = bytes([0x02, 0x3A, w & 0xFF, 0, (w >> 8) << 4, h & 0xFF, 0, (h >> 8) << 4] + [0] * 10)
+    base[72:90] = bytes([0, 0, 0, 0xFC, 0]) + (name.encode() + b"\n").ljust(13, b" ")
+    base[90:108] = bytes([0, 0, 0, 0x10, 0] + [0] * 13)
+    base[108:126] = bytes([0, 0, 0, 0x10, 0] + [0] * 13)
+    base[126] = 1
+    ext = bytearray(128)
+    ext[0], ext[1] = 0x02, 3
+    block = bytes([(2 << 5) | len(vics)] + list(vics))
+    ext[4:4 + len(block)] = block
+    ext[2] = 4 + len(block)
+    return bytes(base + ext)
+
+
+def test_edid_gives_the_screens_own_name_and_sizes_with_4k_from_its_video_codes():
+    from app.games.screen_modes import edid_info
+    comet = edid_info(_edid("GL-RM1", (1920, 1080), [16, 95, 4]))           # 4K30 only as a video code
+    assert comet == {"name": "GL-RM1", "sizes": {(1920, 1080), (3840, 2160), (1280, 720)}}
+    assert edid_info(b"not an edid") is None
+
+
+def test_report_names_the_screen_and_says_dsr_only_for_a_size_the_screen_lacks():
+    from app.games.screen_modes import screen_text
+    comet = {"native": (1920, 1080), "name": "GL-RM1", "sizes": {(1920, 1080), (3840, 2160)}}
+    assert screen_text("3840x2160 at 30 Hz", comet) == "3840x2160 at 30 Hz on GL-RM1"     # the KVM's own 4K
+    leaf = {"native": (1920, 1080), "name": "LeafKVM", "sizes": {(1920, 1080), (1280, 720)}}
+    assert screen_text("2560x1440 at 60 Hz", leaf) == ("2560x1440 at 60 Hz on LeafKVM (drawn bigger than the "
+                                                       "screen's own 1920x1080 and scaled down to it: DSR / VSR)")
+    assert screen_text("1920x1080 at 60 Hz", None) == "1920x1080 at 60 Hz"
