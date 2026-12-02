@@ -11,6 +11,7 @@ ReBench, owner 2026-10-18/19). Read only: nothing is changed, the owner decides.
   boosts less at the start, so its first scores come out lower. Missing sensors are left out.
 """
 
+import logging
 import re
 import statistics
 import subprocess
@@ -28,6 +29,38 @@ IDLE_READS = 30                 # one-second reads of the other programs at rest
 # the runs' own spread (report_set.ABOVE_RUNS), so less is not told apart from noise
 REST_LIMIT = 2.0
 STUCK_WMI = "WmiPrvSE.exe"
+# programs that ask Windows' WMI about every program that starts, so WmiPrvSE works for each start. Found 2026-12-02
+# with Windows' WMI trace log: Adobe Genuine Service asked 100 times a minute, WmiPrvSE 4.1% of the CPU; with it
+# uninstalled 0.01% (the same programs starting)
+WMI_ASKERS = {"AGMService.exe": "Adobe Genuine Service asks Windows about every program that starts; Adobe lets you "
+                                "uninstall it (Control Panel > Programs > Adobe Genuine Service), its apps keep working"}
+STARTS_NAMED = 0.2          # new programs a second at rest worth naming (owner's PC: 0.7-1.7 a second)
+
+
+class Starts:
+    """Programs that start while the PC is measured at rest, by the program that starts them. Short-lived ones
+    (git, conhost) are caught by looking 20 times a second; one gone before it is named counts as unknown."""
+
+    def __init__(self, pids=None, process=None):
+        import psutil
+        self.pids, self.process = pids or psutil.pids, process or psutil.Process
+        self.seen = set(self.pids())
+        self.by: Dict[str, int] = {}
+
+    def scan(self) -> None:
+        for pid in set(self.pids()) - self.seen:
+            self.seen.add(pid)
+            try:
+                parent = self.process(self.process(pid).ppid()).name()
+            except Exception:
+                parent = "?"
+            self.by[parent] = self.by.get(parent, 0) + 1
+
+    def summary(self, seconds: float) -> dict:
+        total = sum(self.by.values())
+        top = max((n for n in self.by if n != "?"), key=self.by.get, default=None)
+        return {"per_s": round(total / seconds, 2) if seconds else 0.0, "top": top,
+                "top_per_s": round(self.by[top] / seconds, 2) if top and seconds else 0.0}
 POWER_SAVER_GUID = "a1841308-3541-4fab-bc81-f71556f20b4a"      # Windows' built-in Power saver scheme
 SCHEME = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*\(([^)]*)\)")
 IDLE_NAMES = {"system idle process", "idle"}
@@ -372,7 +405,8 @@ def wait(seconds: float) -> None:
 
 
 def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
-               tick: Optional[Callable[[int], object]] = None) -> Optional[Tuple[float, Dict[str, float]]]:
+               tick: Optional[Callable[[int], object]] = None,
+               starts: Optional[Starts] = None) -> Optional[Tuple[float, Dict[str, float]]]:
     """The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
     each run's other programs), at rest before the run, and each program's middle (those of at least 1 %); None when
     it cannot be read."""
@@ -385,7 +419,12 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
         for n in range(reads):
             if tick is not None:
                 tick(reads - n)             # seconds left, shown while it measures (owner 2026-12-02)
-            sleep(1.0)
+            if starts is None:
+                sleep(1.0)
+            else:
+                for _ in range(20):         # shortcut: a program that lives under 50 ms can be missed;
+                    sleep(0.05)             # Windows' process-start events need administrator rights
+                    starts.scan()
             reading = source.read()
             value = reading.get("cpu_other")
             if value:
@@ -407,14 +446,31 @@ def other_idle(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[flo
     return rest[0] if rest else None
 
 
-def rest_item(rest: float, programs: Dict[str, float]) -> dict:
-    """The "Other programs at rest" row: a problem above REST_LIMIT, with the programs and what to do."""
+def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = None,
+              askers: Optional[List[str]] = None) -> dict:
+    """The "Other programs at rest" row: a problem above REST_LIMIT, with the programs and what to do. A busy
+    WmiPrvSE is named with why: who starts programs (`starts`, Starts.summary) and a WMI asker that reacts to each."""
     named = ", ".join(f"{n} {v:.1f}%" for n, v in programs.items())
     value = f"{rest:.1f}% of the CPU" + (f" ({named})" if named else "")
-    advice = (f"{STUCK_WMI} is Windows' WMI host, left busy by another program (often Intel Graphics Software); "
-              "'Fix and run' ends it, Windows starts a new one when needed. " if STUCK_WMI in programs else "")
+    advice = ""
+    if STUCK_WMI in programs:
+        advice = f"{STUCK_WMI} is Windows' WMI host: another program keeps asking it. "
+        advice += "".join(WMI_ASKERS[a] + ". " for a in askers or [] if a in WMI_ASKERS)
+        if starts and starts.get("per_s", 0) >= STARTS_NAMED:
+            advice += f"{starts['per_s']:g} programs a second started at rest" + (
+                f", most by {starts['top']} ({starts['top_per_s']:g} a second)" if starts.get("top") else "") + ". "
     advice += "Close the other programs, or the scores of tests that use every core come out up to that much lower"
     return _item("Other programs at rest", value, rest <= REST_LIMIT, advice)
+
+
+def running(names: List[str]) -> List[str]:
+    """Which of these programs run now (by process name)."""
+    try:
+        import psutil
+        now = {p.info["name"] for p in psutil.process_iter(["name"])}
+    except Exception:
+        return []
+    return [n for n in names if n in now]
 
 
 def screen_now() -> Optional[dict]:
@@ -512,12 +568,23 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
         value = reader()
         if value:
             out[key] = value
-    rest, programs = idle(tick=tick) if tick else idle(), {}
+    started = None
+    if idle is other_rest:                  # the real check: also who starts programs while it measures
+        try:
+            started = Starts()
+        except Exception:
+            logging.getLogger(__name__).exception("Could not watch programs starting")
+    seconds = time.monotonic()
+    rest, programs = (idle(tick=tick, starts=started) if started else idle(tick=tick) if tick else idle()), {}
+    starts = started.summary(time.monotonic() - seconds) if started else None
     if isinstance(rest, tuple):
         rest, programs = rest
     if rest is not None:
         out["other_cpu_idle"] = rest
         if programs:
             out["other_cpu_idle_programs"] = programs
-        out["items"].append(rest_item(rest, programs))
+        if starts:
+            out["process_starts_at_rest"] = starts
+        askers = running(list(WMI_ASKERS)) if STUCK_WMI in programs else []
+        out["items"].append(rest_item(rest, programs, starts, askers))
     return out

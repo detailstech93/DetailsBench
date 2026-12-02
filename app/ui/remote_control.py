@@ -218,7 +218,7 @@ def game_lists(w) -> dict:
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,
                  launch: Optional[Callable] = None, stress_minutes: Optional[int] = None,
                  game_presets: Optional[dict] = None, shutdown_after: bool = False,
-                 fix_wmi: bool = False, defer: bool = False) -> Tuple[bool, str]:
+                 defer: bool = False) -> Tuple[bool, str]:
     """Start the tests the page picked, like Run selected on the Tests screen but without its windows.
     game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset)."""
     from app.ui import run_tests
@@ -265,8 +265,6 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     def confirm(text: str) -> bool:
         logger.info("Run started from the remote page:\n%s", text)
         return True
-    from app.environment import wmi_fix
-    fix_note = wmi_fix.choose_remote(fix_wmi) if sys.platform == "win32" else ""
 
     def go(fn):
         """defer: answer the phone at once and start right after (owner 2026-12-02, s170: the PC measures its rest
@@ -295,7 +293,6 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     admin = [e for e in entries if any(warning for _, _, warning in remote_listing([e]))]
     if admin:
         note += " Windows will ask for administrator rights on the PC: someone must press Yes there."
-    note += fix_note
     if defer:
         note += " The PC first measures itself at rest for 30 s."
     if shutdown:
@@ -568,10 +565,10 @@ class RemoteApi:
         return out
 
     def start(self, ids, repetitions, warmup_runs, cooldown_seconds, stress_minutes=None,
-              game_presets=None, shutdown_after=False, fix_wmi=False) -> Tuple[bool, str]:
+              game_presets=None, shutdown_after=False) -> Tuple[bool, str]:
         return self.main.run(lambda: remote_start(self.window, ids, repetitions, warmup_runs, cooldown_seconds,
                                                   stress_minutes=stress_minutes, game_presets=game_presets,
-                                                  shutdown_after=shutdown_after, fix_wmi=fix_wmi, defer=True))
+                                                  shutdown_after=shutdown_after, defer=True))
 
     def _phone_queueable(self) -> List[str]:
         """Queue next from the phone (owner, 2026-10-24): the automatic tests that join the run going on with no

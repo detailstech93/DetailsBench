@@ -1,0 +1,97 @@
+"""The rest check before a run (owner 2026-12-02): each program's share, the countdown and the locked screen, and
+why WmiPrvSE is busy: who starts programs, and a program that asks WMI about each one (Adobe Genuine Service)."""
+
+from types import SimpleNamespace
+
+from app.environment import conditions
+from app.environment.conditions import timed_check     # the real one: conftest stubs conditions.timed_check
+
+
+class Src:
+    def __init__(self, reads):
+        self.reads = iter(reads)
+
+    def available(self):
+        return True, ""
+
+    def read(self):
+        return next(self.reads)
+
+
+def test_the_rest_check_keeps_each_programs_middle_and_flags_over_two_percent():
+    reads = [{"cpu_other": (8.0, "%"), "cpu_other_WmiPrvSE.exe": (4.1, "%"), "cpu_other_chrome.exe": (2.5, "%")},
+             {"cpu_other": (7.0, "%"), "cpu_other_WmiPrvSE.exe": (4.0, "%")},
+             {"cpu_other": (9.0, "%"), "cpu_other_WmiPrvSE.exe": (4.2, "%")}]
+    rest, programs = conditions.other_rest(Src(reads), reads=3, sleep=lambda s: None)
+    assert rest == 8.0
+    assert programs == {"WmiPrvSE.exe": 4.1}          # chrome was busy in one read of three: its middle is 0
+    item = conditions.rest_item(rest, programs)
+    assert not item["ok"] and "WmiPrvSE.exe 4.1%" in item["value"] and "keeps asking it" in item["advice"]
+    assert conditions.rest_item(1.5, {})["ok"]
+    now = timed_check(idle=lambda: (rest, programs), screen=lambda: None, power_limit=lambda: None,
+                      fs=lambda: None, mesa=lambda: None, platform="none")
+    assert now["other_cpu_idle"] == 8.0 and now["other_cpu_idle_programs"] == programs
+
+
+def test_programs_that_start_at_rest_are_counted_by_who_starts_them():
+    pids = [[1, 2], [1, 2, 10, 11], [1, 2, 10, 11, 12], [1, 2, 12, 13]]
+    parents = {10: 5, 11: 5, 12: 6}
+    names = {5: "claude.exe", 6: "explorer.exe"}
+
+    def process(pid):
+        if pid in parents:
+            return SimpleNamespace(ppid=lambda: parents[pid])
+        if pid in names:
+            return SimpleNamespace(name=lambda: names[pid])
+        raise ProcessLookupError(pid)               # 13: gone before it was named
+    s = conditions.Starts(pids=lambda: pids.pop(0) if len(pids) > 1 else pids[0], process=process)
+    seen = []
+    reads = [{"cpu_other": (1.0, "%")}] * 2
+    conditions.other_rest(Src(reads), reads=2, sleep=lambda t: seen.append(t), starts=s)
+    assert seen == [0.05] * 40                      # looked 20 times a second
+    assert s.by == {"claude.exe": 2, "explorer.exe": 1, "?": 1}
+    assert s.summary(2.0) == {"per_s": 2.0, "top": "claude.exe", "top_per_s": 1.0}
+
+
+def test_a_busy_wmi_host_names_adobe_genuine_and_who_starts_programs():
+    starts = {"per_s": 1.7, "top": "claude.exe", "top_per_s": 0.9}
+    advice = conditions.rest_item(5.0, {"WmiPrvSE.exe": 4.1}, starts, ["AGMService.exe"])["advice"]
+    assert "Adobe Genuine Service asks Windows about every program that starts" in advice
+    assert "1.7 programs a second started at rest, most by claude.exe (0.9 a second)" in advice
+    quiet = conditions.rest_item(5.0, {"WmiPrvSE.exe": 4.1}, {"per_s": 0.1, "top": None, "top_per_s": 0}, [])
+    assert "Adobe" not in quiet["advice"] and "a second" not in quiet["advice"]
+    assert "Adobe" not in conditions.rest_item(5.0, {"chrome.exe": 4.0}, starts, ["AGMService.exe"])["advice"]
+
+
+def test_the_rest_check_counts_down_while_it_measures():
+    left = []
+    reads = [{"cpu_other": (1.0, "%")}] * 3
+    conditions.other_rest(Src(reads), reads=3, sleep=lambda s: None, tick=left.append)
+    assert left == [3, 2, 1]
+
+
+def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
+    from types import SimpleNamespace
+    from app.ui.tests_page import rest_done, resting
+
+    class Page:
+        busy = False
+        progress_label = SimpleNamespace(setText=lambda t: None)
+        stop_btn = SimpleNamespace(setEnabled=lambda on: None)
+        progress_box = SimpleNamespace(setVisible=lambda on: None)
+
+        def set_busy(self, busy):
+            self.busy = busy
+
+        def show_marks(self, marks):
+            self.marks = marks
+    page, panel = Page(), SimpleNamespace()
+    window = SimpleNamespace(tests_page=page, status_label=SimpleNamespace(setText=lambda t: None))
+    resting(window, ["cinebench_2026"], panel)(30)
+    assert page.busy and page.marks == {"cinebench_2026": "running"} and panel.rest_left == 30
+    rest_done(window)
+    assert not page.busy
+    page.busy = True                    # a run going on locked it: measuring does not unlock it
+    resting(window, [], panel)(5)
+    rest_done(window)
+    assert page.busy

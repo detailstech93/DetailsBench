@@ -1058,7 +1058,6 @@ class FrameCapturePanel(QGroupBox):
         if self.remote_check():
             text += "\n\n" + REMOTE_WARNING
         from app.environment import conditions as pc_now
-        from app.environment import wmi_fix
         from app.ui.tests_page import rest_done, rested, resting
         try:
             now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
@@ -1070,7 +1069,7 @@ class FrameCapturePanel(QGroupBox):
             text += "\n\n" + pc_now.text(now["items"])
         if confirmed:
             logger.info("Game in a line of games, started without a question: %s", text)
-        elif not wmi_fix.ask_start(self, "Capture frames?", text, now, self.confirm):
+        elif not self.confirm(text):
             rested(self.window(), False)
             self.status_label.setText("Cancelled; nothing was started.")
             return False
@@ -1093,8 +1092,7 @@ class FrameCapturePanel(QGroupBox):
         self.worker = GameBenchmarkWorker(spec, run_dir, create_session, self.db, self.output_root,
                                           telemetry_sources.new_sampler if self.telemetry_box.isChecked() else None,
                                           self.benchmark_factory, forced, saves,
-                                          cool=lambda stop, say: wmi_fix.before_test(
-                                              lambda s, t: pc_now.cool_down(s, t, into=now), stop, say))
+                                          cool=lambda stop, say: pc_now.cool_down(stop, say, into=now))
         self.last_session_id, self.last_summary = None, None
         self.worker.progress.connect(self._on_progress)
         self.worker.finished_plan.connect(self._on_finished)

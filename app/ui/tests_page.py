@@ -762,11 +762,6 @@ class TestsPage(QWidget):
         self.skip_btn.setVisible(False)
         self.skip_fn = None
         self.set_busy(False)
-        try:                                    # what the WMI fix stopped for the run is started again
-            from app.environment import wmi_fix
-            wmi_fix.after_run(not getattr(self.window(), "run_line", None))
-        except Exception:
-            logging.getLogger(__name__).exception("Could not start again what was stopped for the run")
 
     def _on_double_click(self, item: QTreeWidgetItem, column: int):
         e = self.entry(item.data(0, Qt.UserRole) or "")
