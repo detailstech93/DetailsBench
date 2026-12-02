@@ -472,3 +472,101 @@ def test_storage_report_says_whether_the_drive_slowed_from_heat():
     html = _during_test(run, {})
     assert "the 40 seconds the drive was working" in html and "Drive: slowed by heat" in html
     assert "it slows itself at 74" in html and "<td>Drive temperature</td><td>62" in html
+
+
+def test_drive_stress_catches_a_block_read_back_wrong(monkeypatch):
+    from app.stress import drive
+    monkeypatch.setattr(drive, "BLOCK", 4096)
+    store = {}
+
+    class MemFile:
+        def __init__(self, path):
+            pass
+
+        def io(self, buf, block, write):
+            if write:
+                store[block] = bytes(buf)
+            else:
+                data = bytearray(store[block])
+                if block == 2:
+                    data[100] ^= 1                                  # one bit flipped on the drive
+                buf[:] = bytes(data)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(drive, "_File", MemFile)
+    s = drive.DriveStress("unused", size_bytes=4 * 4096)
+    s._stop.is_set = lambda calls=[0]: calls.__setitem__(0, calls[0] + 1) or calls[0] > 40
+    s._run()
+    moved, errors = s.read()
+    assert s.failure is None and errors >= 3 and s.written >= 4 * 4096     # each of 3 reads of block 2 caught
+    want = bytearray(4096)
+    drive.fill(want, 1, 1)
+    import numpy as np
+    first = int(np.frombuffer(bytes(want), dtype=np.uint64)[0])
+    assert first == (512 ^ (2 ** 64 - 1))                    # block 1 starts at word 512; odd passes inverted
+
+
+def test_drive_test_size_leaves_free_space():
+    from app.stress.drive import BLOCK, MAX_BYTES, test_size
+    assert test_size(1000 * 1024 ** 3) == MAX_BYTES
+    assert test_size(20 * 1024 ** 3) == 4 * 1024 ** 3 // BLOCK * BLOCK
+    assert test_size(4 * 1024 ** 3) == 0
+
+
+def test_drive_stress_passes_by_wrong_blocks_with_speed_and_wear(tmp_path):
+    clock = Clock()
+    part = FakePart(clock, [900] * 200)
+    part.gigabytes, part.written = 16.0, 40 * 1024 ** 3
+    wl = StressWorkload("drive", minutes=lambda: 3, drive_factory=lambda: part, clock=clock)
+    result = wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock)))
+    assert result.status == "completed" and result.unit == "MB/s" and result.score == 900 and part.stopped
+    assert "DRIVE PASS: 0 blocks read back wrong, 900 MB/s" in result.note and "40 GB written" in result.note
+    assert wl.id == "stress_drive" and result.series["drive_work"][1][3][1] == 900.0
+    part.err, clock.t = 1, 0
+    assert "DRIVE FAIL: 1 blocks" in wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock))).note
+
+
+def test_whole_system_stress_judges_cpu_gpu_and_the_ram(tmp_path):
+    clock = Clock()
+    mem = FakePart(clock, [400] * 200, workers=4)
+    mem.gigabytes, mem.total_gb, mem.gb_per_unit = 40.0, 64.0, 0.125
+    wl = StressWorkload("system", minutes=lambda: 3, clock=clock, memory_factory=lambda: mem,
+                        cpu_factory=lambda: FakePart(clock, [100] * 200, workers=4),
+                        gpu_factory=lambda: FakePart(clock, [50] * 200))
+    result = wl.run(RunContext(output_dir=tmp_path, stop_event=TickEvent(clock)))
+    assert result.status == "completed" and result.unit == "%" and wl.id == "stress_system"
+    assert result.metrics["cpu_stability"][0] == 100 and result.metrics["gpu_stability"][0] == 100
+    assert result.metrics["memory_errors"] == (0.0, "count") and result.metrics["memory_gbps"] == (50.0, "GB/s")
+    assert "MEMORY PASS" in result.note and "CPU stable" in result.note and "memory_work" in result.series
+    series = {"memory_work": {"unit": "GB/s", "points": [[1, 50], [2, 50]]}}
+    export = _stress_export({k: v for k, v in result.metrics.items()}, series)
+    export["runs"][0]["benchmark_name"] = "stress_system"
+    part = render_session_report(export)
+    part = part[part.index("<h2>Stress tests"):]
+    assert "Whole system stress test" in part and ">Stable</div>" in part and ">PASS</div>" in part
+    export["runs"][0]["metrics"]["memory_errors"]["value"] = 2
+    assert ">NOT stable</div>" in render_session_report(export)
+
+
+def test_report_shows_drive_stress_like_h2testw():
+    series = {"drive_work": {"unit": "MB/s", "points": [[1, 900], [2, 880], [3, 910]]},
+              "tel_drive_temperature": {"unit": "C", "points": [[1, 50], [2, 60], [3, 66]]}}
+    export = _stress_export({"drive_errors": (0, "count"), "drive_mbps": (897, "MB/s"), "drive_test_gb": (16, "GB"),
+                             "drive_written_gb": (40, "GB")}, series)
+    export["runs"][0]["benchmark_name"] = "stress_drive"
+    page = render_session_report(export)
+    part = page[page.index("<h2>Stress tests"):]
+    assert "Drive stress test" in part and ">PASS</div>" in part and "897 <span>MB/s" in part
+    assert "40 <span>GB</span>" in part and part.count("<svg") == 2 and "Drive:" in part
+    export["runs"][0]["metrics"]["drive_errors"]["value"] = 1
+    assert ">FAIL</div>" in render_session_report(export)
+
+
+def test_drive_and_system_stress_go_with_their_parts():
+    from app.library import attribution as at
+    from tests.test_library_attribution import LAPTOP
+    assert at.attribute("stress_system", "stress", LAPTOP)["part"] == "system"
+    drive = at.attribute("stress_drive", "stress", LAPTOP)
+    assert drive["part"] in ("storage", None) and not drive["ranked"]

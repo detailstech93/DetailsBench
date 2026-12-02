@@ -489,7 +489,9 @@ def _stress_section(export: Mapping) -> str:
     blocks = []
     for name, runs in sorted(by_test.items()):
         title = esc({"stress_cpu": "CPU stress test", "stress_gpu": "GPU stress test",
-                     "stress_cpu_gpu": "CPU + GPU stress test", "stress_memory": "Memory (RAM) stress test"}.get(name, name))
+                     "stress_cpu_gpu": "CPU + GPU stress test", "stress_memory": "Memory (RAM) stress test",
+                     "stress_drive": "Drive stress test", "stress_system": "Whole system stress test (CPU + RAM + GPU)"}
+                    .get(name, name))
         if not runs:
             blocks.append(f'<div class="game"><h3>{title}</h3><p>No run.</p></div>')
             continue
@@ -508,11 +510,23 @@ def _stress_section(export: Mapping) -> str:
             blocks.append(_memory_stress_block(title, last, value, _mapping(last.get("series")) or {},
                                                _mapping(metrics.get(name)) or {}))
             continue
+        if name == "stress_drive" and value("drive_mbps") is not None:
+            blocks.append(_drive_stress_block(title, last, value, _mapping(last.get("series")) or {},
+                                              _mapping(metrics.get(name)) or {}))
+            continue
         tiles, unstable = [], False
         minutes = value("stress_minutes")
         judged = minutes is None or minutes >= 3      # a shorter run is mostly the warm-up
         for part in ("cpu", "gpu", "memory"):
             score, errors = value(f"{part}_stability"), value(f"{part}_errors")
+            if part == "memory" and value("memory_gbps") is not None:     # whole system: the RAM's PASS / FAIL
+                unstable = unstable or bool(errors)
+                share = value("memory_share")
+                tiles.append(("RAM", "FAIL" if errors else "PASS", bool(errors)))
+                tiles.append(("RAM checked", f"{value('memory_gb') or 0:.1f} <span>GB</span>"
+                              + (f" <span>({share:.0f} %)</span>" if share else ""), False))
+                tiles.append(("RAM wrong words", f"{_whole(errors) or 0}", bool(errors)))
+                continue
             if score is None and errors is None:
                 continue
             bad = bool(errors) or (judged and score is not None and round(score) < 97)
@@ -550,7 +564,11 @@ def _stress_section(export: Mapping) -> str:
             "did at least 97 % of the work of the fastest 30 seconds (no throttling); the warm-up at the start "
             "(the first minute of a run of 3 minutes or more) is left out."
             + (" With both together a laptop shares one power limit between them: when the GPU takes more power "
-               "the CPU slows down, and that shows here as lower CPU stability." if name == "stress_cpu_gpu" else "")
+               "the CPU slows down, and that shows here as lower CPU stability."
+               if name in ("stress_cpu_gpu", "stress_system") else "")
+            + (" In the whole system test half the processor's spare cores check the RAM (as in the memory test, "
+               "PASS means no wrong word) while the rest run the CPU stress and one feeds the graphics card."
+               if name == "stress_system" else "")
             + "</p>"
             + _held_back(readings, parts) + "<h4>Power, temperature and clocks</h4>"
             '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
@@ -676,6 +694,45 @@ MEMORY_CHARTS = (
     ("Memory checked each second", ("memory_work",), "GB/s"),
     ("RAM in use", ("tel_ram_used_gib",), "GiB"),
 )
+
+
+DRIVE_CHARTS = (
+    ("Drive speed each second (writes and reads)", "drive_work", "MB/s"),
+    ("Drive temperature", "tel_drive_temperature", "\u00b0C"),
+    ("Drive activity", "tel_drive_activity", "%"),
+)
+
+
+def _drive_stress_block(title, last, value, series, readings) -> str:
+    """The drive test like H2testw / f3 (owner 2026-12-02): PASS / FAIL by blocks read back wrong, the speed, what
+    was written; then what held the drive back (its heat) and its temperature over time."""
+    from app.charts import line_chart
+    errors = _whole(value("drive_errors")) or 0
+    tiles = [("Result", "FAIL" if errors else "PASS", "bad" if errors else "good"),
+             ("Wrong blocks", str(errors), "bad" if errors else ""),
+             ("Average speed", f"{_whole(value('drive_mbps'))} <span>MB/s</span>", ""),
+             ("Test file", f"{value('drive_test_gb') or 0:.0f} <span>GB</span>", ""),
+             ("Written", f"{value('drive_written_gb') or 0:.0f} <span>GB</span>", "")]
+    tile_html = "".join(f'<div class="tile {cls}"><div class="label">{label}</div><div class="value">{text}</div>'
+                        "</div>" for label, text, cls in tiles)
+    charts = []
+    for chart_title, s_name, unit in DRIVE_CHARTS:
+        points = (_mapping(series.get(s_name)) or {}).get("points") or []
+        svg = line_chart(chart_title, [p[0] for p in points], [p[1] for p in points], x_unit="s",
+                         y_unit=unit) if len(points) >= 2 else None
+        if svg:
+            charts.append(f'<div class="chart">{_safe_svg(svg)}</div>')
+    return (f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
+            f'<p class="muted">{_text(last.get("note"))}. PASS means no block read back wrong, as in H2testw / f3: '
+            "a test file on the drive holding the app's data is written, then read back and checked three times, "
+            "again and again; every 64 MB block holds its own position, so a block from the wrong place is caught "
+            "too. The operating system's cache is bypassed, so the drive itself is read. Writing wears a drive a "
+            "little (see \"Written\" against its rated TBW). The test file is deleted at the end.</p>"
+            + _held_back(readings, ["drive"])
+            + '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
+            "<th>Highest</th></tr></thead><tbody>" + "".join(_readings_rows(readings, lowest=True, hide_missing=True,
+                                                                          rows_of=DRIVE_READINGS))
+            + "</tbody></table></div>" + ("<h4>Over time</h4>" + "".join(charts) if charts else "") + "</div>")
 
 
 def _memory_stress_block(title, last, value, series, readings) -> str:

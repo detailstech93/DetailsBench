@@ -23,6 +23,8 @@ MODES = {
     "gpu": ("stress_gpu", "Stress test: GPU"),
     "both": ("stress_cpu_gpu", "Stress test: CPU + GPU together"),
     "memory": ("stress_memory", "Stress test: memory (RAM)"),
+    "drive": ("stress_drive", "Stress test: drive (write, read, check)"),
+    "system": ("stress_system", "Stress test: whole system (CPU + RAM + GPU)"),
 }
 
 
@@ -56,13 +58,15 @@ class StressWorkload(Workload):
     benchmark_type = "stress"
 
     def __init__(self, mode: str, minutes: Optional[Callable[[], int]] = None, cpu_factory=None, gpu_factory=None,
-                 clock: Callable[[], float] = time.monotonic, tick: float = 1.0, memory_factory=None):
+                 clock: Callable[[], float] = time.monotonic, tick: float = 1.0, memory_factory=None,
+                 drive_factory=None):
         self.mode = mode
         self.id, self.display_name = MODES[mode]
         self.minutes = minutes or stress_minutes
         self.cpu_factory = cpu_factory
         self.gpu_factory = gpu_factory
         self.memory_factory = memory_factory
+        self.drive_factory = drive_factory
         self.clock = clock
         self.tick = tick
 
@@ -75,18 +79,12 @@ class StressWorkload(Workload):
     fixed_counts = (0, 1)                           # no warm-up, one run: the minutes are the test
 
     def availability(self) -> Tuple[bool, str]:
-        from app.stress import cpu, gpu, memory
-        if self.mode == "memory":
-            ok, why = memory.available()
-            return (True, f"{self.minutes()} min; {why}") if ok else (False, why)
+        from app.stress import cpu, drive, gpu, memory
+        checks = {"cpu": [cpu], "gpu": [gpu], "both": [cpu, gpu], "memory": [memory], "drive": [drive],
+                  "system": [cpu, memory, gpu]}[self.mode]
         parts = []
-        if self.mode in ("cpu", "both"):
-            ok, why = cpu.available()
-            if not ok:
-                return False, why
-            parts.append(why)
-        if self.mode in ("gpu", "both"):
-            ok, why = gpu.available()
+        for module in checks:
+            ok, why = module.available()
             if not ok:
                 return False, why
             parts.append(why)
@@ -99,16 +97,26 @@ class StressWorkload(Workload):
         import os
         from app.stress.cpu import CpuStress
         from app.stress.gpu import GpuStress
+        from app.stress.memory import MemoryStress, buffer_bytes
         out = {}
-        if self.mode == "memory":
-            from app.stress.memory import MemoryStress
-            out["memory"] = (self.memory_factory or MemoryStress)()
-        if self.mode in ("gpu", "both"):
+        # whole system (owner 2026-12-02, like AIDA64's): one CPU feeds the GPU, half the rest check the RAM,
+        # the other half run the CPU stress
+        spare = max(2, (os.cpu_count() or 3) - 1)
+        if self.mode == "drive":
+            from app.stress.drive import DriveStress
+            out["drive"] = (self.drive_factory or DriveStress)()
+        if self.mode in ("gpu", "both", "system"):
             # the GPU first: it sizes its passes on a quiet machine, before the CPU stress starts
             out["gpu"] = (self.gpu_factory or GpuStress)()
-        if self.mode in ("cpu", "both"):
-            workers = max(1, (os.cpu_count() or 2) - 1) if self.mode == "both" else None   # one CPU feeds the GPU
-            out["cpu"] = (self.cpu_factory or (lambda: CpuStress(workers, low_priority=self.mode == "both")))()
+        if self.mode in ("memory", "system"):
+            workers = spare // 2 if self.mode == "system" else None
+            # with the CPU and GPU stress beside it, less of the free RAM, so nothing is moved to the disk
+            size = int(buffer_bytes() * 0.8) if self.mode == "system" else None
+            out["memory"] = (self.memory_factory or (lambda: MemoryStress(workers, size)))()
+        if self.mode in ("cpu", "both", "system"):
+            workers = {"both": spare, "system": spare - spare // 2}.get(self.mode)
+            low = self.mode != "cpu"
+            out["cpu"] = (self.cpu_factory or (lambda: CpuStress(workers, low_priority=low)))()
         return out
 
     def run(self, ctx: RunContext) -> WorkloadResult:
@@ -155,12 +163,24 @@ class StressWorkload(Workload):
         if status != "completed":
             return WorkloadResult(status, error=error, duration_seconds=duration)
         metrics, notes, scores = {"stress_minutes": (float(self.minutes()), "min")}, [], []
-        if "memory" in running:
+        if set(running) == {"memory"}:
             return self._memory_result(running["memory"], per_second["memory"], last["memory"], times, metrics,
                                        duration, measured)
+        if set(running) == {"drive"}:
+            return self._drive_result(running["drive"], per_second["drive"], last["drive"], times, metrics,
+                                      duration, measured)
         judged = self.minutes() >= JUDGE_MINUTES
         series = {}
         for name in running:
+            if name == "memory":            # in the whole-system test: PASS / FAIL by wrong words, as alone
+                found = self._memory_facts(running[name], per_second[name], last[name], times)
+                if found is None:
+                    continue
+                part_metrics, note, part_series, _ = found
+                metrics.update(part_metrics)
+                series.update(part_series)
+                notes.append(note)
+                continue
             work = per_second[name]
             errors = last[name][1]
             score = stability(work)
@@ -186,16 +206,45 @@ class StressWorkload(Workload):
         """Like MemTest86 (owner 2026-12-02): PASS with no wrong word, FAIL with any; the score is the speed (GB/s,
         read + write); how steady the speed stayed is information only (other programs and heat change it, not
         the RAM's correctness)."""
+        found = self._memory_facts(part, work, last, times)
+        if found is None:
+            return WorkloadResult("invalid", error="the memory stress ran too briefly to measure",
+                                  duration_seconds=duration)
+        part_metrics, note, series, speed = found
+        metrics.update(part_metrics)
+        return WorkloadResult("completed", score=round(speed, 1), unit="GB/s", metrics=metrics,
+                              duration_seconds=duration, note=f"Stress: {self.minutes()} min; {note}",
+                              measured_window=measured, series=series)
+
+    def _drive_result(self, part, work, last, times, metrics, duration, measured) -> WorkloadResult:
+        """Like H2testw / f3 (owner 2026-12-02): PASS with no block read back wrong, FAIL with any; the score is
+        the average speed (MB/s, writes and reads); what was written is said, as it wears the drive."""
+        errors = last[1]
+        measured_work = work[warm_up_seconds(len(work)):] if len(work) > 2 * WINDOW_SECONDS else work
+        if not measured_work:
+            return WorkloadResult("invalid", error="the drive stress ran too briefly to measure",
+                                  duration_seconds=duration)
+        speed = sum(measured_work) / len(measured_work)
+        size, written = getattr(part, "gigabytes", 0.0), getattr(part, "written", 0) / 1024 ** 3
+        metrics.update({"drive_errors": (float(errors), "count"), "drive_mbps": (round(speed), "MB/s"),
+                        "drive_test_gb": (round(size, 1), "GB"), "drive_written_gb": (round(written, 1), "GB")})
+        note = (f"Stress: {self.minutes()} min; a {size:.0f} GB test file on the app's data drive, {written:.0f} GB "
+                f"written; DRIVE {'FAIL' if errors else 'PASS'}: {errors} blocks read back wrong, {speed:.0f} MB/s")
+        series = {"drive_work": ("MB/s", [(t, float(w)) for t, w in zip(times, work)])}
+        return WorkloadResult("completed", score=round(speed), unit="MB/s", metrics=metrics,
+                              duration_seconds=duration, note=note, measured_window=measured, series=series)
+
+    def _memory_facts(self, part, work, last, times):
+        """(metrics, note, series, GB/s) of a memory stress part; None when it ran too briefly."""
         per_unit = getattr(part, "gb_per_unit", None) or 0.0
         errors = last[1]
         measured_work = work[warm_up_seconds(len(work)):] if len(work) > 2 * WINDOW_SECONDS else work
         if not measured_work or not per_unit:
-            return WorkloadResult("invalid", error="the memory stress ran too briefly to measure",
-                                  duration_seconds=duration)
+            return None
         speed = per_unit * sum(measured_work) / len(measured_work)
         steady = stability(work)
         gigabytes, total = getattr(part, "gigabytes", None), getattr(part, "total_gb", None)
-        metrics.update({"memory_errors": (float(errors), "count"), "memory_gbps": (round(speed, 1), "GB/s")})
+        metrics = {"memory_errors": (float(errors), "count"), "memory_gbps": (round(speed, 1), "GB/s")}
         if gigabytes:
             metrics["memory_gb"] = (round(gigabytes, 1), "GB")
             if total:
@@ -206,13 +255,13 @@ class StressWorkload(Workload):
         if steady is not None:
             metrics["memory_steadiness"] = (steady, "%")
         share = f" ({100 * gigabytes / total:.0f} % of {total:.0f} GB)" if gigabytes and total else ""
-        note = (f"Stress: {self.minutes()} min; {gigabytes or 0:.1f} GB of RAM checked{share}; "
+        note = (f"{gigabytes or 0:.1f} GB of RAM checked{share}; "
                 f"MEMORY {'FAIL' if errors else 'PASS'}: {errors} wrong words, {speed:.1f} GB/s"
                 + (f", {passes} full passes" if passes is not None else "")
                 + (f", speed steadiness {steady:.0f} %" if steady is not None else ""))
         series = {"memory_work": ("GB/s", [(t, w * per_unit) for t, w in zip(times, work)])}
-        return WorkloadResult("completed", score=round(speed, 1), unit="GB/s", metrics=metrics,
-                              duration_seconds=duration, note=note, measured_window=measured, series=series)
+        return metrics, note, series, speed
+
 
 def _alive(part) -> bool:
     """Every CPU worker process (alive() counts them) or the GPU thread is still running."""
