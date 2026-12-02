@@ -17,11 +17,17 @@ import subprocess
 import sys
 import time
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import Callable, Dict, List, Optional, Tuple
 
 BUSY_PERCENT = 10.0             # whole-CPU load before a run above this is called busy
 SAMPLE_SECONDS = 1.0
-IDLE_READS = 5                  # one-second reads of the other programs at rest; their middle is kept
+IDLE_READS = 30                 # one-second reads of the other programs at rest; their middle is kept (owner
+                                # 2026-12-02: 30 s, so a program that wakes every few seconds is seen)
+# owner 2026-12-02: other programs above this share of the whole CPU at rest are shown before the run. A program
+# using X % of the whole CPU takes up to X % from a test that loads every core (the OS shares the CPU's time); 2 % is
+# the runs' own spread (report_set.ABOVE_RUNS), so less is not told apart from noise
+REST_LIMIT = 2.0
+STUCK_WMI = "WmiPrvSE.exe"
 POWER_SAVER_GUID = "a1841308-3541-4fab-bc81-f71556f20b4a"      # Windows' built-in Power saver scheme
 SCHEME = re.compile(r"([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})\s*\(([^)]*)\)")
 IDLE_NAMES = {"system idle process", "idle"}
@@ -349,23 +355,63 @@ def text(items: List[dict]) -> str:
     return head + "\n" + "\n".join(lines)
 
 
-def other_idle(source=None, reads: int = IDLE_READS, sleep=time.sleep) -> Optional[float]:
-    """The middle of a few one-second reads of the CPU share used by programs that are not this app (the same
-    measure as each run's other programs), at rest before the run; None when it cannot be read."""
+def wait(seconds: float) -> None:
+    """time.sleep, but on the app's window thread the window keeps drawing and answering (the rest check is 30 s)."""
+    try:
+        from PySide6.QtCore import QCoreApplication, QThread
+        app = QCoreApplication.instance()
+        if app is not None and QThread.currentThread() is app.thread():
+            end = time.monotonic() + seconds
+            while time.monotonic() < end:
+                app.processEvents()
+                time.sleep(0.05)
+            return
+    except Exception:
+        pass
+    time.sleep(seconds)
+
+
+def other_rest(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[Tuple[float, Dict[str, float]]]:
+    """The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
+    each run's other programs), at rest before the run, and each program's middle (those of at least 1 %); None when
+    it cannot be read."""
     try:
         if source is None:
             from app.telemetry.other_programs import OtherProgramsSource
             source = OtherProgramsSource()
         source.available()
-        values = []
+        values, reads_by = [], []
         for _ in range(reads):
             sleep(1.0)
-            value = source.read().get("cpu_other")
+            reading = source.read()
+            value = reading.get("cpu_other")
             if value:
                 values.append(value[0])
-        return statistics.median(values) if values else None
+                reads_by.append({k[len("cpu_other_"):]: v[0] for k, v in reading.items()
+                                 if k.startswith("cpu_other_")})
+        if not values:
+            return None
+        names = {n for r in reads_by for n in r}
+        middles = {n: statistics.median([r.get(n, 0.0) for r in reads_by]) for n in names}
+        return statistics.median(values), {n: round(v, 1) for n, v in sorted(middles.items(), key=lambda x: -x[1])
+                                           if v >= 1.0}
     except Exception:
         return None
+
+
+def other_idle(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[float]:
+    rest = other_rest(source, reads, sleep)
+    return rest[0] if rest else None
+
+
+def rest_item(rest: float, programs: Dict[str, float]) -> dict:
+    """The "Other programs at rest" row: a problem above REST_LIMIT, with the programs and what to do."""
+    named = ", ".join(f"{n} {v:.1f}%" for n, v in programs.items())
+    value = f"{rest:.1f}% of the CPU" + (f" ({named})" if named else "")
+    advice = (f"{STUCK_WMI} is Windows' WMI host, left busy by another program (often Intel Graphics Software); "
+              "'Fix and run' ends it, Windows starts a new one when needed. " if STUCK_WMI in programs else "")
+    advice += "Close the other programs, or the scores of tests that use every core come out up to that much lower"
+    return _item("Other programs at rest", value, rest <= REST_LIMIT, advice)
 
 
 def screen_now() -> Optional[dict]:
@@ -451,7 +497,7 @@ def mesa_version(platform: str = sys.platform, run=None) -> Optional[str]:
     return None
 
 
-def timed_check(idle=other_idle, screen=screen_now, power_limit=cpu_power_limit, fs=file_system, mesa=mesa_version,
+def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit, fs=file_system, mesa=mesa_version,
                 **kw) -> dict:
     """The items with the time they were read (stored in the session's manifest), and the other programs' CPU at rest
     as `other_cpu_idle` (app/report_set.busy_runs measures each run's other programs against it), and the screen."""
@@ -463,8 +509,12 @@ def timed_check(idle=other_idle, screen=screen_now, power_limit=cpu_power_limit,
         value = reader()
         if value:
             out[key] = value
-    rest = idle()
+    rest, programs = idle(), {}
+    if isinstance(rest, tuple):
+        rest, programs = rest
     if rest is not None:
         out["other_cpu_idle"] = rest
-        out["items"].append(_item("Other programs at rest", f"{rest:.1f}% of the CPU", True))
+        if programs:
+            out["other_cpu_idle_programs"] = programs
+        out["items"].append(rest_item(rest, programs))
     return out

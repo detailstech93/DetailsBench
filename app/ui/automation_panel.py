@@ -50,7 +50,8 @@ TELEMETRY_TIP = ("Every second during each run: CPU load and memory (psutil), NV
 
 def _cool(stop, say):
     from app.environment.conditions import cool_down
-    return cool_down(stop, say)
+    from app.environment.wmi_fix import before_test
+    return before_test(cool_down, stop, say)
 
 
 class AutomationWorker(QThread):
@@ -530,16 +531,21 @@ class AutomationPanel(QGroupBox):
         if warnings:
             text += "\n\nWARNING: " + "\n".join(warnings)
         from app.environment import conditions as pc_now
-        try:
-            now = pc_now.timed_check()
-        except Exception:                 # a check that fails must never stop a run
-            logger.exception("Could not read the PC's conditions")
-            now = None
-        if now and now["items"]:
-            text += "\n\n" + pc_now.text(now["items"])
+        from app.environment import wmi_fix
         self.asking = True
         try:
-            confirmed = (confirm or self.confirm)(text)
+            self.status_label.setText(f"Measuring the PC at rest ({pc_now.IDLE_READS} s)...")
+            try:
+                now = pc_now.timed_check()
+            except Exception:                 # a check that fails must never stop a run
+                logger.exception("Could not read the PC's conditions")
+                now = None
+            if now and now["items"]:
+                text += "\n\n" + pc_now.text(now["items"])
+            if confirm is None:
+                confirmed = wmi_fix.ask_start(self, "Run automated benchmarks?", text, now, self.confirm)
+            else:                             # in a line or from the phone: the first test's choice stays
+                confirmed = confirm(text)
         finally:
             self.asking = False
         if not confirmed:

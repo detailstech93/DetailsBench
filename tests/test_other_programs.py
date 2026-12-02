@@ -106,7 +106,7 @@ def test_the_rest_is_the_middle_of_its_reads_and_missing_when_it_cannot_be_read(
         def read(self):
             return {"cpu_other": (next(self.values), "%")}
 
-    assert other_idle(Src([7.0, 6.0, 30.0, 6.5, 8.0]), sleep=lambda s: None) == 7.0
+    assert other_idle(Src([7.0, 6.0, 30.0, 6.5, 8.0]), reads=5, sleep=lambda s: None) == 7.0
     assert other_idle(object(), sleep=lambda s: None) is None
 
 

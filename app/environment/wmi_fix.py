@@ -1,0 +1,251 @@
+"""Ends a stuck Windows WMI host (owner 2026-12-02: "Fix and run" before a session).
+
+WmiPrvSE.exe runs WMI providers for the programs that ask; a program can leave one busy for hours (on the owner's
+PC 3-4 % of the whole CPU in every run since 2026-11; Intel's own forum ties it to Intel Graphics Software). Ending
+it is what Task Manager's End task does, and Windows starts a new one the next time a program asks: on 2026-12-02
+the load went with it and the PC's rest fell from ~11.5 % to ~7 %.
+
+The host runs as a Windows service account, so ending it needs administrator rights: one helper is started through
+the Windows UAC prompt (app/frames/elevated.py, the person presses Yes), while the person is at the PC, and lives
+while the app does. It takes no commands: when the app leaves the file "ask" in its folder it ends only Windows' own
+WmiPrvSE.exe (System32\\wbem) using at least REST_LIMIT % of the whole CPU, and writes what it ended to "done.json".
+It ends itself when the app closes or leaves the file "stop".
+"""
+
+import json
+import logging
+import os
+import sys
+import threading
+import time
+from pathlib import Path
+from typing import List, Optional
+
+from app.environment.conditions import REST_LIMIT, STUCK_WMI
+
+logger = logging.getLogger(__name__)
+MEASURE_SECONDS = 3.0
+ANSWER_SECONDS = 20.0
+
+
+def _wmi_path() -> str:
+    return os.path.join(os.environ.get("SystemRoot", r"C:\Windows"), "System32", "wbem", STUCK_WMI).lower()
+
+
+def busy_hosts(ps=None, sleep=time.sleep, path: Optional[str] = None) -> List[dict]:
+    """Windows' own WMI hosts using at least REST_LIMIT % of the whole CPU over MEASURE_SECONDS."""
+    if ps is None:
+        import psutil as ps
+    path = path or _wmi_path()
+    hosts = []
+    for p in ps.process_iter(["name"]):
+        try:
+            if (p.info.get("name") or "").lower() == STUCK_WMI.lower() and (p.exe() or "").lower() == path:
+                p.cpu_percent(None)
+                hosts.append(p)
+        except Exception:
+            pass
+    if not hosts:
+        return []
+    sleep(MEASURE_SECONDS)
+    cores = max(1, ps.cpu_count() or 1)
+    out = []
+    for p in hosts:
+        try:
+            share = p.cpu_percent(None) / cores
+        except Exception:
+            continue
+        if share >= REST_LIMIT:
+            out.append({"pid": p.pid, "share": round(share, 1), "process": p})
+    return out
+
+
+def end_busy(ps=None, sleep=time.sleep, path: Optional[str] = None) -> List[dict]:
+    """End the busy WMI hosts; [{"pid", "share"}] of those ended."""
+    ended = []
+    for host in busy_hosts(ps, sleep, path):
+        try:
+            host["process"].terminate()
+            ended.append({"pid": host["pid"], "share": host["share"]})
+        except Exception as e:
+            logger.warning("Could not end WmiPrvSE.exe %s: %s", host["pid"], e)
+    return ended
+
+
+def serve(app_pid: int, folder: Path, ps=None, sleep=time.sleep, every: float = 0.5) -> None:
+    """The elevated helper: answers each "ask" until the app closes or leaves "stop"."""
+    if ps is None:
+        import psutil as ps
+    ask, done, stop = folder / "ask", folder / "done.json", folder / "stop"
+    while ps.pid_exists(app_pid) and not stop.exists():
+        if ask.exists():
+            try:
+                ask.unlink()
+            except OSError:
+                pass
+            ended = end_busy(ps, sleep)
+            tmp = folder / "done.tmp"
+            tmp.write_text(json.dumps(ended), encoding="utf-8")
+            os.replace(tmp, done)
+        sleep(every)
+
+
+class Fixer:
+    """The app's side: start() asks for administrator rights once (the UAC prompt); fix() has the helper end a busy
+    WMI host and returns what it ended, None when the helper does not run."""
+
+    def __init__(self, folder: Optional[Path] = None, launch=None, clock=time.monotonic, sleep=None):
+        if folder is None:
+            from app.paths import get_data_dir
+            folder = get_data_dir() / "wmi_fix"
+        if sleep is None:
+            from app.environment.conditions import wait as sleep     # the window keeps drawing while it waits
+        self.folder, self.launch, self.clock, self.sleep = Path(folder), launch, clock, sleep
+        self._thread: Optional[threading.Thread] = None
+        self._started = threading.Event()
+        self.outcome = None                 # the helper's end (app/frames/elevated.ElevatedOutcome)
+        self.wanted = False                 # this session's person chose "Fix and run": fix before each test too
+
+    def running(self) -> bool:
+        return self._thread is not None and self._thread.is_alive() and self._started.is_set()
+
+    def start(self, wait_seconds: float = 120.0) -> bool:
+        """True when the helper runs (the person pressed Yes on the UAC prompt)."""
+        if self.running():
+            return True
+        if sys.platform != "win32" and self.launch is None:
+            return False
+        self.folder.mkdir(parents=True, exist_ok=True)
+        for name in ("ask", "done.json", "stop"):
+            try:
+                (self.folder / name).unlink()
+            except OSError:
+                pass
+        self._started.clear()
+        launch = self.launch
+        if launch is None:
+            from app.frames.elevated import run_elevated
+            launch = run_elevated
+        root = str(Path(__file__).resolve().parents[2])
+        args = ["-m", "app.environment.wmi_fix", "--serve", str(os.getpid()), str(self.folder)]
+
+        def run():
+            self.outcome = launch(sys.executable, args, root, 7 * 24 * 3600.0, show=0,
+                                  on_started=self._started.set)
+            logger.info("WMI fix helper ended: %s", self.outcome)
+        self._thread = threading.Thread(target=run, name="pcbm-wmi-fix", daemon=True)
+        self._thread.start()
+        end = self.clock() + wait_seconds
+        while self.clock() < end and self._thread.is_alive() and not self._started.is_set():
+            self.sleep(0.1)
+        return self.running()
+
+    def fix(self) -> Optional[List[dict]]:
+        if not self.running():
+            return None
+        done = self.folder / "done.json"
+        try:
+            done.unlink()
+        except OSError:
+            pass
+        (self.folder / "ask").write_text("", encoding="utf-8")
+        end = self.clock() + ANSWER_SECONDS
+        while self.clock() < end:
+            if done.exists():
+                try:
+                    return json.loads(done.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    pass
+            self.sleep(0.2)
+        return None
+
+
+_FIXER: Optional[Fixer] = None        # one helper for the app, made on first use
+
+
+def fixer() -> Fixer:
+    global _FIXER
+    if _FIXER is None:
+        _FIXER = Fixer()
+    return _FIXER
+
+
+FIX_CHOICE = "fix"
+
+
+def offer(now: Optional[dict], platform: str = sys.platform) -> bool:
+    """Show "Fix and run" before a session: Windows, and the rest check saw a busy WMI host."""
+    programs = (now or {}).get("other_cpu_idle_programs") or {}
+    return platform == "win32" and programs.get(STUCK_WMI, 0.0) >= REST_LIMIT
+
+
+def fix_now(now: dict, measure=None) -> str:
+    """The person pressed "Fix and run": start the helper (UAC), end the busy host, measure the rest again and keep
+    the new rest in `now` (the session's runs are measured against it); what happened, for the status line."""
+    from app.environment import conditions
+    f = fixer()
+    f.wanted = True
+    if not f.start():
+        text = "The fix needs administrator rights (the Windows prompt was declined); running without it."
+        now.setdefault("items", []).append(conditions._item(
+            "Stuck WMI host", "not ended: the Windows administrator prompt was declined", False,
+            "end WmiPrvSE.exe in Task Manager, or update / remove the program that leaves it busy"))
+        return text
+    ended = f.fix()
+    if not ended:
+        text = f"No busy {STUCK_WMI} any more; nothing was ended."
+        return text
+    before = now.get("other_cpu_idle")
+    after = (measure or (lambda: conditions.other_rest(reads=10)))()
+    items = [i for i in now.get("items", []) if i.get("name") != "Other programs at rest"]
+    if after:
+        now["other_cpu_idle"], now["other_cpu_idle_programs"] = after[0], after[1]
+        items.append(conditions.rest_item(*after))
+    shares = ", ".join(f"{e['share']:.1f}%" for e in ended)
+    text = (f"Ended a stuck {STUCK_WMI} ({shares} of the CPU); other programs at rest "
+            + (f"{before:.1f}% -> {after[0]:.1f}%" if before is not None and after else "measured again"))
+    items.append(conditions._item("Stuck WMI host", text, True))
+    now["items"] = items
+    return text
+
+
+def ask_start(parent, title: str, text: str, now: Optional[dict], ask_plain) -> bool:
+    """The question before a session started at the PC: with "Fix and run" when the rest check saw a busy WMI host
+    (owner 2026-12-02), else the panel's own Yes / No (ask_plain)."""
+    fixer().wanted = False
+    if not offer(now):
+        return ask_plain(text)
+    from app.ui.long_question import ask_buttons
+    choice = ask_buttons(parent, title, text, [("Fix and run", FIX_CHOICE), ("Run", True), ("Cancel", False)],
+                         default=2)
+    if choice == FIX_CHOICE:
+        said = fix_now(now)
+        logger.info(said)
+        if hasattr(parent, "status_label"):
+            parent.status_label.setText(said)
+    return bool(choice)
+
+
+def before_test(cool, stop, say) -> str:
+    """The step before each test: the cooling wait, then (when chosen) the WMI fix; the run's "Before it" note."""
+    cooled = cool(stop, say)
+    fixed = fix_before_test()
+    if fixed:
+        say(fixed[0].upper() + fixed[1:])
+    return "; ".join(p for p in (cooled, fixed) if p)
+
+
+def fix_before_test() -> str:
+    """Between tests, when the person chose "Fix and run": end a busy WMI host; the line for the run's note."""
+    f = fixer()
+    if not f.wanted or not f.running():
+        return ""
+    ended = f.fix()
+    if not ended:
+        return ""
+    return "ended a stuck " + STUCK_WMI + " (" + ", ".join(f"{e['share']:.1f}%" for e in ended) + " of the CPU)"
+
+
+if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "--serve":
+    logging.basicConfig(level=logging.INFO)
+    serve(int(sys.argv[2]), Path(sys.argv[3]))
