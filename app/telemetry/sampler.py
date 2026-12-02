@@ -130,7 +130,10 @@ CHART_KEYS = ("cpu_load", "cpu_temperature_hottest", "cpu_package_power", "cpu_c
               "gpu0_load", "gpu0_temperature", "gpu0_power", "plug_power", "gpu0_sm_clock", "gpu0_vram_used", "ram_used_gib",
               "gpumem0_dedicated", "gpumem0_shared", "gpumem1_dedicated", "gpumem1_shared",
               # the totals: memory charts show the use out of all of it (owner, 2026-10-20)
-              "gpu0_vram_total", "ram_total_gib", "gpumem0_dedicated_total", "gpumem1_dedicated_total")
+              "gpu0_vram_total", "ram_total_gib", "gpumem0_dedicated_total", "gpumem1_dedicated_total",
+              # what held a part back, second by second (owner 2026-12-02): read over the busy seconds only
+              "cpu_at_heat_limit", "cpu_at_power_limit", "cpu_power_limit", "gpu0_limit_power", "gpu0_limit_heat",
+              "gpu0_power_limit")
 
 
 def chart_series(result: TelemetryResult, keys=CHART_KEYS, max_points: int = 300) -> Dict[str, tuple]:

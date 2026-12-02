@@ -398,3 +398,19 @@ def test_report_says_what_held_each_part_back():
     boost = _held({"tel_gpu0_power_avg": 11, "tel_gpu0_limit_power_avg": 0.0, "tel_gpu0_limit_heat_avg": 0.0,
                    "tel_gpu0_power_limit_min": 130, "tel_gpu0_power_limit_max": 175}, ["gpu"])
     assert "GPU: nothing held it back" in boost and "its power limit: 130-175 W" in boost
+
+
+def test_a_benchmark_reads_its_busy_seconds_only():
+    from app.report import _during_test
+    load = [[t, 100.0 if t % 10 < 6 else 2.0] for t in range(60)]                  # parts with pauses between
+    power = [[t, (140.0 if t % 20 < 10 else 100.0) if t % 10 < 6 else 15.0] for t in range(60)]   # parts differ
+    run = {"benchmark_type": "cpu", "series": {"tel_cpu_load": {"points": load},
+                                               "tel_cpu_package_power": {"points": power}}}
+    html = _during_test(run, {"tel_ram_used_avg": {"mean": 20}})
+    assert "the 36 seconds the processor was working" in html and "of 60" in html
+    assert "<td>CPU power</td><td>100 W</td><td>120 W</td><td>140 W</td>" in html
+    assert "CPU: no limit seen" in html and "RAM used" not in html                 # not kept per second: left out
+    old = _during_test({"benchmark_type": "cpu"}, {"tel_cpu_package_power_avg": {"mean": 50},
+                                                   "tel_cpu_package_power_max": {"max": 90}})
+    assert "<th>Lowest</th>" not in old and "<td>CPU power</td><td>50 W</td><td>90 W</td>" in old
+    assert _during_test({"benchmark_type": "storage", "series": run["series"]}, {}).count("Lowest") == 0

@@ -258,8 +258,9 @@ def _game_runs(export: Mapping) -> dict:
     return out
 
 
-def _readings_rows(extra: Mapping, lowest: bool = False) -> list:
-    """Table rows (reading, [lowest,] average, highest) in whole numbers from a benchmark's metric summaries."""
+def _readings_rows(extra: Mapping, lowest: bool = False, hide_missing: bool = False) -> list:
+    """Table rows (reading, [lowest,] average, highest) in whole numbers from a benchmark's metric summaries.
+    hide_missing: leave out a reading with no value (the busy seconds: not every reading is kept per second)."""
     rows = []
     for label, keys, unit in GAME_READINGS:
         key = next((k for k in keys if f"tel_{k}_avg" in extra), None)
@@ -271,7 +272,7 @@ def _readings_rows(extra: Mapping, lowest: bool = False) -> list:
         else:
             low, avg, top = _whole(low), _whole(avg), _whole(top)
         if avg is None and top is None:
-            if label == PLUG:
+            if label == PLUG or hide_missing:
                 continue
             rows.append(f'<tr><td>{label}</td><td colspan="{3 if lowest else 2}" class="muted">not measured (no '
                         "reading in this run)</td></tr>")
@@ -282,13 +283,72 @@ def _readings_rows(extra: Mapping, lowest: bool = False) -> list:
     return rows
 
 
+BUSY_LOAD = 80          # % load: the seconds a part was working (a test's pauses between its parts left out)
+TEST_PARTS_SHOWN = {"cpu": ["cpu"], "web": ["cpu"], "gpu": ["gpu", "cpu"], "ai": ["gpu", "cpu"],
+                    "game": ["gpu", "cpu"]}
+
+
+def _busy_readings(run: Mapping, parts) -> Optional[tuple]:
+    """(readings like the metric summaries, busy seconds, all seconds) from the run's stored series, over the
+    seconds its main part was busy (owner 2026-12-02: a Geekbench rests between its parts; those seconds would
+    make the lowest an idle reading and pull the average down). None without series or busy seconds."""
+    series = _mapping(run.get("series")) or {}
+
+    def points(name):
+        out = {}
+        for p in (_mapping(series.get(name)) or {}).get("points") or []:
+            if isinstance(p, (list, tuple)) and len(p) == 2 and all(
+                    isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) for v in p):
+                out[round(p[0], 1)] = p[1]
+        return out
+
+    load = points("tel_gpu0_load" if parts[0] == "gpu" else "tel_cpu_load")
+    busy = {t for t, v in load.items() if v >= BUSY_LOAD}
+    if len(busy) < 5:
+        return None
+    readings = {}
+    for name in series:
+        if not str(name).startswith("tel_"):
+            continue
+        values = [v for t, v in points(name).items() if t in busy]
+        if values:
+            readings[f"{name}_avg"] = {"mean": sum(values) / len(values)}
+            readings[f"{name}_min"] = {"min": min(values)}
+            readings[f"{name}_max"] = {"max": max(values)}
+    power = [v for t, v in points("tel_cpu_package_power").items() if t in busy]
+    if "cpu" in parts and "tel_cpu_power_limit" not in series and len(power) >= 30 and max(power) > 0:
+        top = max(power)
+        readings["tel_cpu_power_steady_share"] = {"mean": 100.0 * sum(v >= 0.97 * top for v in power) / len(power)}
+    return readings, len(busy), len(load)
+
+
+def _during_test(run: Mapping, metrics: Mapping) -> str:
+    """What held the test back and its readings (lowest / average / highest) over its busy seconds; without
+    stored series, the whole run's average and highest as before."""
+    parts = TEST_PARTS_SHOWN.get(str(run.get("benchmark_type") or ""), [])
+    found = _busy_readings(run, parts) if parts else None
+    if found is None:
+        return ('<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
+                "</thead><tbody>" + "".join(_readings_rows(metrics)) + "</tbody></table></div>")
+    readings, busy, total = found
+    main = "graphics card" if parts[0] == "gpu" else "processor"
+    return (_held_back(readings, parts, constant_load=False)
+            + f'<p class="muted">Readings over the {busy} seconds the {main} was working ({BUSY_LOAD} % load or '
+            f"more) of {total} in the last run; the pauses between the test's parts are left out.</p>"
+            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Lowest</th><th>Average</th>'
+            "<th>Highest</th></tr></thead><tbody>" + "".join(_readings_rows(readings, lowest=True, hide_missing=True))
+            + "</tbody></table></div>")
+
+
 HEAT_SHARE = 5          # % of the time at the heat limit: slowed by heat
 CAP_SHARE = 50          # % of the time at the power limit (read from the driver / Linux): held by it
 STEADY_SHARE = 80       # % of the loaded time at one steady power (Windows CPU, the limit not readable)
 
 
-def _held_back(readings: Mapping, parts) -> str:
-    """What held each part back during the test (owner 2026-12-02): its heat limit, its power limit, or nothing."""
+def _held_back(readings: Mapping, parts, constant_load: bool = True) -> str:
+    """What held each part back during the test (owner 2026-12-02): its heat limit, its power limit, or nothing.
+    constant_load: a stress test, whose power should not move by itself; a benchmark's parts differ, so there a
+    moving power says nothing."""
     def get(key, field="mean"):
         v = (_mapping(readings.get(key)) or {}).get(field)
         return v if isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v) else None
@@ -325,7 +385,7 @@ def _held_back(readings: Mapping, parts) -> str:
             cls, text = "warn", (f"<b>{name}: power limit (read from its steady power).</b> Fully loaded, it stayed "
                                  f"at about {power:.0f} W {steady:.0f} % of the time{hot}: that is a ceiling. "
                                  "Windows does not report the processor's limit, so this is read from the power.")
-        elif cpu and cap is None and loaded and low_power and top_power and low_power < 0.85 * top_power:
+        elif constant_load and cpu and cap is None and loaded and low_power and top_power and low_power < 0.85 * top_power:
             # fully loaded, no heat limit, no steady ceiling: the power itself was moved (seen on the 275HX laptop
             # 2026-12-02: 33-140 W, clock under its highest); Windows does not say who moved it
             cls, text = "warn", (f"<b>{name}: no clear limit seen.</b> It did not reach its heat limit{hot}, but "
@@ -335,7 +395,8 @@ def _held_back(readings: Mapping, parts) -> str:
         else:
             limit_note = f" (its power limit: {limit_text})" if limit else ""
             unknown = "" if heat is not None else "; its heat limit is not readable here"
-            cls, text = "good", (f"<b>{name}: nothing held it back.</b> {watts[0].upper() + watts[1:]}{hot}"
+            cls, text = "good", (f"<b>{name}: {'nothing held it back' if constant_load else 'no limit seen'}.</b> "
+                                 f"{watts[0].upper() + watts[1:]}{hot}"
                                  f"{limit_note}{unknown}.")
         lines.append(f'<p class="held {cls}">{text}</p>')
     return "<h4>What held it back</h4>" + "".join(lines) if lines else ""
@@ -1140,9 +1201,7 @@ def _tiles_section(export: Mapping, heading: str, tests, explanation: str, readi
         blocks.append(
             f"<h3>{esc(engine)}</h3>" + ("<h4>Test settings</h4>" if ai else "") + f'<table class="kv">{kv}</table>'
             + (_ai_table(_mapping(metrics.get(name)) or {}) if ai else "") +
-            "<h4>During the test</h4>"
-            '<div class="table-wrap"><table><thead><tr><th>Reading</th><th>Average</th><th>Highest</th></tr>'
-            "</thead><tbody>" + "".join(_readings_rows(_mapping(metrics.get(name)) or {})) + "</tbody></table></div>"
+            "<h4>During the test</h4>" + _during_test(done[-1], _mapping(metrics.get(name)) or {})
             + ("<h4>Over time (last run)</h4>" + "".join(charts) if charts else
                '<p class="muted">No readings over time were stored for this run.</p>'))
     return (f'<section><h2>{esc(heading)}</h2><div class="game"><div class="tiles">' + "".join(tiles) + "</div>"
