@@ -375,7 +375,8 @@ class RemoteApi:
         unfit = unfit_models(w.tests_page.entries)      # warned on the phone before a run (owner, 2026-11-19)
         tests = [{"id": e.id, "name": e.name, "group": GROUP_TITLES.get(e.group, e.group.title()), "fit": unfit.get(e.id, ""),
                   "section": "games" if e.group == "game" else "tests",
-                  "minutes": e.expected_minutes, "verified": bool(e.verified), "can_start": not why,
+                  "minutes": max(1, round(e.expected_minutes)) if e.expected_minutes else None,
+                  "rough": e.time_source == "rough", "verified": bool(e.verified), "can_start": not why,
                   "why": why, "warning": warning, "install": self._can_install(e),
                   "queueable": self._can_install(e) and _queueable(e, w.tests_page.host),
                   "license": bool(e.can_run() and getattr(e.ref, "license", None) and not e.ref.license_ok())}

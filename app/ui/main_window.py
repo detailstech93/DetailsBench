@@ -626,7 +626,13 @@ class MainWindow(QMainWindow):
         env = self.environment_profile.to_dict() if self.environment_profile else None
         workloads = getattr(self.automation_panel, "workloads", []) if hasattr(self, "automation_panel") else []
         try:
-            entries = build_catalog(workloads, self.benchmark_manager.benchmarks, self.steam_games(), env)
+            try:
+                typical = self.db.typical_run_seconds() if self.db else None
+            except Exception:                 # no past times: the catalog's own
+                logger.exception("Could not read this PC's run times")
+                typical = None
+            entries = build_catalog(workloads, self.benchmark_manager.benchmarks, self.steam_games(), env,
+                                    typical=typical)
         except Exception:
             logger.exception("Could not build the test list")
             entries = []

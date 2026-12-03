@@ -379,7 +379,7 @@ function showInfo(info) {
     cb.addEventListener("change", countPicked);
     const txt = el("span", t.name);
     const meta = [];
-    if (t.minutes) meta.push("about " + t.minutes + " min");
+    if (t.minutes) meta.push("about " + t.minutes + " min" + (t.rough ? " (rough)" : ""));
     meta.push(t.verified ? "verified on a real run" : "not verified yet");
     txt.append(el("small", meta.join(", ")));
     if (t.why) txt.append(el("span", t.why, "why"));

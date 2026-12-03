@@ -31,6 +31,26 @@ def format_duration(seconds: int) -> str:
     return f"{hours} h {minutes} min"
 
 
+def expected_total(parts: List[tuple], cooldown_seconds: int) -> Dict[str, Any]:
+    """parts: (seconds of one run or None, runs, "this PC" | "rough" | ""). The expected time of the whole plan: each
+    test's runs at its usual time, plus the pauses between runs (extra runs for uneven scores not counted)."""
+    seconds = sum(t * n for t, n, _ in parts if t) + cooldown_seconds * max(sum(n for _, n, _ in parts) - 1, 0)
+    return {"seconds": int(seconds), "unknown": sum(1 for t, n, _ in parts if not t and n),
+            "rough": any(t and src == "rough" for t, _, src in parts),
+            "this_pc": any(t and src == "this PC" for t, _, src in parts), "known": any(t for t, _, _ in parts)}
+
+
+def expected_text(total: Dict[str, Any]) -> str:
+    """'Expected: about 25 min (this PC's past runs; ...)'."""
+    if not total["known"]:
+        return "Expected: unknown (no past runs of these tests on this PC)"
+    notes = (["this PC's past runs"] if total["this_pc"] else []) +         (["some rough: no past runs here yet"] if total["rough"] else [])
+    if total["unknown"]:
+        notes.append(f"{total['unknown']} test(s) without a time not counted")
+    notes.append("extra runs for uneven scores not counted")
+    return f"Expected: about {format_duration(total['seconds'])} ({'; '.join(notes)})"
+
+
 def plan_overview(items: List[Item], cooldown_seconds: int) -> Dict[str, Any]:
     """Build the confirmation dialog data for a benchmark plan."""
     lines: List[str] = []
@@ -73,13 +93,20 @@ def plan_overview(items: List[Item], cooldown_seconds: int) -> Dict[str, Any]:
         lines.append(f"{display_name}: skipped (not found)")
 
     max_seconds += cooldown_seconds * max(total_runs - 1, 0)
+    expected = expected_total([(item.get("expected_seconds"),
+                                int(item.get("warmup_runs", 0)) + int(item.get("repetitions", 0)),
+                                item.get("time_source", "")) for item in items if item.get("command") is not None],
+                              cooldown_seconds)
 
     lines.append(f"Cooldown between runs: {format_duration(cooldown_seconds)}")
     lines.append(f"Total: {total_runs} runs, at most {format_duration(max_seconds)}")
+    if any("expected_seconds" in item for item in items):      # the caller gave each test's time
+        lines.append(expected_text(expected))
 
     return {
         "total_runs": total_runs,
         "max_seconds": max_seconds,
+        "expected_seconds": expected["seconds"],
         "skipped": skipped,
         "text": "\n".join(lines),
     }

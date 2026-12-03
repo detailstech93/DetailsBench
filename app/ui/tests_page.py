@@ -11,7 +11,7 @@ from PySide6.QtGui import QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
-from app.catalog import ASSISTED, AUTOMATIC, GROUPS, INSTALLED, MISSING, TYPED_GROUP, TestEntry, counts
+from app.catalog import ASSISTED, AUTOMATIC, GROUPS, INSTALLED, MISSING, TYPED_GROUP, TestEntry, counts, minutes_text
 
 SCANNING_TEXT = "Scanning this PC for tests and programs... Tests can start when the scan ends."
 COLUMNS = ["Test", "Installed", "How it runs", "Verified", "Time", ""]
@@ -403,7 +403,7 @@ class TestsPage(QWidget):
             for e in members:
                 item = QTreeWidgetItem([name_text(e), state_text(e), MODE_TEXT.get(e.mode, e.mode),
                                         "yes" if e.verified else "not yet",
-                                        f"~{e.expected_minutes:g} min" if e.expected_minutes else "", ""])
+                                        minutes_text(e.expected_minutes, e.time_source), ""])
                 item.setData(0, Qt.UserRole, e.id)
                 item.setToolTip(0, e.state_reason or "")
                 if e.emulated:

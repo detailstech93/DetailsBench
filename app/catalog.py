@@ -50,6 +50,7 @@ class TestEntry:
     verified: bool
     official_url: Optional[str] = None
     expected_minutes: Optional[float] = None
+    time_source: str = ""        # "this PC" (its past runs) | "rough" (the catalog's fixed time) | "" (none)
     source: str = ""            # "workload" | "library" | "steam"
     ref: object = None          # the workload, BenchmarkInfo or game dict it came from
     emulated: bool = False      # its program is another processor's build, run emulated (app/emulation.py)
@@ -239,8 +240,10 @@ def mark_emulated(entries: List[TestEntry], environment: Optional[dict], read=No
             e.emulated = emulation.is_emulated(native, arch)
 
 
-def build_catalog(workloads, benchmarks, games, environment: Optional[dict], read_arch=None) -> List[TestEntry]:
-    """Every test, in group order then name. Ids are unique: a later source never repeats an id."""
+def build_catalog(workloads, benchmarks, games, environment: Optional[dict], read_arch=None,
+                  typical: Optional[Dict[str, float]] = None) -> List[TestEntry]:
+    """Every test, in group order then name. Ids are unique: a later source never repeats an id. `typical`:
+    {test id: seconds of one run on this PC} (Database.typical_run_seconds), used over the catalog's fixed time."""
     wl = workload_entries(workloads, environment)
     covered = [w.ref.script.get("steam_app") for w in wl
                if isinstance(getattr(w.ref, "script", None), dict) and w.ref.script.get("steam_app")]
@@ -252,8 +255,25 @@ def build_catalog(workloads, benchmarks, games, environment: Optional[dict], rea
             seen.add(e.id)
             out.append(e)
     mark_emulated(out, environment, read_arch)
+    for e in out:
+        e.expected_minutes, e.time_source = run_minutes(e.id, e.group, e.expected_minutes, typical)
     order = {g: i for i, (g, _) in enumerate(GROUPS)}
     return sorted(out, key=lambda e: (order.get(e.group, len(order)), e.name.lower()))
+
+
+def run_minutes(test_id: str, group: str, fixed: Optional[float], typical: Optional[Dict[str, float]]):
+    """(minutes of one run, "this PC" | "rough" | ""). A stress test runs for the minutes chosen, not its past ones."""
+    if group != "stress" and test_id in (typical or {}):
+        return typical[test_id] / 60, "this PC"
+    return fixed, "rough" if fixed else ""
+
+
+def minutes_text(minutes: Optional[float], source: str) -> str:
+    """'~4 min', '~40 s', '~25 min (rough)'."""
+    if not minutes:
+        return ""
+    text = f"~{minutes * 60:.0f} s" if minutes < 1 else f"~{minutes:.0f} min"
+    return text + (" (rough)" if source == "rough" else "")
 
 
 def automated_copy(entry: TestEntry, workload_ids) -> bool:

@@ -380,6 +380,14 @@ class RunTestsDialog(QDialog):
             current = (saved or {}).get("stress_minutes") or (DEFAULT_MINUTES if len(entries) > 1 else stress_minutes())
             self.stress_minutes.setCurrentIndex(max(0, self.stress_minutes.findData(current)))
             form.addRow("Stress test length (each run):", self.stress_minutes)
+        self.entries = entries
+        self.expected = QLabel()
+        form.addRow("Time:", self.expected)
+        for box in (self.repetitions, self.warmup, self.cooldown):
+            box.valueChanged.connect(self.update_expected)
+        if self.stress_minutes is not None:
+            self.stress_minutes.currentIndexChanged.connect(self.update_expected)
+        self.update_expected()
         layout.addLayout(form)
         self.preset_box = None
         if games:
@@ -400,6 +408,15 @@ class RunTestsDialog(QDialog):
         outer.addWidget(self.scroll)
         outer.addWidget(buttons)
         self._fit_screen(body)
+
+    def update_expected(self, *_):
+        """The plan's expected time from this PC's past runs (owner's plan 4.1); follows the numbers chosen."""
+        from app.automation.plan_text import expected_text, expected_total
+        runs = self.warmup.value() + self.repetitions.value()
+        parts = [((self.stress_minutes.currentData() * 60, 1, "set") if e.id.startswith("stress_") and
+                  self.stress_minutes is not None else
+                  ((getattr(e, "expected_minutes", None) or 0) * 60 or None, runs, getattr(e, "time_source", ""))) for e in self.entries]
+        self.expected.setText(expected_text(expected_total(parts, self.cooldown.value())))
 
     def _fit_screen(self, body: QWidget):
         """As tall as the content, but never taller than the screen (then the content scrolls)."""

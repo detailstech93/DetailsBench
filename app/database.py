@@ -3,7 +3,8 @@
 import json
 import sqlite3
 import logging
-from typing import Optional
+import statistics
+from typing import Dict, List, Optional
 from datetime import datetime
 
 from app.units import canonical, sql as unit_sql
@@ -252,6 +253,25 @@ class Database:
         conn.commit()
         conn.close()
         return result_id
+
+    def typical_run_seconds(self, last: int = 9, least: int = 3) -> Dict[str, float]:
+        """{test id: median seconds of one run} over this PC's last completed runs of each test (owner's plan 4.1,
+        2026-12-03: on the owner's laptop it predicted a run's time within 1% (median), 11% for 9 runs in 10; the
+        catalog's fixed times were 254% off). Typed scores and test data are left out; fewer than `least` runs: none."""
+        conn = self._get_connection()
+        try:
+            rows = conn.execute(
+                """SELECT r.benchmark_name, r.duration_seconds FROM results r JOIN sessions s ON s.id = r.session_id
+                   WHERE r.status = 'completed' AND r.duration_seconds > 0 AND COALESCE(r.is_manual, 0) = 0
+                     AND COALESCE(r.is_test, 0) = 0 AND COALESCE(s.is_test, 0) = 0
+                   ORDER BY r.id DESC""").fetchall()
+        finally:
+            conn.close()
+        seen: Dict[str, List[float]] = {}
+        for name, seconds in rows:
+            if len(seen.setdefault(name, [])) < last:
+                seen[name].append(float(seconds))
+        return {name: statistics.median(times) for name, times in seen.items() if len(times) >= least}
 
     def get_runs(self, session_id: Optional[int] = None, benchmark_name: Optional[str] = None,
                  include_test: bool = False) -> list:

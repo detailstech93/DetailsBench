@@ -418,13 +418,33 @@ class AutomationPanel(QGroupBox):
                                  retries=0 if fixed else RETRIES, max_extra_runs=0 if fixed else extra_runs))
         return plan
 
+    def run_time(self, wl) -> tuple:
+        """(seconds of one run, "this PC" | "rough" | "set" | "") for the expected time before a run."""
+        if callable(getattr(wl, "minutes", None)) and getattr(wl, "fixed_counts", None):
+            return wl.minutes() * 60, "set"                 # a stress test: the minutes chosen
+        from app.catalog import run_minutes
+        from data.test_catalog import expected_minutes
+        if self._typical is None:
+            try:
+                self._typical = self.db.typical_run_seconds() if self.db is not None else {}
+            except Exception:
+                logger.exception("Could not read this PC's run times")
+                self._typical = {}
+        minutes, source = run_minutes(wl.id, "", expected_minutes(wl.id), self._typical)
+        return (minutes * 60 if minutes else None), source
+
+    _typical = None                         # read once per plan (overview)
+
     def overview(self, plan: List[PlanItem], cooldown: int) -> dict:
+        self._typical = None
+        times = [self.run_time(p.workload) for p in plan]
         return plan_overview([{"display_name": p.workload.display_name,
+                               "expected_seconds": t[0], "time_source": t[1],
                                "command": p.workload.describe_command(),
                                "repetitions": p.repetitions, "warmup_runs": p.warmup_runs,
                                "timeout_seconds": int(p.timeout_seconds),
                                "verified": _spec_value(p.workload, "verified"), "is_test": p.workload.is_test}
-                              for p in plan], cooldown)
+                              for p, t in zip(plan, times)], cooldown)
 
     def choose_settings(self, workload) -> Optional[dict]:
         current = {k: getattr(workload, k) for k in ("model", "pp", "tg", "depths", "concurrency", "prefix_caching",
