@@ -168,3 +168,28 @@ def test_amd_reader_through_fake_adlx_objects():
     assert d.changed("win32", nvidia=lambda: None, intel=lambda: None, amd=lambda: [{"name": "Radeon Anti-Lag",
                      "id": "3", "value": "on", "default": "off"}]) == {"AMD": [{"name": "Radeon Anti-Lag", "id": "3",
                                                                                  "value": "on", "default": "off"}]}
+
+
+def test_compare_says_when_conditions_differ():
+    """Phase 2.3 (2026-12-03): Windows features, driver settings changed and drivers busy at rest, told in compares."""
+    from app.library.compare import run_notes
+
+    def pkg(group, **run):
+        return {"test": {"group": group}, "run": run}
+    on = {"game_mode": True, "gpu_scheduling": True, "memory_integrity": True, "gpu_software": ["NVIDIA app"]}
+    off = dict(on, memory_integrity=False, gpu_software=[])
+    nv = {"NVIDIA": [{"name": "Vulkan/OpenGL present method", "id": "1", "value": "1"}], "Intel": []}
+    plain = {"NVIDIA": [], "Intel": []}
+    a = pkg("gpu", features=on, driver_settings=nv, driver_cpu_idle=0.2, driver_core_idle=1.0)
+    b = pkg("gpu", features=off, driver_settings=plain, driver_cpu_idle=0.3, driver_core_idle=14.0)
+    assert run_notes([a, b]) == [
+        "another Windows features: Game Mode on, GPU scheduling on, memory integrity off / "
+        "Game Mode on, GPU scheduling on, memory integrity on",
+        "another driver time at rest: busy / normal",
+        "another driver settings: NVIDIA Vulkan/OpenGL present method = 1 / none changed"]
+    assert run_notes([a, dict(a)]) == []                                # the same: nothing said
+    assert run_notes([pkg("cpu", driver_settings=nv), pkg("cpu", driver_settings=plain)]) == []   # CPU: not graphics
+    assert run_notes([pkg("game", driver_settings={"AMD": []}), pkg("game", driver_settings={"NVIDIA": []})]) == []
+    assert run_notes([a, pkg("gpu")]) == ["Windows features not recorded for some (older results)",
+                                          "driver time at rest not recorded for some (older results)",
+                                          "driver settings not recorded for some (older results)"]

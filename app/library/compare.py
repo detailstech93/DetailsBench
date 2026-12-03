@@ -234,11 +234,41 @@ def _limit(p: Mapping) -> Optional[str]:
     return " ".join(f"{k} {limit[k]:g}" for k in sorted(limit) if limit.get(k) is not None) or None
 
 
+def _features(p: Mapping) -> Optional[str]:
+    f = (p.get("run") or {}).get("features") or {}
+    if "gamemode_running" in f:
+        return "GameMode " + ("running" if f["gamemode_running"] else "not running")
+    names = (("game_mode", "Game Mode"), ("gpu_scheduling", "GPU scheduling"), ("memory_integrity", "memory integrity"))
+    return ", ".join(f"{label} {'on' if f[k] else 'off'}" for k, label in names if f.get(k) is not None) or None
+
+
+def _driver_settings(p: Mapping) -> Optional[str]:
+    found = (p.get("run") or {}).get("driver_settings")
+    if found is None:
+        return None
+    return "; ".join(f"{maker} {s['name']} = {s['value']}" for maker, settings in found.items()
+                     for s in settings) or "none changed"
+
+
+def _drivers_at_rest(p: Mapping) -> Optional[str]:
+    from app.environment.conditions import DRIVER_CORE_LIMIT, DRIVER_LIMIT
+    run = p.get("run") or {}
+    whole, core = run.get("driver_cpu_idle"), run.get("driver_core_idle")
+    if whole is None:
+        return None
+    return "busy" if whole > DRIVER_LIMIT or (core or 0) > DRIVER_CORE_LIMIT else "normal"
+
+
 def run_notes(present: List[Mapping]) -> List[str]:
     """What the results ran with that is not the same (owner, 2026-11-19): the screen for graphics tests, the power
-    plan, an AI test's backend and quantization. Said also when one result recorded it and another did not."""
+    plan, an AI test's backend and quantization; since phase 2.3 (2026-12-03) the Windows features, the graphics
+    driver settings changed from their defaults and drivers busy at rest. Said also when one result recorded it and
+    another did not."""
     group = (present[0]["test"].get("group") or "") if present else ""
-    checks = [("power plan", lambda p: (p.get("run") or {}).get("power_plan")), ("CPU power limit", _limit)]
+    checks = [("power plan", lambda p: (p.get("run") or {}).get("power_plan")), ("CPU power limit", _limit),
+              ("Windows features", _features), ("driver time at rest", _drivers_at_rest)]
+    if group in ("gpu", "game"):
+        checks.append(("driver settings", _driver_settings))
     if group == "gpu":
         checks.insert(0, ("screen", _screen))
         checks.append(("Mesa", lambda p: (p.get("run") or {}).get("mesa")))
