@@ -27,10 +27,11 @@ def reference_checksum() -> bytes:
     return np.ascontiguousarray(a @ b).tobytes()
 
 
-def full_speed() -> bool:
-    """Windows: this process is never slowed by Windows' power throttling (EcoQoS). Our workers have no window, so
+def full_speed(pid: Optional[int] = None) -> bool:
+    """Windows: this process (or pid, a program we started) is never slowed by Windows' power throttling (EcoQoS). Our workers have no window, so
     Windows may slow them (owner's laptop 2026-12-03, same worker: without it 18,000-20,000 answers a second in the
-    first 3 minutes, then 24,400; with it 25,800 from the first minute). This process only; elsewhere no-op."""
+    first 3 minutes, then 24,400; with it 25,800 from the first minute). Our own processes only; elsewhere no-op.
+    An OS setting, the same on Intel, AMD and ARM; not inherited by child processes (checked 2026-12-03)."""
     if os.name != "nt":
         return True
     try:
@@ -44,8 +45,18 @@ def full_speed() -> bool:
         k.GetCurrentProcess.restype = wintypes.HANDLE
         k.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
         k.SetProcessInformation.restype = wintypes.BOOL
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+        k.CloseHandle.argtypes = [wintypes.HANDLE]
         state = State(1, 0x1, 0)                # EXECUTION_SPEED is ours to set, and it is off
-        return bool(k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state)))
+        handle = k.GetCurrentProcess() if pid is None else k.OpenProcess(0x0200, False, pid)  # PROCESS_SET_INFORMATION
+        if not handle:
+            return False
+        try:
+            return bool(k.SetProcessInformation(handle, 4, ctypes.byref(state), ctypes.sizeof(state)))
+        finally:
+            if pid is not None:
+                k.CloseHandle(handle)
     except Exception:
         return False                            # the stress still runs, maybe slowed
 

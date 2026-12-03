@@ -51,6 +51,23 @@ def terminate_tree(pid: int, grace: float = GRACE_SECONDS) -> List[int]:
     return [p.pid for p in procs]
 
 
+def full_speed_tree(pid: int, done: set) -> None:
+    """Windows' power throttling off for pid and every process it started that is not in done yet (it is not
+    inherited). 7-Zip on the owner's laptop 2026-12-03: about 2% faster in every pair. No-op off Windows."""
+    if os.name != "nt":
+        return
+    from app.stress.cpu import full_speed
+    try:
+        root = psutil.Process(pid)
+        procs = [root] + root.children(recursive=True)
+    except psutil.Error:
+        return
+    for p in procs:
+        if p.pid not in done:
+            done.add(p.pid)
+            full_speed(p.pid)
+
+
 def run_process(command: List[str], stdout_path: Path, stderr_path: Path,
                 timeout_seconds: Optional[float], stop_event: threading.Event,
                 cwd: Optional[str] = None, poll_seconds: float = 0.1,
@@ -76,7 +93,12 @@ def run_process(command: List[str], stdout_path: Path, stderr_path: Path,
             return ProcessOutcome(None, False, False, time.monotonic() - start, start_error=str(e))
         timed_out = cancelled = False
         terminated: List[int] = []
+        sped: set = set()
+        next_check = start
         while proc.poll() is None:
+            if time.monotonic() >= next_check:      # listing the children costs ~5 ms: once a second, not each poll
+                full_speed_tree(proc.pid, sped)
+                next_check = time.monotonic() + 1.0
             if stop_event.is_set():
                 cancelled = True
             elif timeout_seconds is not None and time.monotonic() - start > timeout_seconds:

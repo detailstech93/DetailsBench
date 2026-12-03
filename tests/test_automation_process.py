@@ -87,3 +87,29 @@ def test_text_written_only_into_the_console_is_caught(tmp_path):
     assert "CB" not in out.read_text()                      # the old way: lost
     r = run_process(capture_command(command), out, err, 60, threading.Event(), hidden_console=True)
     assert r.exit_code == 0 and out.read_text().splitlines() == ["plain line", "CB 2101.53 (0.00)"]
+
+
+def test_full_speed_tree_sets_each_process_once(monkeypatch):
+    """Throttling off for the started program and its children, each once; nothing off Windows (2026-12-03)."""
+    import app.automation.process as process
+    import app.stress.cpu as cpu
+
+    class P:
+        def __init__(self, pid, kids=()):
+            self.pid, self.kids = pid, list(kids)
+
+        def children(self, recursive=False):
+            return self.kids
+
+    tree = {10: P(10, [P(11), P(12)])}
+    monkeypatch.setattr(process.psutil, "Process", lambda pid: tree[pid])
+    calls = []
+    monkeypatch.setattr(cpu, "full_speed", lambda pid=None: calls.append(pid) or True)
+    monkeypatch.setattr(process.os, "name", "nt")
+    done = set()
+    process.full_speed_tree(10, done)
+    process.full_speed_tree(10, done)
+    assert calls == [10, 11, 12]
+    monkeypatch.setattr(process.os, "name", "posix")
+    process.full_speed_tree(10, set())
+    assert calls == [10, 11, 12]
