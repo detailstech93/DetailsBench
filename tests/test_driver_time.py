@@ -118,7 +118,7 @@ def test_amd_reader_through_fake_adlx_objects():
     from types import SimpleNamespace
     from app.environment import driver_settings as d
     keep = []
-    W, vp, u8p, ip = ctypes.WINFUNCTYPE, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_int)
+    W, vp, u8p, ip = d.FN, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_int)
 
     def obj(slots):
         table = (vp * 20)()

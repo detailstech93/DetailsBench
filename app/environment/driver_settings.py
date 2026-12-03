@@ -219,9 +219,12 @@ AMD_FEATURES = (("Radeon Anti-Lag", 3, None), ("Radeon Chill", 4, (7, "max fps")
                 ("Radeon Super Resolution", 14, None))
 
 
+FN = getattr(ctypes, "WINFUNCTYPE", ctypes.CFUNCTYPE)    # stdcall = cdecl on 64-bit; Linux has only CFUNCTYPE
+
+
 def _vcall(obj, slot, *argtypes, restype=ctypes.c_int):
     table = ctypes.cast(ctypes.cast(obj, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
-    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[slot])
+    return FN(restype, ctypes.c_void_p, *argtypes)(table[slot])
 
 
 def _amd_read(lib=None) -> Optional[List[dict]]:
