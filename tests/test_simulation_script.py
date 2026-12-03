@@ -155,6 +155,22 @@ def test_program_that_ends_early_fails_at_once(tmp_path, monkeypatch):
     assert result.error == "the program ended before window 'bench' happened (closed or crashed)"
 
 
+def test_benchmark_window_closed_by_esc_fails_at_once(tmp_path, monkeypatch):
+    """s177: Esc closed 7-Zip's Benchmark window, the main window stayed; the run failed only when 7-Zip was closed."""
+    monkeypatch.setattr(sim, "ENDED_GRACE_SECONDS", 0)
+    monkeypatch.setattr(sim.ScriptRun, "pause", lambda self, s: None)
+    desk = FakeDesktop(foreground=100, controls={**CONTROLS, 142: "3 / 10"})
+    seen = desk.controls
+    def esc_after_a_look(hwnd):
+        out = seen(hwnd)
+        desk.child.alive = False                      # the Benchmark window (its own process) is gone
+        return out
+    desk.controls = esc_after_a_look
+    result = workload(desk).run(RunContext(output_dir=tmp_path, timeout_seconds=600))
+    assert result.status == "failed" and result.score is None
+    assert result.error == "the window was closed before control 142 reaching 10 happened"
+
+
 def test_game_closed_before_its_result_fails_at_once(tmp_path, monkeypatch):
     monkeypatch.setattr(sim, "ENDED_GRACE_SECONDS", 0)
     steam = FakeSteam(None)

@@ -380,18 +380,23 @@ class ScriptRun:
         if self.clock() > self.deadline:
             raise StepError("timed_out", f"the script did not finish within {self.deadline - self.start:.0f} s")
 
-    def until(self, what: str, timeout: float, check: Callable[[], object]):
+    def until(self, what: str, timeout: float, check: Callable[[], object], hwnd: Optional[int] = None):
+        """hwnd: the window the check reads; it closing (e.g. Esc on 7-Zip's Benchmark window while the main window
+        stays) fails the step after the grace, not at the timeout (s177: seen only when 7-Zip was closed, 140 s)."""
         end = min(self.clock() + timeout, self.deadline)
         ended_since = None
         while True:
             found = check()
             if found:
                 return found
-            if not self.program_ended():
+            gone = hwnd is not None and all(w.hwnd != hwnd for w in self.desktop.windows(self.pids()))
+            if not (gone or self.program_ended()):
                 ended_since = None
             elif ended_since is None:
                 ended_since = self.clock()
             if ended_since is not None and self.clock() - ended_since >= ENDED_GRACE_SECONDS:
+                if gone:
+                    raise StepError("failed", f"the window was closed before {what} happened")
                 raise StepError("failed", f"the program ended before {what} happened (closed or crashed)")
             if self.clock() > end:
                 raise StepError("timed_out", f"{what} did not happen within {timeout:.0f} s")
@@ -542,7 +547,8 @@ class ScriptRun:
             def reached():
                 m = pattern.search(self.desktop.controls(self.windows[s["window"]]).get(s["control"], ""))
                 return m and float(m.group(1)) >= s.get("min", 0)
-            self.until(f"control {s['control']} reaching {s.get('min')}", s.get("timeout", 60), reached)
+            self.until(f"control {s['control']} reaching {s.get('min')}", s.get("timeout", 60), reached,
+                       self.windows[s["window"]])
             self.note(f"control {s['control']} reached {s.get('min')}")
         elif kind == "read":
             controls = self.desktop.controls(self.windows[s["window"]])
