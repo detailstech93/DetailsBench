@@ -18,6 +18,7 @@ import psutil
 from app.automation.process import terminate_tree
 
 WM_CLOSE = 0x0010
+WM_COMMAND = 0x0111
 KEYEVENTF_EXTENDEDKEY = 0x0001
 KEYEVENTF_KEYUP = 0x0002
 KEYEVENTF_SCANCODE = 0x0008
@@ -237,6 +238,10 @@ class Win32Desktop:
 
     def close(self, hwnd: int) -> None:
         self.user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
+
+    def command(self, hwnd: int, item: int) -> None:
+        """Choose a menu item by its id (WM_COMMAND), as a click on it does."""
+        self.user32.PostMessageW(hwnd, WM_COMMAND, item, 0)
 
     def screenshot(self, path) -> Tuple[int, int]:
         """Save the primary screen as a PNG (GDI; an exclusive-fullscreen game may come out black)."""

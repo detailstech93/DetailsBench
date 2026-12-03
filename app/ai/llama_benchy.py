@@ -64,6 +64,10 @@ BOOK_MARK = "*** START OF THE PROJECT GUTENBERG EBOOK"             # it keeps th
 BOOK_SHA256 = "8a2f79a2f4601cfe6e25830c29c1a25c7a3d906285a989948117568f8077ab2c"
 BOOK_MISSING = ("llama-benchy's prompt text (a public-domain book from gutenberg.org) is not installed yet: "
                 "press Install")     # "not installed": the state with Install
+# lms load with MTP on a model without it (2026-12-03, qwen/qwen3.6-27b): "MTP speculative decoding requires a GGUF
+# model with a bundled supported MTP head". Trying again cannot change it (app/automation/runner.NO_RETRY_ERRORS)
+NO_MTP_HEAD = re.compile(r"MTP .*requires .*MTP head", re.I)
+NO_MTP_HEAD_ERROR = "The model has no MTP head"
 
 
 def book_path(home: Optional[Path] = None) -> Path:
@@ -398,6 +402,9 @@ class LlamaBenchyWorkload(Workload):
                 return "this LM Studio cannot turn MTP on (lms load has no --speculative-draft-mtp): update LM Studio"
             self.speculative = "LM Studio's choice (this LM Studio has no MTP option)"
             return None
+        if code != 0 and self.mtp and NO_MTP_HEAD.search(text or ""):
+            return (f"{NO_MTP_HEAD_ERROR}: {self.model} cannot run with MTP on; turn MTP off in this test's "
+                    "choices, or choose a model with MTP")
         if code != 0:
             last = (text or "").splitlines()[-1] if text else f"exit code {code}"
             return f"LM Studio could not load {self.model}: {model_set.lms_error(last)[:300]}"

@@ -2,7 +2,8 @@
 minutes (settings.json "stress_minutes", chosen in the run dialog).
 
 Every second the work done is recorded (CPU answers, GPU passes). The score is the stability: the slowest
-30-second stretch as a percentage of the fastest one (like 3DMark's stress tests; 97 % or more is stable).
+30-second stretch as a percentage of the fastest one before it (like 3DMark's stress tests, but a slow start that
+rises later is not counted; 97 % or more is stable).
 A wrong answer from the self-check is an error: the run still completes (its charts and numbers are kept) but it
 is marked NOT stable. Power, temperatures and clocks come from the run's telemetry like every other test.
 """
@@ -44,14 +45,21 @@ def warm_up_seconds(total: int) -> int:
 
 
 def stability(per_second: List[float], window: int = WINDOW_SECONDS, skip: Optional[int] = None) -> Optional[float]:
-    """Slowest window / fastest window x 100 over the per-second work (the first skip seconds are the ramp up)."""
+    """The deepest fall of the per-second work: each window against the fastest window before it, x 100 (the first
+    skip seconds are the ramp up). Heat and power limits make the work fall; a slow start that rises later is not a
+    fall (owner's laptop 2026-12-03: Windows ran the new worker processes ~40 % slower for their first 5 minutes,
+    the same workers started after 5 minutes idle were fast at once; every 10-minute CPU stress read NOT stable)."""
     skip = warm_up_seconds(len(per_second)) if skip is None else skip
     values = per_second[skip:] if len(per_second) >= skip + 2 * window else per_second
     if len(values) < window:
         return None
     sums = [sum(values[i:i + window]) for i in range(0, len(values) - window + 1)]
-    best = max(sums)
-    return 100.0 * min(sums) / best if best > 0 else None
+    best, worst = 0.0, None
+    for value in sums:
+        best = max(best, value)
+        if best > 0:
+            worst = min(100.0, 100.0 * value / best) if worst is None else min(worst, 100.0 * value / best)
+    return worst
 
 
 class StressWorkload(Workload):

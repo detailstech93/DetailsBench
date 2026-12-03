@@ -573,8 +573,9 @@ def _stress_section(export: Mapping) -> str:
         blocks.append(
             f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
             f'<p class="muted">{_text(last.get("note"))}. Stable means: no wrong answer and the slowest 30 seconds '
-            "did at least 97 % of the work of the fastest 30 seconds (no throttling); the warm-up at the start "
-            "(the first minute of a run of 3 minutes or more) is left out."
+            "did at least 97 % of the work of the fastest 30 seconds before them (no throttling); a slow start that "
+            "speeds up later is not a fall, and the warm-up at the start (the first minute of a run of 3 minutes or "
+            "more) is left out."
             + (" With both together a laptop shares one power limit between them: when the GPU takes more power "
                "the CPU slows down, and that shows here as lower CPU stability."
                if name in ("stress_cpu_gpu", "stress_system") else "")

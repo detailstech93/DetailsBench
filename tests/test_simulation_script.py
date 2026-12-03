@@ -39,6 +39,7 @@ class FakeDesktop:
         self.main, self.child = FakeProc(100), FakeProc(101)
         self.started = None
         self.pressed = []
+        self.commands = []
         self.closed = []
         self.terminated = []
         self.focus_works, self.fg, self.controls_text, self.closes = focus_works, foreground, controls, closes
@@ -51,7 +52,7 @@ class FakeDesktop:
         return [self.main] + ([self.child] if self.child_started() else [])
 
     def child_started(self):
-        return "b" in self.pressed
+        return "b" in self.pressed or 901 in self.commands
 
     def windows(self, pids):
         out = []
@@ -75,6 +76,10 @@ class FakeDesktop:
         names = {(0x12, ord("T")): "alt+t", (ord("B"),): "b"}
         self.pressed.append(names.get(tuple(codes), str(codes)))
 
+    def command(self, hwnd, item):
+        if hwnd == 1:
+            self.commands.append(item)
+
     def close(self, hwnd):
         self.closed.append(hwnd)
         if self.closes:
@@ -87,8 +92,8 @@ class FakeDesktop:
         return self.terminated
 
 
-def workload(desktop):
-    return sim.SimulationWorkload(SCRIPT, env={"PCBM_7ZIPFM": "C:/7z/7zFM.exe"},
+def workload(desktop, script=SCRIPT):
+    return sim.SimulationWorkload(script, env={"PCBM_7ZIPFM": "C:/7z/7zFM.exe"},
                                   exists=lambda p: p == "C:/7z/7zFM.exe", which=lambda n: None, desktop=desktop)
 
 
@@ -111,16 +116,18 @@ def test_runs_the_script_reads_the_result_and_closes(tmp_path, monkeypatch):
     assert result.status == "completed" and result.score == 170.013 and result.unit == "GIPS"
     assert result.metrics["compress_rating"] == (162.923, "GIPS") and result.metrics["passes"] == (10.0, None)
     assert desk.started == (["C:/7z/7zFM.exe"], str(Path("C:/7z")))
-    assert desk.pressed == ["alt+t", "b"] and sorted(desk.closed) == [1, 2] and desk.terminated == []
+    assert desk.commands == [901] and desk.pressed == [] and sorted(desk.closed) == [1, 2] and desk.terminated == []
     log = (tmp_path / sim.LOG_FILE).read_text(encoding="utf-8")
-    assert "pressed alt+t" in log and "program closed" in log
+    assert "sent menu command 901 (Tools > Benchmark)" in log and "program closed" in log
     assert json.loads((tmp_path / sim.CONTROLS_FILE).read_text(encoding="utf-8"))["130"] == "170.013 GIPS"
 
 
 def test_no_key_is_sent_when_another_program_has_the_focus(tmp_path, monkeypatch):
     monkeypatch.setattr(sim.ScriptRun, "pause", lambda self, s: None)
     desk = FakeDesktop(focus_works=False, foreground=999)
-    result = workload(desk).run(RunContext(output_dir=tmp_path))
+    keys = dict(SCRIPT, steps=[{"do": "keys", "window": "main", "keys": ["alt+t", "b"]} if st["do"] == "command"
+                               else st for st in SCRIPT["steps"]])
+    result = workload(desk, keys).run(RunContext(output_dir=tmp_path))
     assert result.status == "failed" and result.score is None and "no key was sent" in result.error
     assert desk.pressed == [] and desk.closed == [1]
 
@@ -139,14 +146,9 @@ def test_program_that_ends_early_fails_at_once(tmp_path, monkeypatch):
     monkeypatch.setattr(sim, "ENDED_GRACE_SECONDS", 0)
     monkeypatch.setattr(sim.ScriptRun, "pause", lambda self, s: None)
     desk = FakeDesktop(foreground=100)
-    original = desk.press
-
-    def crash_on_b(codes):
-        original(codes)
-        if desk.pressed[-1] == "b":
-            desk.main.alive = False                   # 7-Zip crashes instead of opening the Benchmark window
-            desk.pressed.append("crashed")
-    desk.press = crash_on_b
+    def crash_on_benchmark(hwnd, item):
+        desk.main.alive = False                       # 7-Zip crashes instead of opening the Benchmark window
+    desk.command = crash_on_benchmark
     desk.child_started = lambda: False
     result = workload(desk).run(RunContext(output_dir=tmp_path, timeout_seconds=600))
     assert result.status == "failed" and result.score is None

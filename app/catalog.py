@@ -110,11 +110,11 @@ def _workload_verified(wl) -> bool:
 
 
 def script_mode(script: dict) -> str:
-    """A script says how it runs ("mode"); without it, one that presses keys is automatic and one that
+    """A script says how it runs ("mode"); without it, one that presses keys or menu items is automatic and one that
     only waits for the owner is assisted. (Cyberpunk starts its benchmark by itself with -benchmark.)"""
     if script.get("mode") in (AUTOMATIC, ASSISTED):
         return script["mode"]
-    return AUTOMATIC if any(s.get("do") == "keys" for s in script.get("steps", [])) else ASSISTED
+    return AUTOMATIC if any(s.get("do") in ("keys", "command") for s in script.get("steps", [])) else ASSISTED
 
 
 def workload_entries(workloads, environment: Optional[dict]) -> List[TestEntry]:

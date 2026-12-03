@@ -70,6 +70,9 @@ def test_stability_is_slowest_over_fastest_window():
     assert round(stability(swings, window=10)) >= 99 and round(stability(swings)) >= 99
     assert stability(swings[:120] + [80.0] * 90) < 90                           # a lasting drop still shows
     assert stability([1.0] * 5) is None
+    # Windows ran new worker processes slower for their first 5 minutes (2026-12-03): a rise is not a fall
+    assert stability([60.0] * 300 + [100.0] * 300) == 100.0
+    assert round(stability([60.0] * 300 + [100.0] * 200 + [90.0] * 100)) == 90
 
 
 def test_steady_cpu_is_stable_with_charts(tmp_path):

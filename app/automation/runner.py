@@ -59,7 +59,8 @@ class PlanItem:
 LONG_FACTOR = 2.0               # a first run over twice the test's usual time is too long for a line of tests
 CV_LIMIT_PERCENT = 3.0          # coefficient of variation above which the scores are called uneven (owner, 2026-11-04)
 RETRY_STATUSES = ("failed", "timed_out")
-NO_RETRY_ERRORS = ("could not start", "not enough memory")     # the memory does not grow by trying again
+# the memory does not grow by trying again, nor does a model get an MTP head (app/ai/llama_benchy.NO_MTP_HEAD_ERROR)
+NO_RETRY_ERRORS = ("could not start", "not enough memory", "The model has no MTP head")
 
 
 # errors that say the program crashed although it ended normally (LM Studio's engine dies, its server answers)

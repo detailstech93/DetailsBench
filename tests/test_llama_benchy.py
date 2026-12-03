@@ -317,6 +317,14 @@ def test_the_free_test_loads_its_model_with_mtp_as_chosen(tmp_path):
     bad._lms_load = lambda argv, timeout: (1, "Error: not enough GPU memory")
     r = bad.run(RunContext(output_dir=tmp_path / "old", timeout_seconds=60))
     assert r.status == "failed" and r.score is None and "not enough GPU memory" in r.error
+    no_head = PyBenchy(script)          # 2026-12-03: MTP on, a model without it; said plainly, not tried again
+    no_head._lms_load = lambda argv, timeout: (1, "[2KError: MTP speculative decoding requires a GGUF model "
+                                                  "with a bundled supported MTP head")
+    no_head.configure({"mtp": True})
+    r = no_head.run(RunContext(output_dir=tmp_path / "old", timeout_seconds=60))
+    assert r.status == "failed" and r.score is None and "turn MTP off" in r.error
+    from app.automation.runner import should_retry
+    assert not should_retry(r) and should_retry(bad.run(RunContext(output_dir=tmp_path / "old", timeout_seconds=60)))
 
 
 def test_the_report_names_mtp_in_the_settings():

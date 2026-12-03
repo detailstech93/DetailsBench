@@ -54,8 +54,8 @@ CONTROLS_FILE = "window_controls.json"
 CLOSE_GRACE_SECONDS = 10.0
 POLL_SECONDS = 0.5
 ENDED_GRACE_SECONDS = 10.0    # a launcher may end before the game it starts shows up: wait before "ended"
-STEP_KINDS = ("launch", "launch_steam", "wait_window", "keys", "wait", "wait_control", "read", "screenshot",
-              "wait_file", "read_json", "read_frames")
+STEP_KINDS = ("launch", "launch_steam", "wait_window", "keys", "command", "wait", "wait_control", "read",
+              "screenshot", "wait_file", "read_json", "read_frames")
 
 
 class StepError(Exception):
@@ -86,7 +86,7 @@ def validate_script(data) -> List[str]:
             continue
         if kind == "wait_window":
             names.add(step.get("name"))
-        if kind in ("keys", "wait_control", "read") and step.get("window") not in names:
+        if kind in ("keys", "command", "wait_control", "read") and step.get("window") not in names:
             errors.append(f"step {i + 1}: window {step.get('window')!r} is not waited for before")
         if kind == "keys" and any(parse_chord(k) is None for k in step.get("keys", [])):
             errors.append(f"step {i + 1}: a key name is not known")
@@ -530,6 +530,10 @@ class ScriptRun:
                 self.desktop.press(parse_chord(chord))
                 self.note(f"pressed {chord}")
                 self.pause(s.get("gap", 0.5))
+        elif kind == "command":       # a menu item by its id, sent to the window itself: no keys, no focus
+            self.desktop.command(self.windows[s["window"]], s["id"])
+            self.note(f"sent menu command {s['id']}" + (f" ({s['what']})" if s.get("what") else ""))
+            self.pause(s.get("gap", 0.5))
         elif kind == "wait":
             self.pause(s["seconds"])
         elif kind == "wait_control":
