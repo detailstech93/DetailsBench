@@ -527,6 +527,75 @@ def cpu_power_limit(platform: str = sys.platform, run=None, read=None) -> Option
     return None
 
 
+# programs from the graphics card's maker that can change scores (overlays, forced driver settings); names as Windows
+# lists them (Intel Graphics Software, NVIDIA app's container, AMD Software)
+GPU_SOFTWARE = {"intelgraphicssoftware": "Intel Graphics Software", "igcc": "Intel Graphics Command Center",
+                "nvcontainer": "NVIDIA app / control panel", "nvidia app": "NVIDIA app", "nvidia overlay": "NVIDIA overlay",
+                "radeonsoftware": "AMD Software", "amdrsserv": "AMD Software", "amdow": "AMD Software overlay"}
+
+
+def _reg(root_name: str, path: str, name: str):
+    import winreg
+    try:
+        with winreg.OpenKey(getattr(winreg, root_name), path) as key:
+            return winreg.QueryValueEx(key, name)[0]
+    except OSError:
+        return None
+
+
+def _memory_integrity() -> Optional[bool]:
+    """Running, not only set: NtQuerySystemInformation(SystemCodeIntegrityInformation), HVCI_KMCI_ENABLED 0x400."""
+    import ctypes
+
+    class Info(ctypes.Structure):
+        _fields_ = [("Length", ctypes.c_ulong), ("Options", ctypes.c_ulong)]
+    info = Info(8, 0)
+    if ctypes.WinDLL("ntdll").NtQuerySystemInformation(103, ctypes.byref(info), 8, None) != 0:
+        return None
+    return bool(info.Options & 0x400)
+
+
+def windows_features(platform: str = sys.platform, reg=_reg, integrity=_memory_integrity, names=None) -> Optional[dict]:
+    """Windows settings that change scores, read only, no admin (owner's plan, phase 2, 2026-12-03): Game Mode
+    (missing = on, Windows' default), hardware-accelerated GPU scheduling as set (HwSchMode 2 on, 1 off; it takes
+    effect after a restart; missing = the driver's default), memory integrity (VBS) running, and the graphics makers'
+    programs running. Linux: Feral GameMode running. None where nothing could be read."""
+    try:
+        if names is None:
+            import psutil
+            names = {(p.info.get("name") or "").lower() for p in psutil.process_iter(["name"])}
+        running = sorted({label for n in names for key, label in GPU_SOFTWARE.items() if n.startswith(key)})
+        if platform.startswith("linux"):
+            return {"gamemode_running": any(n.startswith("gamemoded") for n in names)}
+        if platform != "win32":
+            return None
+        game = reg("HKEY_CURRENT_USER", r"Software\Microsoft\GameBar", "AutoGameModeEnabled")
+        hags = reg("HKEY_LOCAL_MACHINE", r"SYSTEM\CurrentControlSet\Control\GraphicsDrivers", "HwSchMode")
+        try:
+            vbs = integrity()
+        except Exception:
+            vbs = None
+        return {"game_mode": game != 0, "gpu_scheduling": {2: True, 1: False}.get(hags),
+                "memory_integrity": vbs, "gpu_software": running}
+    except Exception:
+        return None
+
+
+def features_item(f: dict) -> dict:
+    """The "Windows features" (or Linux GameMode) row: what was found, never a problem by itself; results run with
+    different features are told apart when compared."""
+    def word(v):
+        return "unknown" if v is None else "on" if v else "off"
+    if "gamemode_running" in f:
+        return _item("GameMode", "running" if f["gamemode_running"] else "not running", True)
+    parts = [f"Game Mode {word(f.get('game_mode'))}", f"GPU scheduling {word(f.get('gpu_scheduling'))}"
+             + (" (driver default)" if f.get("gpu_scheduling") is None else ""),
+             f"memory integrity {word(f.get('memory_integrity'))}"]
+    soft = f.get("gpu_software") or []
+    parts.append("graphics software running: " + (", ".join(soft) if soft else "none"))
+    return _item("Windows features", "; ".join(parts), True)
+
+
 def file_system(path: Optional[Path] = None, partitions=None) -> Optional[str]:
     """The file system of the drive a disk test writes to (the app's data folder): "NTFS", "ext4"... None if unknown."""
     try:
@@ -564,7 +633,7 @@ def mesa_version(platform: str = sys.platform, run=None) -> Optional[str]:
 
 
 def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit, fs=file_system, mesa=mesa_version,
-                tick=None, **kw) -> dict:
+                tick=None, features=windows_features, **kw) -> dict:
     """The items with the time they were read (stored in the session's manifest), and the other programs' CPU at rest
     as `other_cpu_idle` (app/report_set.busy_runs measures each run's other programs against it), and the screen."""
     out = {"read_at": time.strftime("%Y-%m-%d %H:%M:%S"), "items": check(**kw)}
@@ -575,6 +644,10 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
         value = reader()
         if value:
             out[key] = value
+    found = features() if features else None
+    if found:
+        out["features"] = found
+        out["items"].append(features_item(found))
     started = None
     if idle is other_rest:                  # the real check: also who starts programs while it measures
         try:

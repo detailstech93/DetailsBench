@@ -60,3 +60,20 @@ def test_run_again_for_drivers_only_in_cpu_tests():
         assert busy_runs(export, "t") == []
     export["runs"] = [run("stress", 1, 5.0, 40.0)]
     assert busy_runs(export, "t") == []
+
+
+def test_windows_features_read_only_and_their_row():
+    """Phase 2 (2026-12-03): Game Mode, GPU scheduling, memory integrity, the graphics makers' programs; no admin."""
+    regs = {"AutoGameModeEnabled": None, "HwSchMode": 1}
+    f = conditions.windows_features("win32", reg=lambda root, path, name: regs[name], integrity=lambda: True,
+                                    names={"nvcontainer.exe", "radeonsoftware.exe", "explorer.exe"})
+    assert f == {"game_mode": True, "gpu_scheduling": False, "memory_integrity": True,
+                 "gpu_software": ["AMD Software", "NVIDIA app / control panel"]}
+    row = conditions.features_item(f)
+    assert row["ok"] and row["value"].startswith("Game Mode on; GPU scheduling off; memory integrity on")
+    regs.update(AutoGameModeEnabled=0, HwSchMode=None)
+    f = conditions.windows_features("win32", reg=lambda root, path, name: regs[name], integrity=lambda: None, names=set())
+    assert conditions.features_item(f)["value"] == ("Game Mode off; GPU scheduling unknown (driver default); "
+                                                    "memory integrity unknown; graphics software running: none")
+    assert conditions.windows_features("linux", names={"gamemoded"}) == {"gamemode_running": True}
+    assert conditions.windows_features("darwin", names=set()) is None
