@@ -206,6 +206,18 @@ def _no_real_plug(monkeypatch):
     monkeypatch.setattr(sources, "_plug_sources", lambda: [])
 
 
+@pytest.fixture(autouse=True)
+def _no_real_open(monkeypatch):
+    """No test opens a real file or page (2026-12-03: a game-line test opened its Summary.html in the default
+    browser; on GitHub's Windows the Edge it started kept the job's output open and the job hung to its 30 min
+    limit). A test that checks these calls puts in its own fake over this one."""
+    import os
+    import webbrowser
+    monkeypatch.setattr(webbrowser, "open", lambda *a, **k: False)
+    if hasattr(os, "startfile"):
+        monkeypatch.setattr(os, "startfile", lambda *a, **k: None)
+
+
 def pytest_sessionfinish(session, exitstatus):
     session.config._exit_status = int(exitstatus)
 
