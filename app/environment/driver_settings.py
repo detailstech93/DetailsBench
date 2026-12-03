@@ -10,6 +10,10 @@ Read only, through each maker's own library that ships with its driver (nothing 
   whole adapter (no game name) and kept when it is not the feature's default; "data not found" = never set = default.
   bSet is always False. Owner's laptop (Intel Graphics, 2026-12-03): 9 features, all at their defaults.
 
+- AMD: ADLX (amdadlx64.dll), 3D settings: Anti-Lag, Chill, Boost, Enhanced Sync, frame rate target, VSync, Radeon Super
+  Resolution, kept when not at the Adrenalin default. Built from AMD's public headers, UNTRIED (no AMD PC yet), so it
+  runs in a child process: a mistake there cannot crash the app. Only getters are called.
+
 Every setting the user changed is kept, not a fixed list: a new driver's new setting is seen too.
 shortcut: the global profile only; a game's own profile (NvAPI_DRS_FindApplicationByName) when games need it.
 """
@@ -200,12 +204,115 @@ def intel_changed(dll: Optional[Callable[[], object]] = None) -> Optional[List[d
         return None
 
 
-def changed(platform: str = sys.platform, nvidia=nvidia_changed, intel=intel_changed) -> Optional[dict]:
+# ADLX (AMD's public headers, MIT: ADLXDefines.h, ISystem.h, I3DSettings.h). Each object is a pointer to its vtable;
+# method numbers are the vtable slots. The defaults are those of the Adrenalin "Default" profile: every feature off,
+# VSync "off, unless the application specifies" (WFVR_OFF_UNLESS_APP_SPECIFIES = 1).
+ADLX_VERSION = (1 << 48)                    # ADLX 1.0: the oldest, so older drivers answer too
+SYS_GPUS, SYS_3D = 1, 7
+LIST_SIZE, LIST_GPU = 3, 11
+RELEASE, IS_SUPPORTED, IS_ENABLED = 1, 3, 4
+VSYNC = {0: "always off", 1: "off, unless the application specifies", 2: "on, unless the application specifies",
+         3: "always on"}
+# name, IADLX3DSettingsServices slot, (getter slot, what it is) or None
+AMD_FEATURES = (("Radeon Anti-Lag", 3, None), ("Radeon Chill", 4, (7, "max fps")), ("Radeon Boost", 5, (6, "% resolution")),
+                ("Enhanced Sync", 7, None), ("Frame Rate Target Control", 9, (6, "fps")), ("VSync", 8, None),
+                ("Radeon Super Resolution", 14, None))
+
+
+def _vcall(obj, slot, *argtypes, restype=ctypes.c_int):
+    table = ctypes.cast(ctypes.cast(obj, ctypes.POINTER(ctypes.c_void_p))[0], ctypes.POINTER(ctypes.c_void_p))
+    return ctypes.WINFUNCTYPE(restype, ctypes.c_void_p, *argtypes)(table[slot])
+
+
+def _amd_read(lib=None) -> Optional[List[dict]]:
+    """Run in a child process (amd_changed): the vtable slots come from AMD's headers, untried on an AMD PC, and a wrong
+    slot would crash the app itself."""
+    lib = lib or ctypes.CDLL("amdadlx64.dll")
+    out_p = ctypes.POINTER(ctypes.c_void_p)
+    system = ctypes.c_void_p()
+    if lib.ADLXInitialize(ctypes.c_uint64(ADLX_VERSION), ctypes.byref(system)) or not system:
+        return None
+    held = []
+
+    def got(obj):
+        if obj.value:
+            held.append(obj)
+        return obj.value
+    try:
+        services, gpus = ctypes.c_void_p(), ctypes.c_void_p()
+        if _vcall(system, SYS_3D, out_p)(system, ctypes.byref(services)) or not got(services) or \
+                _vcall(system, SYS_GPUS, out_p)(system, ctypes.byref(gpus)) or not got(gpus):
+            return None
+        out = []
+        for i in range(_vcall(gpus, LIST_SIZE, restype=ctypes.c_uint)(gpus)):
+            gpu = ctypes.c_void_p()
+            if _vcall(gpus, LIST_GPU, ctypes.c_uint, out_p)(gpus, i, ctypes.byref(gpu)) or not got(gpu):
+                continue
+            for name, slot, extra in AMD_FEATURES:
+                feature = ctypes.c_void_p()
+                rsr = slot == 14                                    # Super Resolution: for the whole PC, no GPU
+                ask = _vcall(services, slot, out_p) if rsr else _vcall(services, slot, ctypes.c_void_p, out_p)
+                if (ask(services, ctypes.byref(feature)) if rsr else ask(services, gpu, ctypes.byref(feature))) or \
+                        not got(feature):
+                    continue
+                flag = ctypes.c_uint8()
+                if _vcall(feature, IS_SUPPORTED, ctypes.POINTER(ctypes.c_uint8))(feature, ctypes.byref(flag)) or \
+                        not flag.value:
+                    continue
+                if name == "VSync":
+                    mode = ctypes.c_int()
+                    if not _vcall(feature, 5, ctypes.POINTER(ctypes.c_int))(feature, ctypes.byref(mode)) and \
+                            mode.value != 1:
+                        row = {"name": name, "id": str(slot), "value": VSYNC.get(mode.value, str(mode.value)),
+                               "default": VSYNC[1]}
+                        out += [row] if row not in out else []
+                    continue
+                if _vcall(feature, IS_ENABLED, ctypes.POINTER(ctypes.c_uint8))(feature, ctypes.byref(flag)) or \
+                        not flag.value:
+                    continue
+                value = "on"
+                if extra:
+                    number = ctypes.c_int()
+                    if not _vcall(feature, extra[0], ctypes.POINTER(ctypes.c_int))(feature, ctypes.byref(number)):
+                        value = f"on ({number.value} {extra[1]})"
+                row = {"name": name, "id": str(slot), "value": value, "default": "off"}
+                out += [row] if row not in out else []              # an AMD iGPU + dGPU: said once
+        return out
+    finally:
+        for obj in reversed(held):
+            _vcall(obj, RELEASE, restype=ctypes.c_long)(obj)
+        lib.ADLXTerminate()
+
+
+def _amd_child() -> Optional[List[dict]]:
+    import json
+    import subprocess
+    from pathlib import Path
+    try:
+        done = subprocess.run([sys.executable, "-m", "app.environment.driver_settings"], capture_output=True,
+                              text=True, timeout=20, cwd=str(Path(__file__).resolve().parents[2]),
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return json.loads(done.stdout) if done.returncode == 0 else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+
+
+def amd_changed(dll: Optional[Callable[[], object]] = None, child=_amd_child) -> Optional[List[dict]]:
+    """[{"name", "id", "value", "default"}] of the AMD driver's 3D features not at their default; [] when none; None when
+    ADLX is not there, answers with an error or its child process fails. UNTRIED: built from AMD's headers, no AMD PC."""
+    try:
+        dll() if dll else ctypes.WinDLL("amdadlx64.dll")
+    except (OSError, AttributeError):
+        return None
+    return child()
+
+
+def changed(platform: str = sys.platform, nvidia=nvidia_changed, intel=intel_changed, amd=amd_changed) -> Optional[dict]:
     """{maker: [changed settings]} for the makers whose library answered; None when none did."""
     if platform != "win32":
         return None
     out = {}
-    for maker, reader in (("NVIDIA", nvidia), ("Intel", intel)):
+    for maker, reader in (("NVIDIA", nvidia), ("Intel", intel), ("AMD", amd)):
         found = reader()
         if found is not None:
             out[maker] = found
@@ -219,3 +326,8 @@ def item(found: dict) -> dict:
              for maker, settings in found.items()]
     return {"name": "Driver settings changed", "value": "; ".join(parts), "ok": True,
             "advice": "Settings forced in the graphics driver change scores; results are compared with the same ones."}
+
+
+if __name__ == "__main__":                  # the AMD child process (amd_changed)
+    import json
+    print(json.dumps(_amd_read()))

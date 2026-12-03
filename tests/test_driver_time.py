@@ -110,3 +110,61 @@ def test_intel_value_against_its_default():
     assert d._intel_value(d.ENUM, g.value, details.info) == ("4", "1")          # VSync forced on
     g.value.B.enable, details.info.B.default = False, False
     assert d._intel_value(d.BOOL, g.value, details.info) == ("off", "off")
+
+
+def test_amd_reader_through_fake_adlx_objects():
+    """AMD is untried on a real PC: the vtable slots from AMD's headers are walked here with fake objects."""
+    import ctypes
+    from types import SimpleNamespace
+    from app.environment import driver_settings as d
+    keep = []
+    W, vp, u8p, ip = ctypes.WINFUNCTYPE, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint8), ctypes.POINTER(ctypes.c_int)
+
+    def obj(slots):
+        table = (vp * 20)()
+        for i, f in slots.items():
+            keep.append(f)
+            table[i] = ctypes.cast(f, vp).value
+        head = vp(ctypes.addressof(table))
+        keep.extend([table, head])
+        return ctypes.addressof(head)
+    released = []
+    rel = W(ctypes.c_long, vp)(lambda this: released.append(this) or 0)
+
+    def flag(v):
+        return W(ctypes.c_int, vp, u8p)(lambda this, p: (p.__setitem__(0, v), 0)[1])
+
+    def number(v):
+        return W(ctypes.c_int, vp, ip)(lambda this, p: (p.__setitem__(0, v), 0)[1])
+
+    def feature(supported, enabled, extra=None):
+        slots = {1: rel, 3: flag(supported), 4: flag(enabled)}
+        if extra:
+            slots[extra[0]] = number(extra[1])
+        return obj(slots)
+    feats = {3: feature(1, 0), 4: feature(1, 1, (7, 60)), 5: feature(0, 1), 7: feature(1, 0),
+             9: feature(1, 1, (6, 144)), 8: feature(1, 0, (5, 3)), 14: feature(1, 0)}
+
+    def give(addr):
+        return lambda *a: (a[-1].__setitem__(0, addr), 0)[1]
+    services = obj({1: rel, **{s: W(ctypes.c_int, vp, vp, ctypes.POINTER(vp))(give(a)) for s, a in feats.items()
+                               if s != 14}, 14: W(ctypes.c_int, vp, ctypes.POINTER(vp))(give(feats[14]))})
+    gpu = obj({1: rel})
+    gpus = obj({1: rel, 3: W(ctypes.c_uint, vp)(lambda this: 2),
+                11: W(ctypes.c_int, vp, ctypes.c_uint, ctypes.POINTER(vp))(lambda this, i, p: (p.__setitem__(0, gpu), 0)[1])})
+    system = obj({1: W(ctypes.c_int, vp, ctypes.POINTER(vp))(give(gpus)),
+                  7: W(ctypes.c_int, vp, ctypes.POINTER(vp))(give(services))})
+
+    def init(version, ref):
+        ref._obj.value = system
+        return 0
+    lib = SimpleNamespace(ADLXInitialize=init, ADLXTerminate=lambda: 0)
+    assert d._amd_read(lib) == [
+        {"name": "Radeon Chill", "id": "4", "value": "on (60 max fps)", "default": "off"},
+        {"name": "Frame Rate Target Control", "id": "9", "value": "on (144 fps)", "default": "off"},
+        {"name": "VSync", "id": "8", "value": "always on", "default": "off, unless the application specifies"}]
+    assert released                                          # every object handed out is released
+    assert d.amd_changed(dll=lambda: None, child=lambda: []) == []
+    assert d.changed("win32", nvidia=lambda: None, intel=lambda: None, amd=lambda: [{"name": "Radeon Anti-Lag",
+                     "id": "3", "value": "on", "default": "off"}]) == {"AMD": [{"name": "Radeon Anti-Lag", "id": "3",
+                                                                                 "value": "on", "default": "off"}]}
