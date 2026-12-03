@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Callable, List, Mapping, Optional, Tuple
 
 from app.library.attribution import attribute, flags_of, system_part
+from app.trust import verdict
 
 FORMAT = "detailsbench.library.package"
 FORMAT_VERSION = 1
@@ -203,6 +204,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             "result": {"mean": stats.get("mean"), "median": stats.get("median"), "min": stats.get("min"),
                        "max": stats.get("max"), "stdev": stats.get("stdev"), "cv_percent": cv,
                        "runs": len(measured), "accuracy": accuracy(len(measured), cv),
+                       "trust": verdict(export, test_id)["text"],
                        "noisy": cv is not None and cv > NOISY_CV,
                        "scores": [r["score"] for r in measured],
                        "measured_at": [r.get("timestamp") for r in measured],

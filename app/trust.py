@@ -1,0 +1,84 @@
+"""One trust line per test (owner's plan 4.2, 2026-12-03): every check the app already makes, joined into one verdict,
+the worst first, with at most three short reasons.
+
+- Trusted: 3+ measured runs done, spread within the limit, no Run again, every rest-check row OK, not slowed by heat.
+- Use with care: runs differ over the limit; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
+  (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
+  ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on.
+- Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
+- No result: no measured run completed.
+A power limit is information only (SPEC asks to disclose power management, it does not make a result invalid; the
+sustained limit is set by the PC's cooling). A stress test keeps its own verdict (stable at 97 %, as UL's 3DMark).
+"""
+
+from typing import List, Mapping
+
+TRUSTED, CARE, AGAIN, NONE = "trusted", "care", "again", "none"
+HEAT_SHARE = 0.05          # share of a run at the heat limit: slowed by heat (app/report.py HEAT_SHARE, 5 %)
+MOST_REASONS = 3
+# tests built to run once (fixed_counts (0, 1)): Cinebench averages its own passes over its ~10 min (owner 2026-10-19)
+ONE_RUN_BY_DESIGN = ("cinebench",)
+HEAT_KEYS = {"cpu": ("tel_cpu_at_heat_limit_avg", "CPU"), "gpu": ("tel_gpu0_limit_heat_avg", "graphics card")}
+
+
+def _value(run: Mapping, key: str):
+    v = ((run.get("metrics") or {}).get(key) or {}).get("value")
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+def verdict(export: Mapping, name: str) -> dict:
+    """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
+    from app.automation.runner import CV_LIMIT_PERCENT
+    from app.report import TEST_PARTS_SHOWN, _emulated
+    from app.report_set import busy_runs, busy_what, skipped_note
+    runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
+    measured = [r for r in runs if not r.get("is_warmup")]
+    done = [r for r in measured if r.get("status") == "completed"]
+    kind = str((runs[0] if runs else {}).get("benchmark_type") or "")
+    if not done:
+        why = skipped_note(runs) or "no measured run completed"
+        return {"level": NONE, "text": f"No result: {why}", "reasons": [why]}
+    if kind == "stress":                    # judged by its own work: stable / NOT stable
+        note = str(done[-1].get("note") or "")
+        level = CARE if "NOT stable" in note or "too short" in note else TRUSTED
+        word = "NOT stable" if "NOT stable" in note else "too short to judge" if "too short" in note else "stable"
+        return {"level": level, "text": word[0].upper() + word[1:], "reasons": [] if level == TRUSTED else [word]}
+    busy = busy_runs(export, name)
+    reasons: List[str] = [f"other programs were using {busy_what(busy)}"] if busy else []
+    cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")
+    if isinstance(cv, (int, float)) and cv > CV_LIMIT_PERCENT:
+        reasons.append(f"runs differ {cv:.1f}%")
+    if len(done) < 3 and not name.startswith(ONE_RUN_BY_DESIGN):
+        reasons.append(f"{len(done)} run{'s' if len(done) > 1 else ''} only")
+    failed = {r.get("run_index") for r in measured if r.get("status") not in ("completed", "skipped")} \
+        - {r.get("run_index") for r in done}
+    if failed:
+        reasons.append(f"{len(failed)} run(s) failed")
+    for part in TEST_PARTS_SHOWN.get(kind, []):
+        key, label = HEAT_KEYS.get(part, (None, None))
+        if key and any((_value(r, key) or 0) >= HEAT_SHARE for r in done):
+            reasons.append(f"{label} slowed by heat")
+    items = (((export.get("manifest") or {}).get("conditions") or {}).get("items")) or []
+    reasons += [f"before the run: {i.get('name')}" for i in items if isinstance(i, Mapping) and not i.get("ok")]
+    if any(r.get("is_manual") for r in done):
+        reasons.append("typed score")
+    if name in _emulated(export):
+        reasons.append("ran emulated")
+    if name.startswith("llama_benchy"):
+        from app.history import speculative
+        if "MTP on" in (speculative(done) or ""):
+            reasons.append("MTP on (not the steady speed)")
+    level = AGAIN if busy else CARE if reasons else TRUSTED
+    shown = reasons[:MOST_REASONS] + ([f"and {len(reasons) - MOST_REASONS} more"]
+                                      if len(reasons) > MOST_REASONS else [])
+    head = {TRUSTED: "Trusted", CARE: "Use with care", AGAIN: "Run again"}[level]
+    return {"level": level, "text": head + (": " + "; ".join(shown) if shown else ""), "reasons": reasons}
+
+
+def session_text(export: Mapping) -> str:
+    """One line for the PC and the phone at the end: the tests that are not trusted, by name and reason."""
+    from app.report_set import display_names, tested_names
+    titles = display_names(export)
+    lines = [f"{titles.get(n, n)}: {v['text']}" for n in tested_names(export)
+             for v in [verdict(export, n)] if v["level"] in (CARE, AGAIN)]
+    return " · ".join(lines)

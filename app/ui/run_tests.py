@@ -459,11 +459,12 @@ def write_report(db, session_id: int, folder: Path, only: Optional[str] = None, 
 
 
 def run_again_note(db, session_id) -> str:
-    """The "Run again: other programs were using the CPU" line for the end of a test (Tests screen, phone)."""
+    """The tests that are not trusted, with why ("7-Zip: Run again: other programs were using the CPU"), for the end
+    of a test (Tests screen, phone)."""
     try:
         from app.export import build_session_export
-        from app.report_set import run_again_text
-        text = run_again_text(build_session_export(db, session_id))
+        from app.trust import session_text      # Run again and Use with care, test by test (plan 4.2)
+        text = session_text(build_session_export(db, session_id))
     except Exception:
         logger.exception("Could not check the runs for other programs")
         return ""

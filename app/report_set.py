@@ -256,6 +256,11 @@ def failure_reason(note) -> str:
     return plain(note)
 
 
+def trust_verdict(export: Mapping, name: str) -> dict:
+    from app.trust import verdict
+    return verdict(export, name)
+
+
 def test_outcome(export: Mapping, name: str) -> dict:
     """How one test went: runs, a short result, passed, skipped (Skip button) or not, and the time it took."""
     runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
@@ -297,7 +302,7 @@ def test_outcome(export: Mapping, name: str) -> dict:
     return {"name": name, "passed": bool(done) and not skipped, "skipped": skipped, "result": result, "runs": count,
             "details": key_numbers(export, name) if done else "",
             "seconds": sum(times) if times else None, "time": duration_text(sum(times) if times else None),
-            "busy": busy_runs(export, name)}
+            "busy": busy_runs(export, name), "trust": trust_verdict(export, name)}
 
 
 def write_report_set(export: Mapping, root: Path, only: Optional[str] = None, at: Optional[str] = None,

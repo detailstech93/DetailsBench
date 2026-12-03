@@ -1383,7 +1383,15 @@ def _header_section(export: Mapping) -> str:
         parts.append('<p class="badge test">TEST DATA - not real results</p>')
 
     from app.report_set import busy_runs, busy_what, skipped_note
-    titles = _game_titles(export)
+    used = (_mapping(export.get("manifest")) or {}).get("benchmarks") or []
+    titles = {**{str(b.get("name")): str(b.get("display_name")) for b in used     # the badges name each test
+                 if isinstance(b, Mapping) and b.get("display_name")}, **_game_titles(export)}
+    from app.trust import AGAIN, verdict
+    for name in _tested_names(export):        # one trust line per test, above the numbers (plan 4.2)
+        v = verdict(export, name)
+        if v["level"] != AGAIN:               # Run again: the badge below says it, with each run
+            parts.append(f'<p class="badge trust {v["level"]}">{esc(_label(name, _emulated(export), titles))}: '
+                         f'{esc(v["text"])}</p>')
     for name in _tested_names(export):        # seen at once, above the numbers (owner, 2026-11-12)
         busy = busy_runs(export, name)
         if busy:
@@ -1918,6 +1926,8 @@ def _style_block() -> str:
         "border:1px solid var(--test);"
         "}"
         ".badge.again{display:block;border-radius:8px;color:#fff;background:#b45309;font-size:1rem;}"
+        ".badge.trust{display:block;border-radius:8px;color:#fff;font-size:1rem;}.badge.trust.trusted{background:#1a7f37;}"
+        ".badge.trust.care{background:#9a6700;}.badge.trust.none{background:#cf222e;}"
         ".badge.mtp{display:block;border-radius:8px;color:#fff;background:#7c3aed;font-size:1rem;}"
         ".badge.manual{"
         "color:var(--manual);"
@@ -1994,6 +2004,10 @@ def render_summary_report(export: Mapping, outcomes: list) -> str:
                  '<span class="good-text">Passed</span>' if o.get("passed") else '<span class="bad-text">FAILED</span>')
         link = f'<a href="{esc(o.get("file"))}">{esc(o.get("title"))}</a>' if o.get("file") else esc(o.get("title"))
         details = f'<div class="muted">{esc(o.get("details"))}</div>' if o.get("details") else ""
+        trust = o.get("trust") or {}
+        if trust.get("level") in ("trusted", "care"):     # Run again and failures are said below and above
+            cls = "good-text" if trust["level"] == "trusted" else "warn-text"
+            state += f'<div class="{cls}">{esc(trust["text"])}</div>'
         if o.get("busy"):
             state += '<div class="uneven">Run again</div>'
             details += (f'<div class="uneven">Other programs were using {busy_what(o["busy"])}: '

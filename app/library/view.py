@@ -184,7 +184,8 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
         out.append({"package_id": p["package_id"], "test": p["test"].get("name") or p["test"]["id"],
                     "result": (r.get("text") or "-") if a.get("kind") == "info" else stress_text(p) if stress
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
-                    "accuracy": "" if stress else r.get("accuracy") or "", "software": software(p),
+                    "accuracy": "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust")) if x),
+                    "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),
                     "pc": pc_name(p, names, devices),
                     "date": (p["session"].get("created_at") or p.get("created_at") or "")[:16].replace("T", " "),

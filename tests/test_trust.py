@@ -1,0 +1,53 @@
+"""Plan 4.2 (2026-12-03): one trust line per test, joined from the checks the app already makes."""
+from app.trust import AGAIN, CARE, NONE, TRUSTED, session_text, verdict
+
+
+def run(i, score=10.0, warm=False, status="completed", kind="cpu", name="t", note="", heat=None, manual=False):
+    metrics = {"tel_cpu_at_heat_limit_avg": {"value": heat}} if heat is not None else {}
+    return {"benchmark_name": name, "benchmark_type": kind, "run_index": i, "is_warmup": warm, "status": status,
+            "score": score if status == "completed" else None, "note": note, "metrics": metrics,
+            "is_manual": manual}
+
+
+def export(runs, cv=1.0, items=(), name="t"):
+    return {"runs": runs, "summaries": {name: {"stats": {"cv_percent": cv}}},
+            "manifest": {"conditions": {"items": list(items)}}}
+
+
+def test_trusted_and_each_reason_for_care():
+    good = [run(0, warm=True), run(1), run(2), run(3)]
+    assert verdict(export(good), "t") == {"level": TRUSTED, "text": "Trusted", "reasons": []}
+    assert verdict(export(good, cv=4.2), "t")["text"] == "Use with care: runs differ 4.2%"
+    assert verdict(export(good[:2]), "t")["text"] == "Use with care: 1 run only"
+    failed = good + [run(4, status="failed")]
+    assert "1 run(s) failed" in verdict(export(failed), "t")["text"]
+    hot = good[:3] + [run(3, heat=0.2)]
+    assert verdict(export(hot), "t")["text"] == "Use with care: CPU slowed by heat"
+    rest = [{"name": "Other programs at rest", "ok": False}, {"name": "Power plan", "ok": True}]
+    v = verdict(export(good, cv=5.0, items=rest), "t")
+    assert v["level"] == CARE and v["text"] == "Use with care: runs differ 5.0%; before the run: Other programs at rest"
+    many = verdict(export([run(1, heat=0.5, manual=True)], cv=9.0, items=rest), "t")
+    assert many["text"].endswith("and 2 more") and len(many["reasons"]) == 5
+
+
+def test_power_limit_is_information_and_cinebench_runs_once():
+    capped = [dict(r, metrics={"tel_cpu_at_power_limit_avg": {"value": 1.0}}) for r in (run(1), run(2), run(3))]
+    assert verdict(export(capped), "t")["level"] == TRUSTED                  # how the PC is built: not a reason
+    once = [run(1, name="cinebench_2026")]
+    assert verdict(export(once, name="cinebench_2026"), "cinebench_2026")["level"] == TRUSTED
+
+
+def test_no_result_stress_and_run_again():
+    assert verdict(export([run(1, status="failed")]), "t")["level"] == NONE
+    stress = [run(1, kind="stress", note="Stress: 10 min; CPU NOT stable: stability 85 %, 0 wrong answers")]
+    assert verdict(export(stress), "t") == {"level": CARE, "text": "NOT stable", "reasons": ["NOT stable"]}
+    ok = [run(1, kind="stress", note="Stress: 10 min; GPU stable: stability 99 %, 0 wrong answers")]
+    assert verdict(export(ok), "t")["text"] == "Stable"
+    busy = [dict(r, metrics={"tel_cpu_driver_avg": {"value": 3.0}, "tel_cpu_driver_core_avg": {"value": 2.0}})
+            for r in (run(1), run(2), run(3))]
+    e = export(busy)
+    e["manifest"]["conditions"]["driver_cpu_idle"] = 0.3
+    v = verdict(e, "t")
+    assert v["level"] == AGAIN and v["text"].startswith("Run again: other programs were using")
+    assert session_text(e).startswith("t: Run again")
+    assert session_text(export([run(1), run(2), run(3)])) == ""
