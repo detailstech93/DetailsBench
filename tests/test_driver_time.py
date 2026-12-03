@@ -83,13 +83,30 @@ def test_driver_settings_changed_row_and_no_driver():
     """Phase 2.2 (2026-12-03): every setting changed from the driver's defaults, maker by maker; read only."""
     from app.environment import driver_settings as d
     found = d.changed("win32", nvidia=lambda: [{"name": "Vulkan/OpenGL present method", "id": "0x20d690f8",
-                                                "value": "1"}])
+                                                "value": "1"}], intel=lambda: None)
     assert found == {"NVIDIA": [{"name": "Vulkan/OpenGL present method", "id": "0x20d690f8", "value": "1"}]}
     assert d.item(found)["value"] == "NVIDIA: Vulkan/OpenGL present method = 1"
     assert d.item({"NVIDIA": []})["value"] == "NVIDIA: none"
-    assert d.changed("win32", nvidia=lambda: None) is None          # no NVIDIA driver: nothing said
+    assert d.changed("win32", nvidia=lambda: None, intel=lambda: None) is None      # no library: nothing said
+    both = d.changed("win32", nvidia=lambda: [], intel=lambda: [{"name": "Frame limit", "id": "2", "value": "60",
+                                                                 "default": "off"}])
+    assert d.item(both)["value"] == "NVIDIA: none; Intel: Frame limit = 60"
     assert d.changed("linux", nvidia=lambda: []) is None
 
     def missing():
         raise OSError("nvapi64.dll not found")
-    assert d.nvidia_changed(dll=missing) is None
+    assert d.nvidia_changed(dll=missing) is None and d.intel_changed(dll=missing) is None
+
+
+def test_intel_value_against_its_default():
+    from app.environment import driver_settings as d
+    _, _, getset, _ = d._intel_types()
+    details = d._intel_types()[0]()
+    g = getset()
+    g.value.I.enable, g.value.I.value = True, 60
+    details.info.I.enable, details.info.I.range.default = False, 60
+    assert d._intel_value(d.INT32, g.value, details.info) == ("60", "off")      # a frame limit turned on
+    g.value.E.value, details.info.E.default = 4, 1
+    assert d._intel_value(d.ENUM, g.value, details.info) == ("4", "1")          # VSync forced on
+    g.value.B.enable, details.info.B.default = False, False
+    assert d._intel_value(d.BOOL, g.value, details.info) == ("off", "off")
