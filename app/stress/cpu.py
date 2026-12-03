@@ -29,8 +29,8 @@ def reference_checksum() -> bytes:
 
 def full_speed() -> bool:
     """Windows: this process is never slowed by Windows' power throttling (EcoQoS). Our workers have no window, so
-    Windows ran them about a third slower, for their first ~5 minutes or all along (owner's laptop 2026-12-03: 16,400
-    answers a second, with this 23,800 from the first second at the same clock). This process only; elsewhere no-op."""
+    Windows may slow them (owner's laptop 2026-12-03, same worker: without it 18,000-20,000 answers a second in the
+    first 3 minutes, then 24,400; with it 25,800 from the first minute). This process only; elsewhere no-op."""
     if os.name != "nt":
         return True
     try:
@@ -55,9 +55,15 @@ def _worker(index: int, expected: bytes, stop, counts, errors):
     import numpy as np
     full_speed()
     a, b = _matrices()
+    # the answer goes into the same memory each time: a new 512 KB array per answer made Windows give and zero pages
+    # all along, so the rate swung with its memory manager (owner's laptop 2026-12-03: some workers 25% slower, a
+    # change at ~5 min); now the same speed from the first minute to the last
+    want = np.frombuffer(expected, dtype=np.float64).reshape(a.shape)
+    c = np.empty_like(a)
     while not stop.is_set():
         for _ in range(8):
-            if np.ascontiguousarray(a @ b).tobytes() != expected:
+            np.matmul(a, b, out=c)
+            if not np.array_equal(c, want):
                 with errors.get_lock():
                     errors[index] += 1
             with counts.get_lock():

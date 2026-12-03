@@ -605,3 +605,19 @@ def test_full_speed_is_windows_only(monkeypatch):
     import app.stress.cpu as cpu
     monkeypatch.setattr(cpu.os, "name", "posix")
     assert cpu.full_speed() is True
+
+
+def test_cpu_worker_catches_a_wrong_answer():
+    """The worker writes each answer into the same memory (2026-12-03) and still compares every bit."""
+    import time
+    import numpy as np
+    import app.stress.cpu as cpu
+    bad = np.zeros(cpu.SIZE * cpu.SIZE).tobytes()
+    for expected, wrong in ((None, False), (bad, True)):     # None: the reference made like the app's, one thread
+        s = cpu.CpuStress(1).start(expected=expected)
+        end = time.monotonic() + 30
+        while s.read()[0] < 20 and time.monotonic() < end:
+            time.sleep(0.1)
+        s.stop()
+        answers, errors = s.read()
+        assert answers >= 20 and (errors > 0) == wrong
