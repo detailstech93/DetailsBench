@@ -77,3 +77,19 @@ def test_windows_features_read_only_and_their_row():
                                                     "memory integrity unknown; graphics software running: none")
     assert conditions.windows_features("linux", names={"gamemoded"}) == {"gamemode_running": True}
     assert conditions.windows_features("darwin", names=set()) is None
+
+
+def test_driver_settings_changed_row_and_no_driver():
+    """Phase 2.2 (2026-12-03): every setting changed from the driver's defaults, maker by maker; read only."""
+    from app.environment import driver_settings as d
+    found = d.changed("win32", nvidia=lambda: [{"name": "Vulkan/OpenGL present method", "id": "0x20d690f8",
+                                                "value": "1"}])
+    assert found == {"NVIDIA": [{"name": "Vulkan/OpenGL present method", "id": "0x20d690f8", "value": "1"}]}
+    assert d.item(found)["value"] == "NVIDIA: Vulkan/OpenGL present method = 1"
+    assert d.item({"NVIDIA": []})["value"] == "NVIDIA: none"
+    assert d.changed("win32", nvidia=lambda: None) is None          # no NVIDIA driver: nothing said
+    assert d.changed("linux", nvidia=lambda: []) is None
+
+    def missing():
+        raise OSError("nvapi64.dll not found")
+    assert d.nvidia_changed(dll=missing) is None

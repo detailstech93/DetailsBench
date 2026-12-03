@@ -633,7 +633,7 @@ def mesa_version(platform: str = sys.platform, run=None) -> Optional[str]:
 
 
 def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit, fs=file_system, mesa=mesa_version,
-                tick=None, features=windows_features, **kw) -> dict:
+                tick=None, features=windows_features, driver_settings=None, **kw) -> dict:
     """The items with the time they were read (stored in the session's manifest), and the other programs' CPU at rest
     as `other_cpu_idle` (app/report_set.busy_runs measures each run's other programs against it), and the screen."""
     out = {"read_at": time.strftime("%Y-%m-%d %H:%M:%S"), "items": check(**kw)}
@@ -648,6 +648,14 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
     if found:
         out["features"] = found
         out["items"].append(features_item(found))
+    from app.environment import driver_settings as drs
+    try:
+        forced = (driver_settings or drs.changed)()
+    except Exception:
+        forced = None
+    if forced:
+        out["driver_settings"] = forced
+        out["items"].append(drs.item(forced))
     started = None
     if idle is other_rest:                  # the real check: also who starts programs while it measures
         try:

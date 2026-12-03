@@ -97,7 +97,7 @@ def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note:
     return {"screen": conditions.get("screen"), "power_plan": plan, "gpu_drivers": [d for d in drivers if d] or None,
             "other_cpu_idle": conditions.get("other_cpu_idle"), "ai": ai or None,
             "driver_cpu_idle": conditions.get("driver_cpu_idle"), "driver_core_idle": conditions.get("driver_core_idle"),
-            "features": conditions.get("features"),
+            "features": conditions.get("features"), "driver_settings": conditions.get("driver_settings"),
             "cpu_power_limit": conditions.get("cpu_power_limit"), "mesa": conditions.get("mesa"),
             "file_system": conditions.get("data_file_system"),
             # the size a graphics tool printed it drew at (GravityMark, glmark2), from its result note
