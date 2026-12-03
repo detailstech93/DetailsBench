@@ -91,8 +91,7 @@ def test_export_and_report_include_metrics(db):
     assert summary["fps_avg"]["mean"] == pytest.approx(60.0) and summary["fps_avg"]["count"] == 2
     assert '"metric_summaries"' in export_to_json(export)
     html = export_to_html(export)
-    assert "<h2>Extra metrics</h2>" in html
-    assert "tel_gpu_temperature_max" in html and "Telemetry" in html
+    assert "Raw readings" in html and "tel_gpu_temperature_max" in html      # one test: in Details for experts
     assert "&lt;b&gt;odd&lt;/b&gt;" in html and "<b>odd</b>" not in html
 
 

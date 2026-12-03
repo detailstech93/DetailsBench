@@ -1,0 +1,777 @@
+"""One test's report in the new layout (owner's plan 4.4, mock-up agreed 2026-12-03).
+
+Order: result card (trust, normal for this PC, runs differ) -> why this result -> the runs -> charts over time (every
+run on top of each other) -> PC and conditions (open) -> summary of the run (a run of several tests) -> folded: on
+this PC before, all readings, details for experts. Short lines only (owner: "easy, clear, short, always").
+No scripts and nothing loaded (as app/report.py): the charts read values on hover and grow on click with CSS only;
+IBM Plex (SIL OFL 1.1, app/assets/fonts) is embedded so the report looks the same on any PC or phone.
+Games and stress tests keep app/report.py's report for now (their own step next).
+"""
+
+import base64
+import math
+import statistics
+from collections.abc import Mapping
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import List, Optional
+
+from app.report import TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
+
+OWN_LAYOUT_NOT = ("game", "stress")         # these keep app/report.py's report until their own step
+FONTS = Path(__file__).parent / "assets" / "fonts"
+IDLE_LOAD = 5.0             # % average load: a part this idle in every run is not charted (a CPU test's GPU)
+SAME = 0.05                 # % from the average: "= average"
+MOST_CHARTS = 8
+MOST_HOVER_SLOTS = 150      # the hover bands of one chart (a long test's readings are thinned to this many)
+DASHES = ("", "5 3", "1.5 3", "8 3 2 3")
+NO_GPU_KINDS = ("cpu", "storage", "web", "synthetic")      # tests that never use the graphics card
+
+# a reading: (series name or names (first found), title, unit shown, decimals, part)
+READINGS = {
+    "cpu_power": (("tel_cpu_package_power",), "CPU power", "W", 0, "cpu"),
+    "cpu_temp": (("tel_cpu_temperature_hottest",), "Hottest CPU core", "°C", 0, "cpu"),
+    "cpu_clock": (("tel_cpu_core_clock_avg", "tel_cpu_clock_avg"), "CPU clock", "GHz", 2, "cpu"),
+    "cpu_load": (("tel_cpu_load",), "CPU load", "%", 0, "cpu"),
+    "gpu_load": (("tel_gpu0_load",), "GPU load", "%", 0, "gpu"),
+    "gpu_power": (("tel_gpu0_power",), "GPU power", "W", 0, "gpu"),
+    "gpu_temp": (("tel_gpu0_temperature",), "GPU temperature", "°C", 0, "gpu"),
+    "gpu_clock": (("tel_gpu0_sm_clock",), "GPU clock", "GHz", 2, "gpu"),
+    "gpu_mem": (("tel_gpu0_vram_used", "tel_gpumem0_dedicated"), "GPU memory used", "GiB", 1, "gpu"),
+    "model_mem": (("tel_gpu_model_dedicated",), "Model's GPU memory", "GiB", 1, "gpu"),
+    "ram": (("tel_ram_used_gib",), "RAM used", "GiB", 1, "pc"),
+    "drive_busy": (("tel_drive_activity",), "Drive busy", "%", 0, "drive"),
+    "drive_temp": (("tel_drive_temperature",), "Drive temperature", "°C", 0, "drive"),
+    "plug": (("tel_plug_power",), "Whole PC power (plug)", "W", 0, "pc"),
+}
+# the charts of each kind of test, most telling first (owner 2026-12-03: what matters for this test): the tested
+# part's power, heat, clock and load; a graphics or AI test adds its memory and the CPU's load (a CPU that holds
+# the GPU back shows there); a drive test its drive. The whole PC's power (a smart plug) is added where measured.
+CHARTS_OF = {
+    "cpu": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
+    "web": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
+    "synthetic": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
+    "gpu": ("gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
+    "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "gpu_temp", "ram", "cpu_load"),
+    "storage": ("drive_busy", "drive_temp", "cpu_load", "cpu_power"),
+}
+# a kind's charts when its main part was idle (an AI model run on the CPU): the CPU's instead
+CPU_INSTEAD = ("cpu_load", "cpu_power", "cpu_temp", "cpu_clock", "ram")
+# All readings, by part: (group, [(label, telemetry key, unit, share)]) - a share (0-1) is shown in %
+ALL_READINGS = (
+    ("CPU", [("Power", "tel_cpu_package_power", "W", False), ("Clock", "tel_cpu_core_clock_avg", "MHz", False),
+             ("Hottest core", "tel_cpu_temperature_hottest", "°C", False), ("Load", "tel_cpu_load", "%", False),
+             ("Time at its heat limit", "tel_cpu_at_heat_limit", "%", True)]),
+    ("Graphics card", [("Load", "tel_gpu0_load", "%", False), ("Power", "tel_gpu0_power", "W", False),
+                       ("Temperature", "tel_gpu0_temperature", "°C", False), ("Clock", "tel_gpu0_sm_clock", "MHz", False),
+                       ("Memory used", "tel_gpu0_vram_used", "GiB", False),
+                       ("Time at its power limit", "tel_gpu0_limit_power", "%", True),
+                       ("Time at its heat limit", "tel_gpu0_limit_heat", "%", True)]),
+    ("Memory", [("RAM used", "tel_ram_used_gib", "GiB", False)]),
+    ("Drive", [("Busy", "tel_drive_activity", "%", False), ("Temperature", "tel_drive_temperature", "°C", False),
+               ("Time at its heat limit", "tel_drive_at_heat_limit", "%", True)]),
+    ("Whole PC", [("Power (plug)", "tel_plug_power", "W", False)]),
+)
+PART_NAME = {"cpu": "CPU", "gpu": "GPU", "drive": "Drive"}
+# per part: (power, hottest, heat-limit share, power-limit share, load) keys of a run's own readings
+PART_KEYS = {
+    "cpu": ("tel_cpu_package_power_avg", "tel_cpu_temperature_hottest_max", "tel_cpu_at_heat_limit_avg",
+            "tel_cpu_at_power_limit_avg", "tel_cpu_load_avg"),
+    "gpu": ("tel_gpu0_power_avg", "tel_gpu0_temperature_max", "tel_gpu0_limit_heat_avg",
+            "tel_gpu0_limit_power_avg", "tel_gpu0_load_avg"),
+    "drive": (None, "tel_drive_temperature_max", "tel_drive_at_heat_limit_avg", None, "tel_drive_activity_avg"),
+}
+SLOWER = 0.5               # % slower than the best run: a run with a cause (heat, less power) is told apart
+POWER_DROP = 0.93           # a run under 93 % of the strongest run's power "dropped"
+LIMIT_SHARE = 0.5           # at its power limit half the time or more: held by it (app/report.py CAP_SHARE)
+
+
+def own_layout(export: Mapping) -> bool:
+    """A report of one test that is not a game or a stress test: the new layout."""
+    from app.report_set import tested_names
+    names = tested_names(export)
+    if len(names) != 1:
+        return False
+    kinds = {r.get("benchmark_type") for r in export.get("runs") or [] if r.get("benchmark_name") == names[0]}
+    return not kinds & set(OWN_LAYOUT_NOT)
+
+
+# ---------------------------------------------------------------- numbers and words
+
+def _num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def number(v, unit: str = "") -> str:
+    """19.33 s, 424.3 FPS, 19,963 points: 4 significant digits at most, thousands with commas."""
+    if not _num(v):
+        return "-"
+    a = abs(v)
+    text = f"{v:,.0f}" if a >= 1000 else f"{v:.1f}" if a >= 100 else f"{v:.2f}" if a >= 1 else f"{v:.3g}"
+    return text + (f" {unit}" if unit else "")
+
+
+def lower_is_better(unit) -> bool:
+    from app.library.compare import lower_is_better as lower
+    return lower(unit)
+
+
+def faster_percent(now: float, other: float, lower: bool) -> float:
+    """How much faster `now` is than `other`, by speed (a time: other/now - 1; a score: now/other - 1), in %."""
+    if not (_num(now) and _num(other)) or now <= 0 or other <= 0:
+        return 0.0
+    return 100.0 * ((other / now) if lower else (now / other)) - 100.0
+
+
+def _than(pct: float) -> str:
+    return "= average" if abs(pct) < SAME else f"{abs(pct):.1f}% {'faster' if pct > 0 else 'slower'}"
+
+
+def _value(run: Mapping, key: Optional[str]):
+    v = ((run.get("metrics") or {}).get(key) or {}).get("value") if key else None
+    return v if _num(v) else None
+
+
+def _local_time(stamp) -> str:
+    """A run's stored time (UTC, SQLite) as this PC's clock time."""
+    try:
+        t = datetime.fromisoformat(str(stamp).replace("Z", ""))
+        return t.replace(tzinfo=timezone.utc).astimezone().strftime("%H:%M:%S")
+    except ValueError:
+        return esc(stamp or "-")
+
+
+def _day(stamp, with_time: bool = True) -> str:
+    try:
+        t = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return esc(stamp or "-")
+    return f"{t.day} {t:%b %Y}" + (f", {t:%H:%M}" if with_time else "")
+
+
+def _short_day(stamp) -> str:
+    try:
+        t = datetime.fromisoformat(str(stamp))
+    except ValueError:
+        return esc(stamp or "-")
+    return f"{t.day} {t:%b} {t:%H:%M}"
+
+
+def _runs_text(indexes: List[int]) -> str:
+    return (f"Run {indexes[0]}" if len(indexes) == 1 else f"Runs {indexes[0]}-{indexes[-1]}"
+            if indexes == list(range(indexes[0], indexes[-1] + 1)) else "Runs " + ", ".join(map(str, indexes)))
+
+
+# ---------------------------------------------------------------- the parts of the report
+
+class _Test:
+    """What the sections share: the test's runs, its numbers and words."""
+
+    def __init__(self, export: Mapping):
+        from app.report_set import display_names, tested_names
+        self.export = export
+        self.name = tested_names(export)[0]
+        self.runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == self.name]
+        self.runs.sort(key=lambda r: (not r.get("is_warmup"), r.get("run_index") or 0, r.get("id") or 0))
+        self.measured = [r for r in self.runs if not r.get("is_warmup")]
+        self.done = [r for r in self.measured if r.get("status") == "completed" and _num(r.get("score"))]
+        self.warmups = [r for r in self.runs if r.get("is_warmup") and _num(r.get("score"))]
+        self.kind = str((self.runs[0] if self.runs else {}).get("benchmark_type") or "")
+        self.unit = str(next((r.get("unit") for r in self.done + self.runs if r.get("unit")), "") or "")
+        self.lower = lower_is_better(self.unit)
+        stats = ((export.get("summaries") or {}).get(self.name) or {}).get("stats") or {}
+        self.mean = stats.get("mean") if _num(stats.get("mean")) else None
+        self.cv = stats.get("cv_percent") if _num(stats.get("cv_percent")) else None
+        full = display_names(export).get(self.name, self.name)
+        self.title, _, rest = full.partition(" (")
+        self.detail = rest.rstrip(")") if rest else ""
+        manifest = export.get("manifest") or {}
+        self.version = next((str(b.get("version")) for b in manifest.get("benchmarks") or []
+                             if isinstance(b, Mapping) and b.get("name") == self.name and b.get("version")), "")
+        conditions = manifest.get("conditions") or {}
+        self.items = [i for i in conditions.get("items") or [] if isinstance(i, Mapping)]
+        self.env = {k: (v.get("value") if isinstance(v, Mapping) else v)
+                    for k, v in (manifest.get("environment") or {}).items()}
+        from app.trust import verdict
+        self.verdict = verdict(export, self.name)
+        self.earlier = next((e for e in export.get("earlier") or [] if isinstance(e, Mapping)
+                             and e.get("benchmark") == self.name), None)
+
+    def series(self, keys) -> list:
+        """[(run index, [(t, value)])] of the first stored series of keys, for every measured run with readings."""
+        out = []
+        for r in self.done:
+            stored = r.get("series") or {}
+            key = next((k for k in keys if (stored.get(k) or {}).get("points")), None)
+            if not key:
+                continue
+            unit = (stored[key].get("unit") or "")
+            scale = 0.001 if unit == "MHz" else 1 / 1024 if unit in ("MiB", "MB") else 1
+            pts = [(p[0], p[1] * scale) for p in stored[key]["points"]
+                   if isinstance(p, (list, tuple)) and len(p) == 2 and _num(p[0]) and _num(p[1])]
+            if len(pts) >= 3:
+                out.append((r.get("run_index"), pts))
+        return out
+
+    def idle(self, part: str) -> bool:
+        """The part was hardly used in every run (a CPU test's graphics card)."""
+        key = {"gpu": "tel_gpu0_load_avg", "cpu": "tel_cpu_load_avg", "drive": "tel_drive_activity_avg"}.get(part)
+        loads = [_value(r, key) for r in self.done]
+        loads = [v for v in loads if v is not None]
+        return bool(loads) and max(loads) < IDLE_LOAD
+
+
+def _header(t: _Test) -> str:
+    level = t.verdict["level"]
+    pill = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
+            "none": ("bad", "No result")}[level]
+    if level == "trusted" and len(t.done) > 1:
+        checks = f" · all {len(t.items)} checks OK" if t.items else ""
+        why = f"{len(t.done)} runs within {t.cv or 0:.1f}% · nothing else busy{checks}"
+    else:
+        why = "; ".join(t.verdict["reasons"][:3])
+        if level == "again":            # which program, in which run (app/report_set.busy_runs)
+            from app.report_set import busy_runs
+            why = "; ".join(busy_runs(t.export, t.name)[:2]) or why
+    facts = []
+    if t.mean is not None:
+        score = (f'<div class="score">{esc(number(t.mean))}<small> {esc(t.unit)}</small></div>'
+                 f'<span class="dir">{"lower" if t.lower else "higher"} is faster</span>')
+        facts = _compare_facts(t)
+        if t.cv is not None and len(t.done) > 1:
+            facts.append(f"<span>Runs differ <b>{t.cv:.1f}%</b></span>")
+    else:
+        score = '<div class="score none">No result</div>'
+    session = t.export.get("session") or {}
+    plan = next((str(i.get("value")) for i in t.items if i.get("name") == "Power plan"), "")
+    where = [f"Session #{esc(session.get('id'))}", esc("" if str(session.get("name") or "").startswith("Automated") else session.get("name") or ""), _day(session.get("created_at")),
+             esc(str(t.env.get("cpu") or "").replace("(R)", "").replace("(TM)", "")),
+             esc(" ".join(str(t.env.get(k)) for k in ("os_name",) if t.env.get(k))), esc(plan)]
+    badges = ""
+    if session.get("is_test"):
+        badges += '<p class="flag bad">TEST DATA - not real results</p>'
+    if any(r.get("is_manual") for r in t.done):
+        badges += '<p class="flag">TYPED IN BY YOU from the program&#39;s own results screen (the app did not read it).</p>'
+    if t.name in _emulated(t.export):
+        badges += '<p class="flag">Ran emulated: not compared with native results.</p>'
+    badges += _mtp_badges(t.export).replace('class="badge mtp"', 'class="flag"')
+    return ('<div class="card">'
+            f'<div class="row"><div><p class="title">{esc(t.title)}</p>'
+            f'<p class="sub">{esc(" · ".join(x for x in (t.detail, ("v" + t.version) if t.version else "") if x))}'
+            f'</p></div><span class="pill {pill[0]}">{pill[1]}</span></div>'
+            + (f'<p class="sub right">{esc(why)}</p>' if why else "") + score
+            + (f'<div class="facts">{"".join(facts)}</div>' if facts else "")
+            + f'<p class="sub" style="margin-top:10px">{" · ".join(w for w in where if w)}</p>{badges}</div>')
+
+
+def _earlier_means(t: _Test) -> list:
+    return [e for e in (t.earlier or {}).get("earlier") or [] if isinstance(e, Mapping) and _num(e.get("mean"))]
+
+
+def _compare_facts(t: _Test) -> list:
+    """Normal for this PC (the earlier sessions' range), then the last session (owner 2026-12-03: one session against
+    the last one alone says little; sessions on one PC differ several %)."""
+    if t.verdict["level"] == "again":
+        return ["<span>Not compared until it is run again</span>"]
+    earlier = _earlier_means(t)
+    if not earlier:
+        return []
+    cmp = (t.earlier or {}).get("compare") or {}
+    if cmp.get("status") == "not_comparable":
+        why = "; ".join(str(i.get("message")) for i in cmp.get("issues") or [] if isinstance(i, Mapping))
+        return [f"<span>Not compared with earlier sessions{': ' + esc(why) if why else ''}</span>"]
+    means = [e["mean"] for e in earlier]
+    facts = []
+    if len(means) >= 2:
+        lo, hi = min(means), max(means)
+        span = f"(earlier: {esc(number(lo))} - {esc(number(hi, t.unit))})"
+        if lo <= t.mean <= hi:
+            facts.append(f"<span><strong>Normal for this PC</strong> {span}</span>")
+        else:
+            better = (t.mean < lo) if t.lower else (t.mean > hi)
+            facts.append(f"<span><strong>{'Faster' if better else 'Slower'} than ever on this PC</strong> {span}</span>")
+    last = earlier[0]["mean"]
+    pct = faster_percent(last, t.mean, t.lower)         # how that session did against this one
+    facts.append(f"<span>Last session <b>{esc(number(last, t.unit))}</b>"
+                 + (f", {_than(pct)}" if abs(pct) >= SAME else "") + "</span>")
+    return facts
+
+
+def _busy(run: Mapping, part: str) -> dict:
+    """The run's readings over the seconds the part was working (app/report._busy_readings: a Geekbench rests
+    between its parts; those seconds would pull the power down), or {} without its stored readings."""
+    from app.report import _busy_readings
+    found = _busy_readings(run, [part]) if part in ("cpu", "gpu", "drive") else None
+    return found[0] if found else {}
+
+
+def _why(t: _Test) -> str:
+    """Per tested part: what held it back, in one or two short lines (owner: short, one fact per line)."""
+    parts = [p for p in TEST_PARTS_SHOWN.get(t.kind, ["cpu"]) if p in PART_KEYS]
+    lines = []
+    best = max((r["score"] for r in t.done), default=None) if not t.lower else \
+        min((r["score"] for r in t.done), default=None)
+    for n, part in enumerate(parts):
+        if n and (t.idle(part) or not any((_value(r, PART_KEYS[part][2]) or 0) * 100 >= 5 for r in t.done)):
+            continue        # a second part (a graphics test's CPU) is said only when heat slowed it
+        name = PART_NAME[part]
+        power_key, temp_key, heat_key, cap_key, _ = PART_KEYS[part]
+        rows = []
+        for r in t.done:
+            busy = _busy(r, part)
+
+            def read(key, field="mean"):
+                v = ((busy.get(key) or {}).get(field if key.endswith("_avg") else "max")) if key else None
+                return v if _num(v) else _value(r, key)
+            rows.append({"i": r.get("run_index"), "score": r.get("score"), "power": read(power_key),
+                         "temp": read(temp_key), "heat": read(heat_key), "cap": read(cap_key)})
+        if not any(x["power"] is not None or x["temp"] is not None for x in rows):
+            continue        # nothing read (a typed score): nothing to say
+        top = max((x["power"] for x in rows if x["power"] is not None), default=None)
+        odd = []
+        for x in rows:
+            said = []
+            if x["heat"] is not None and x["heat"] > 0:
+                said.append(f"got hot ({x['temp']:.0f} °C)" if x["temp"] is not None else "reached its heat limit")
+                if 100 * x["heat"] >= 5:
+                    said[-1] = f"slowed by heat ({100 * x['heat']:.0f}% of the time)"
+            if top and x["power"] is not None and x["power"] < POWER_DROP * top:
+                said.append(f"dropped to {x['power']:.0f} W")
+            pct = faster_percent(x["score"], best, t.lower)
+            # a run is told apart only when it was slowed by heat, or lost time with a cause (owner: short lines)
+            if said and ((x["heat"] or 0) * 100 >= 5 or pct <= -SLOWER):
+                if pct <= -SAME:
+                    said.append(f"{-pct:.1f}% slower")
+                odd.append((x["i"], said))
+        steady = [x for x in rows if x["i"] not in {i for i, _ in odd}]
+        watts = [x["power"] for x in steady if x["power"] is not None]
+        temps = [x["temp"] for x in steady if x["temp"] is not None]
+        capped = [x for x in steady if x["cap"] is not None and x["cap"] >= LIMIT_SHARE]
+        if steady:
+            who = name if not odd else f"{_runs_text([x['i'] for x in steady])}"
+            what = []
+            if watts:
+                what.append(f"{statistics.mean(watts):.0f} W")
+            if temps:
+                what.append(f"hottest {max(temps):.0f} °C")
+            limit = ("at its power limit" if len(capped) == len(steady) else "no limit") if part != "drive" \
+                else "no heat limit"
+            head = f"{who}{' (' + name + ')' if odd and len(parts) > 1 else ''}"
+            lines.append(f'<p class="why">✓ {head}: {limit}{" (" + ", ".join(what) + ")" if what else ""}.</p>')
+        for i, said in odd:
+            lines.append(f'<p class="why">• Run {esc(i)}{" (" + name + ")" if len(parts) > 1 else ""}: '
+                         f'{", ".join(said)}.</p>')
+    if not lines:
+        return ""
+    return '<h2>Why this result</h2><div class="card">' + "".join(lines) + "</div>"
+
+
+def _runs(t: _Test) -> str:
+    from app.automation.runner import CV_LIMIT_PERCENT
+    from app.report import failure_reason
+    if not t.measured:
+        return ""
+    tiles = []
+    for r in t.measured:
+        label = "Typed score" if r.get("is_manual") else f"Run {esc(r.get('run_index'))}"
+        if r in t.done:
+            pct = faster_percent(r["score"], t.mean, t.lower) if t.mean else 0
+            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{esc(number(r["score"], t.unit))}'
+                         f'</div><div class="r">{_than(pct) if len(t.done) > 1 else ""}</div></div>')
+        elif r.get("status") != "skipped":
+            tiles.append(f'<div class="tile badtile"><div class="k">{label}</div><div class="v">failed</div>'
+                         f'<div class="r">{esc(failure_reason(r.get("note") or r.get("status")))}</div></div>')
+    if t.cv is not None and len(t.done) > 1:
+        ok = t.cv <= CV_LIMIT_PERCENT
+        tiles.append(f'<div class="tile spread {"" if ok else "over"}"><div class="k">Runs differ</div>'
+                     f'<div class="v">{t.cv:.1f}%</div><div class="r">{"OK up to" if ok else "over"} '
+                     f'{CV_LIMIT_PERCENT:g}%</div></div>')
+    if not tiles:
+        return ""
+    from app.report_set import key_numbers
+    more = [x for x in key_numbers(t.export, t.name).split(" · ") if x] if t.done else []
+    # the test's own other numbers (app/report_set.KEY_METRICS: Geekbench single-core, a drive's 4K...), averaged
+    extra = ('<div class="tiles more">' + "".join(f'<div class="tile"><div class="v small">{esc(x)}</div></div>'
+                                                  for x in more) + "</div>") if more else ""
+    lines = [f'<p class="means">Average <b class="mono">{esc(number(t.mean, t.unit))}</b></p>'] if t.mean else []
+    lines += [f'<p class="sub">Warm-up <span class="mono">{esc(number(w["score"], t.unit))}</span>, not counted.</p>'
+              for w in t.warmups]
+    return '<h2>The runs</h2><div class="card"><div class="tiles">' + "".join(tiles) + "</div>" + extra \
+        + "".join(lines) + "</div>"
+
+
+# ---------------------------------------------------------------- charts: every run on top of each other
+
+W, H, L, R, T, B = 300, 130, 34, 16, 8, 20
+
+
+def _chart(t: _Test, key: str) -> str:
+    keys, title, unit, dec, _ = READINGS[key]
+    runs = t.series(keys)
+    if not runs:
+        return ""
+    tmax = max(p[-1][0] for _, p in runs) or 1
+    values = [v for _, p in runs for _, v in p]
+    lo, hi = min(values), max(values)
+    if unit == "%":
+        lo, hi = 0.0, max(100.0, hi)
+    else:
+        pad = (hi - lo) * 0.08 or max(abs(hi) * 0.05, 1)
+        lo, hi = lo - pad, hi + pad
+
+    def x(s):
+        return L + (W - L - R) * s / tmax
+
+    def y(v):
+        return T + (H - T - B) * (1 - (v - lo) / (hi - lo))
+
+    fmt = f"{{:.{dec}f}}"
+    means = [statistics.mean(v for _, v in p) for _, p in runs]
+    out = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="{esc(title)}">']
+    for v in (lo, (lo + hi) / 2, hi):
+        out.append(f'<line x1="{L}" x2="{W - R}" y1="{y(v):.1f}" y2="{y(v):.1f}" class="grid"/>'
+                   f'<text x="{L - 5}" y="{y(v) + 3:.1f}" class="ax" text-anchor="end">{fmt.format(v)}</text>')
+    for s in (0, tmax / 2, tmax):
+        out.append(f'<text x="{x(s):.1f}" y="{H - 5}" class="ax" text-anchor="middle">{s:.0f} s</text>')
+    for n, (_, p) in enumerate(runs):
+        dash = DASHES[n % len(DASHES)]
+        out.append(f'<polyline points="{" ".join(f"{x(s):.1f},{y(v):.1f}" for s, v in p)}" class="run"'
+                   + (f' stroke-dasharray="{dash}"' if dash else "") + "/>")
+    # hover: one band per reading time, with every run's value then (CSS only: no scripts in a report)
+    times = [s for s, _ in max(runs, key=lambda r: len(r[1]))[1]]
+    step = max(1, math.ceil(len(times) / MOST_HOVER_SLOTS))
+    times = times[::step]
+    width = (W - L - R) / max(len(times), 1)
+    for s in times:
+        cx = x(s)
+        vals = []
+        for i, p in runs:
+            near = min(p, key=lambda q: abs(q[0] - s))
+            vals.append(f"Run {esc(i)}  {fmt.format(near[1])} {esc(unit)}")
+        box_w, box_h = 78, 12 + 10 * len(vals)
+        bx = cx + 6 if cx < W / 2 else cx - 6 - box_w
+        text = "".join(f'<tspan x="{bx + 6:.1f}" dy="10">{v}</tspan>' for v in [f"{s:.0f} s"] + vals)
+        out.append(f'<g class="hv"><rect x="{cx - width / 2:.1f}" y="{T}" width="{width:.2f}" height="{H - T - B}" '
+                   f'class="band"/><line x1="{cx:.1f}" x2="{cx:.1f}" y1="{T}" y2="{H - B}" class="cross"/>'
+                   f'<g class="tp" style="transform-origin:{cx:.1f}px {T}px"><rect x="{bx:.1f}" y="{T}" '
+                   f'width="{box_w}" height="{box_h}" rx="3" class="tipbox"/><text y="{T + 1}" class="tiptext">'
+                   f"{text}</text></g></g>")
+    out.append("</svg>")
+    each = " / ".join(fmt.format(m) for m in means)
+    return (f'<div class="tchart" tabindex="0" title="Click to enlarge"><div class="thead"><span class="k">{esc(title)}'
+            f'</span><span class="big">{fmt.format(statistics.mean(means))} <small>{esc(unit)}</small></span></div>'
+            f'<div class="csub">{"average of " + str(len(runs)) + " runs · each run " + each if len(runs) > 1 else "the run"}'
+            f"</div>{''.join(out)}</div>")
+
+
+def chosen_charts(t: _Test) -> List[str]:
+    """The charts that matter for this kind of test, leaving out a part that was idle (its place goes to the CPU's)."""
+    wanted = list(CHARTS_OF.get(t.kind, CHARTS_OF["cpu"]))
+    if t.kind not in NO_GPU_KINDS and t.idle("gpu"):
+        wanted = [k for k in wanted if READINGS[k][4] != "gpu"] + list(CPU_INSTEAD)
+    if "model_mem" in wanted and t.series(READINGS["model_mem"][0]):
+        wanted.remove("gpu_mem")            # the model's own memory says more than the whole card's
+    wanted.append("plug")
+    seen, out = set(), []
+    for k in wanted:
+        if k not in seen and len(out) < MOST_CHARTS and t.series(READINGS[k][0]):
+            seen.add(k)
+            out.append(k)
+    return out
+
+
+def _charts(t: _Test) -> str:
+    charts = [c for c in (_chart(t, k) for k in chosen_charts(t)) if c]
+    if not charts:
+        return ""
+    n = len([r for r in t.done if r.get("series")])
+    legend = "".join(f'<span><svg viewBox="0 0 22 6"><line x1="0" x2="22" y1="3" y2="3" class="run"'
+                     + (f' stroke-dasharray="{DASHES[i % len(DASHES)]}"' if DASHES[i % len(DASHES)] else "")
+                     + f'/></svg>Run {esc(r.get("run_index"))}</span>'
+                     for i, r in enumerate(x for x in t.done if x.get("series")))
+    gpu_note = ' GPU readings: under "All readings" (idle).' if t.kind in NO_GPU_KINDS or t.idle("gpu") else ""
+    return (f'<h2>Over time ({"all " + str(n) + " runs" if n > 1 else "the run"})</h2>'
+            + (f'<div class="legend">{legend}</div>' if n > 1 else "")
+            + '<div class="charts">' + "".join(charts) + "</div>"
+            + f'<p class="sub chartnote">{"Lines on top of each other = the runs behaved the same." if n > 1 else ""}'
+              f"{gpu_note} Click a chart to enlarge it.</p>")
+
+
+# ---------------------------------------------------------------- PC, summary, folded parts
+
+def _pc(t: _Test) -> str:
+    items = [i for i in t.items if not (t.kind in NO_GPU_KINDS and str(i.get("name")).startswith("Driver settings"))]
+    rows = "".join(f'<tr><td>{esc(i.get("name"))}</td><td>{esc(i.get("value"))}</td>'
+                   f'<td class="{"" if i.get("ok") else "warn"}">{"OK" if i.get("ok") else "Check"}</td></tr>'
+                   + ("" if i.get("ok") or not i.get("advice") else
+                      f'<tr><td></td><td colspan="2" class="sub">{esc(i.get("advice"))}</td></tr>')
+                   for i in items)
+    gpus = t.env.get("gpu")
+    hardware = " · ".join(x for x in (
+        esc(str(t.env.get("cpu") or "").replace("(R)", "").replace("(TM)", "")), f"{t.env['ram_gb']:.0f} GB RAM" if _num(t.env.get("ram_gb")) else "",
+        esc(" + ".join(gpus) if isinstance(gpus, list) else gpus or ""),
+        esc(" ".join(str(t.env.get(k)) for k in ("os_name", "os_version") if t.env.get(k))
+            + (f" ({t.env['os_build']})" if t.env.get("os_build") else ""))) if x)
+    if hardware:
+        rows += f'<tr><td>Hardware</td><td colspan="2">{hardware}</td></tr>'
+    if not rows:
+        return ""
+    bad = sum(1 for i in items if not i.get("ok"))
+    state = f"{bad} to check" if bad else f"all {len(items)} checks OK" if items else ""
+    return (f'<details open><summary>PC and conditions <span class="r">{state}</span></summary>'
+            f'<div class="in"><table>{rows}</table></div></details>')
+
+
+def _summary(t: _Test) -> str:
+    """The run's other tests (a run of several tests): one card each, with a link to its report."""
+    tests = [o for o in t.export.get("run_tests") or [] if isinstance(o, Mapping)]
+    if len(tests) < 2:
+        return ""
+    levels = [((o.get("trust") or {}).get("level")) for o in tests]
+    failed = sum(1 for o in tests if not o.get("passed") and not o.get("skipped"))
+    seconds = sum(o["seconds"] for o in tests if _num(o.get("seconds")))
+    from app.report_set import duration_text
+    head = (f'<div class="card"><p class="title">{len(tests)} tests · {esc(duration_text(seconds))}</p>'
+            f'<div class="facts"><span><b>{levels.count("trusted")}</b> trusted</span>'
+            + (f'<span><b>{levels.count("care")}</b> use with care</span>' if "care" in levels else "")
+            + (f'<span class="badtext"><b>{levels.count("again")}</b> to run again</span>' if "again" in levels else "")
+            + f"<span><b>{failed}</b> failed</span></div></div>")
+    cards = []
+    for o in tests:
+        level = (o.get("trust") or {}).get("level")
+        pill = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again")}.get(
+            level, ("bad", "Failed" if not o.get("passed") else "No result"))
+        mine = o.get("name") == t.name
+        link = "this report" if mine else (f'<a href="{esc(o.get("file"))}">open its report</a>' if o.get("file") else "")
+        busy = f'<p class="sub badtext">{esc("; ".join(o.get("busy") or []))}</p>' if o.get("busy") else ""
+        cards.append(f'<div class="card"><div class="row"><div><p class="title small">{esc(o.get("title"))}</p>'
+                     f'<p class="sub">{esc(o.get("time") or "")}{" · " + link if link else ""}</p></div>'
+                     f'<span class="pill {pill[0]}">{pill[1]}</span></div>'
+                     f'<p class="res">{esc(o.get("result"))}</p>{busy}</div>')
+    return "<h2>Summary of the run</h2>" + head + "".join(cards)
+
+
+def _before(t: _Test) -> str:
+    earlier = _earlier_means(t)
+    if not earlier or t.mean is None:
+        return ""
+    rows = [f'<tr><td><b>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</b></td>'
+            f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td><td class="n">-</td></tr>']
+    for e in earlier:
+        pct = faster_percent(e["mean"], t.mean, t.lower)
+        rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td><td class="n">{esc(number(e["mean"], t.unit))}</td>'
+                    f'<td class="n">{_than(pct).replace("= average", "the same")}</td></tr>')
+    means = [e["mean"] for e in earlier] + [t.mean]
+    spread = 100.0 * max(means) / min(means) - 100.0 if min(means) > 0 else 0.0
+    note = (f'<tr><td colspan="3" class="sub">Sessions here differ up to {spread:.0f}%: compare with the range, '
+            "not only the last one.</td></tr>") if len(earlier) > 1 else ""
+    facts = _compare_facts(t)
+    state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""
+    state = state.split(" (")[0]
+    return (f'<details><summary>On this PC before <span class="r">{state}</span></summary><div class="in"><table>'
+            '<tr><th>When</th><th class="n">Result</th><th class="n">That session was</th></tr>'
+            + "".join(rows) + note + "</table></div></details>")
+
+
+def _measurements(t: _Test) -> str:
+    """llama-benchy's every measurement (each depth and concurrency), folded: its main ones are in the runs' tiles."""
+    from app.report import _ai_table
+    table = _ai_table((t.export.get("metric_summaries") or {}).get(t.name) or {}) if t.kind == "ai" else ""
+    if not table:
+        return ""
+    return ('<details><summary>All measurements <span class="r">each context depth and requests at once</span>'
+            '</summary><div class="in">' + table.replace("<h4>All llama-benchy measurements</h4>", "")
+            .replace('class="muted"', 'class="sub"') + "</div></details>")
+
+
+def _all_readings(t: _Test) -> str:
+    metrics = (t.export.get("metric_summaries") or {}).get(t.name) or {}
+
+    def get(key, field):
+        v = (metrics.get(key) or {}).get(field)
+        return v if _num(v) else None
+
+    body = []
+    for group, rows in ALL_READINGS:
+        lines = []
+        for label, key, unit, share in rows:
+            if share:       # the share of each run's time: the least, average and most of the runs
+                low, avg, top = (get(f"{key}_avg", f) for f in ("min", "mean", "max"))
+            else:           # every reading: the lowest, the runs' average, the highest
+                low, avg, top = get(f"{key}_min", "min"), get(f"{key}_avg", "mean"), get(f"{key}_max", "max")
+            if avg is None and top is None:
+                continue
+            scale = 100 if share else 0.001 if unit == "MHz" else 1
+            shown = "GHz" if unit == "MHz" else unit
+            dec = 1 if share or unit == "GiB" else 2 if unit == "MHz" else 0
+            cells = "".join(f'<td class="n">{"" if v is None else f"{v * scale:,.{dec}f} {esc(shown)}"}</td>'
+                            for v in (low, avg, top))
+            lines.append(f"<tr><td>{esc(label)}</td>{cells}</tr>")
+        if lines:
+            idle = " (idle in this test)" if group == "Graphics card" and t.idle("gpu") else ""
+            body.append(f'<tr><td colspan="4" class="grp">{esc(group + idle)}</td></tr>' + "".join(lines))
+    if not body:
+        return ""
+    n = len(t.done)
+    return (f'<details><summary>All readings <span class="r">by part, over the {n} measured run{"s" if n > 1 else ""}'
+            '</span></summary><div class="in"><table><tr><th>Reading</th><th class="n">Lowest</th>'
+            '<th class="n">Average</th><th class="n">Highest</th></tr>' + "".join(body) + "</table></div></details>")
+
+
+def _experts(t: _Test) -> str:
+    from app.report import failure_reason
+    rows = []
+    for r in t.runs:
+        label = "Warm-up" if r.get("is_warmup") else f"Run {esc(r.get('run_index'))}"
+        if r.get("is_warmup"):
+            label += ' <span class="sub">(not counted)</span>'
+        ok = r.get("status") == "completed" and _num(r.get("score"))
+        result = esc(number(r.get("score"), t.unit)) if ok else esc(
+            "skipped" if r.get("status") == "skipped" else "failed: " + failure_reason(r.get("note") or r.get("status")))
+        took = r.get("duration_seconds")
+        rows.append(f'<tr><td>{label}</td><td class="n">{result}</td><td class="n">{_local_time(r.get("timestamp"))}</td>'
+                    f'<td class="n">{esc(number(took, "s")) if _num(took) else "-"}</td></tr>')
+    manifest = t.export.get("manifest") or {}
+    settings = manifest.get("run_settings") or {}
+    app = t.export.get("app") or {}
+    commit = str(app.get("git_commit") or "")[:7]
+    how = [("Test", t.title + (f" ({t.detail})" if t.detail else "")),
+           ("Program", f"{t.title} {t.version}".strip()
+            + (" (typed in by you)" if any(r.get("is_manual") for r in t.done) else "")),
+           ("Runs", f"{settings.get('repetitions', len(t.measured))} + {settings.get('warmup_runs', len(t.warmups))} "
+                    f"warm-up · {'emulated' if t.name in _emulated(t.export) else 'native'}"),
+           ("Average from", f"the {len(t.done)} completed run{'s' if len(t.done) != 1 else ''} "
+                            "(warm-up and failed runs left out)"),
+           *_notes(t),
+           ("App", f"DetailsBench {app.get('version') or '-'}" + (f" · {commit}" if commit else "")),
+           ("Report made", _day(t.export.get("exported_at")))]
+    raw = []
+    for key, m in sorted(((t.export.get("metric_summaries") or {}).get(t.name) or {}).items()):
+        if isinstance(m, Mapping):
+            raw.append(f'<tr><td class="mono">{esc(key)}</td>' + "".join(
+                f'<td class="n">{esc(number(m.get(k)))}</td>' for k in ("mean", "min", "max"))
+                + f'<td>{esc(m.get("unit") or "")}</td></tr>')
+    return ('<details><summary>Details for experts <span class="r">each run, how it ran, raw readings</span></summary>'
+            '<div class="in"><p class="grp">Each run</p><table><tr><th>Run</th><th class="n">Result</th>'
+            '<th class="n">Started</th><th class="n">Took</th></tr>' + "".join(rows) + "</table>"
+            '<p class="grp">How it ran</p><table>' + "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>" for k, v in how)
+            + "</table>"
+            + (f'<details class="inner"><summary>Raw readings <span class="r">{len(raw)} rows, the names the app stores'
+               '</span></summary><div class="in"><table><tr><th>Reading</th><th class="n">Average</th>'
+               '<th class="n">Lowest</th><th class="n">Highest</th><th>Unit</th></tr>' + "".join(raw)
+               + "</table></div></details>" if raw else "")
+            + "</div></details>")
+
+
+def _notes(t: _Test) -> list:
+    """What the program said about its last run ("Test: Pi, 1 billion digits; Tuning profile: ..."), as rows."""
+    last = (t.done or t.measured or [{}])[-1]
+    out = []
+    for part in str(last.get("note") or "").split("; "):
+        key, sep, value = part.partition(": ")
+        if sep and key and value and len(key) <= 40:
+            out.append((key, value))
+    return out[:12]
+
+
+def _footer(t: _Test) -> str:
+    bits = ["DetailsBench", f"{t.title} {t.version}".strip()]
+    if t.done:
+        bits.append(f"average of {len(t.done)} run{'s' if len(t.done) > 1 else ''}"
+                    + (f" after {len(t.warmups)} warm-up" if t.warmups else ""))
+    if t.unit:
+        bits.append(f"{'lower' if t.lower else 'higher'} is faster")
+    return f'<p class="foot">{esc(" · ".join(bits))}</p>'
+
+
+# ---------------------------------------------------------------- the page
+
+def _fonts() -> str:
+    """IBM Plex Sans and Mono (Latin), inside the page: nothing is loaded from anywhere."""
+    faces = []
+    for family, weight, name in (("IBM Plex Sans", 400, "IBMPlexSans-Regular-Latin1"),
+                                 ("IBM Plex Sans", 600, "IBMPlexSans-SemiBold-Latin1"),
+                                 ("IBM Plex Mono", 400, "IBMPlexMono-Regular-Latin1"),
+                                 ("IBM Plex Mono", 600, "IBMPlexMono-SemiBold-Latin1")):
+        path = FONTS / f"{name}.woff2"
+        if path.is_file():
+            data = base64.b64encode(path.read_bytes()).decode("ascii")
+            faces.append(f'@font-face{{font-family:"{family}";font-weight:{weight};font-display:swap;'
+                         f'src:url(data:font/woff2;base64,{data}) format("woff2")}}')
+    return "".join(faces)
+
+
+STYLE = """
+:root{--g:#0F1114;--c:#1A1D22;--l:#2A2F36;--p:#F2F0EB;--m:#9BA1A9;--a:#FFA51F;--s:#7FA7C9;--r:#E5484D}
+*{box-sizing:border-box}
+body{margin:0;background:var(--g);color:var(--p);font:15px/1.5 "IBM Plex Sans","Segoe UI",system-ui,sans-serif}
+main{max-width:760px;margin:0 auto;padding:20px 16px 60px}
+.mono,.n,.score,.big,.v,.res,.ax,.csub,.foot,.facts b{font-family:"IBM Plex Mono",Consolas,monospace}
+h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--m);margin:28px 0 10px;font-weight:600}
+.card{background:var(--c);border:1px solid var(--l);border-radius:12px;padding:16px;margin-bottom:12px}
+.title{font-size:20px;font-weight:600;margin:0}.title.small{font-size:16px}
+.sub{color:var(--m);font-size:13px;margin:2px 0 0}.right{text-align:right;margin-top:4px}
+.score{font-size:44px;font-weight:600;margin:14px 0 0;display:inline-block;border-bottom:3px solid var(--a);
+line-height:1.1;padding-bottom:4px}.score small{font-size:18px;color:var(--m);font-weight:400}.score.none{font-size:28px}
+.dir{color:var(--m);font-size:13px;margin-left:8px}
+.pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;border:1px solid;
+white-space:nowrap}
+.ok{color:var(--s);border-color:var(--s)}.care{color:var(--a);border-color:var(--a)}.bad{color:var(--r);border-color:var(--r)}
+.badtext{color:var(--r)}.warn{color:var(--a)}
+.facts strong{font-weight:600}.facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:14px}.facts b{font-weight:600}
+.flag{margin:10px 0 0;padding:6px 10px;border:1px solid var(--a);border-radius:8px;color:var(--a);font-size:13px}
+.flag.bad{border-color:var(--r);color:var(--r)}
+.why{margin:0 0 6px}.why:last-child{margin:0}
+.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:8px}
+.tile{background:var(--g);border:1px solid var(--l);border-radius:10px;padding:10px}
+.tile .k{color:var(--m);font-size:12px}.tile .v{font-size:20px;font-weight:600}
+.tile .r{color:var(--m);font-size:11px;font-family:"IBM Plex Mono",monospace}
+.tile.spread{border-color:var(--s)}.tile.spread .v{color:var(--s)}
+.tile.spread.over{border-color:var(--a)}.tile.spread.over .v{color:var(--a)}.badtile .v{color:var(--r)}
+.means{margin:12px 0 0;font-size:14px}.tiles.more{margin-top:8px}.v.small{font-size:14px}
+.legend{display:flex;gap:16px;font-size:12px;color:var(--m);margin:0 0 6px}
+.legend svg{width:22px;height:6px;display:inline-block;margin-right:6px;vertical-align:middle}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tchart{background:var(--g);border:1px solid var(--l);border-radius:10px;padding:10px;cursor:zoom-in;outline:none}
+.thead{display:flex;justify-content:space-between;align-items:baseline}.thead .k{font-size:14px}
+.big{font-size:20px}.big small{font-size:12px;color:var(--m)}
+.csub{font-size:11px;color:var(--m);margin:2px 0 4px}
+.tchart svg{width:100%;height:auto;display:block;overflow:visible}
+.grid{stroke:var(--l);stroke-width:1}.ax{fill:var(--m);font-size:10px}
+.run{fill:none;stroke:var(--a);stroke-width:1.6}.run,.grid,.cross{vector-effect:non-scaling-stroke}
+.band{fill:transparent}.cross{stroke:var(--m);stroke-width:1}
+.hv .cross,.hv .tp{visibility:hidden}.hv:hover .cross,.hv:hover .tp{visibility:visible}
+.tipbox{fill:var(--c);stroke:var(--l)}.tiptext{fill:var(--p);font:8px "IBM Plex Mono",monospace}
+.tchart:focus{position:fixed;inset:0;margin:auto;width:min(1000px,94vw);height:fit-content;z-index:9;cursor:zoom-out;
+padding:18px;box-shadow:0 0 0 100vmax rgba(15,17,20,.9)}
+.tchart:focus .ax{font-size:5px}.tchart:focus .tp{transform:scale(.6)}.tchart:focus .big{font-size:30px}
+.tchart:focus .run{stroke-width:2.2}
+.chartnote{margin:10px 0 22px}
+details{background:var(--c);border:1px solid var(--l);border-radius:12px;margin-bottom:10px}
+details.inner{background:var(--g);margin-top:14px}
+summary{cursor:pointer;padding:12px 16px;font-weight:600;list-style:none}summary::-webkit-details-marker{display:none}
+summary .r{float:right;color:var(--m);font-weight:400;font-size:13px}
+details .in{padding:0 16px 14px;overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13px}
+td,th{padding:6px 4px;border-bottom:1px solid var(--l);text-align:left;vertical-align:top}
+th{color:var(--m);font-weight:500}td.n,th.n{text-align:right}
+.grp{color:var(--p);font-size:12px;letter-spacing:.06em;text-transform:uppercase;padding-top:14px;margin:12px 0 4px}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.res{font-size:20px;font-weight:600;margin:6px 0 0}
+a{color:var(--s)}
+.foot{font-size:11px;color:var(--m);margin-top:24px;border-top:1px solid var(--l);padding-top:10px}
+@media (max-width:560px){.score{font-size:36px}.charts{grid-template-columns:1fr}}
+"""
+
+
+def render_test_report(export: Mapping) -> str:
+    """The whole page for one test (an export cut to it, app/report_set.one_test)."""
+    t = _Test(export)
+    session = export.get("session") or {}
+    body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t) + _summary(t)
+            + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
+    page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}</title>'
+            f"<style>{_fonts()}{STYLE}</style></head><body><main>{body}</main></body></html>")
+    return page.replace("src=", "src&#61;")     # nothing loads (app/report.py's rule); the fonts use src: in CSS

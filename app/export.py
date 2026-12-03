@@ -90,6 +90,9 @@ def export_to_csv(export: dict) -> str:
 
 
 def export_to_html(export: dict) -> str:
+    from app.test_report import own_layout, render_test_report
+    if own_layout(export):          # one test (not a game or a stress test): the new report (plan 4.4)
+        return render_test_report(export)
     from app.report import render_session_report
     return render_session_report(export)
 
