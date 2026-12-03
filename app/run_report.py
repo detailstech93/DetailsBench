@@ -21,7 +21,7 @@ PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Dr
          ("game", "Games"), ("stress", "Stress tests")]
 LEVEL = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
          "none": ("bad", "No result")}
-CHECK_ORDER = {"again": 0, "none": 1, "care": 2}
+CHECK_ORDER = {"stopped": 0, "again": 1, "none": 2, "care": 3}
 UP, DOWN = "★", "▼"
 
 
@@ -63,7 +63,19 @@ def _name(t: _Test, file: Optional[str], cls: str) -> str:
     return f'<a class="tname {cls}" href="{esc(file)}">{text}</a>' if file else f'<span class="tname {cls}">{text}</span>'
 
 
+def _stopped(t: _Test) -> bool:
+    """Its last run was ended by Stop (the runner stores it "cancelled")."""
+    return bool(t.measured) and t.measured[-1].get("status") == "cancelled"
+
+
+def _word(t: _Test) -> tuple:
+    """(class, word) of its trust level; a test ended by Stop says so (owner 2026-12-04: as the old report did)."""
+    return ("care", "Stopped") if _stopped(t) else LEVEL[t.verdict["level"]]
+
+
 def _reason(t: _Test) -> str:
+    if _stopped(t):
+        return "stopped by you" + (f" after {len(t.done)} run{'s' if len(t.done) > 1 else ''}" if t.done else "")
     if t.outcome.get("skipped"):                # the Skip button: how far it got (owner, 2026-10-20)
         return str(t.outcome["skipped"])
     if t.verdict["level"] == "none":
@@ -73,14 +85,14 @@ def _reason(t: _Test) -> str:
 
 def _card(t: _Test, file: Optional[str]) -> str:
     level = t.verdict["level"]
-    cls = LEVEL[level][0] + "t"
+    cls = _word(t)[0] + "t"
     text, mark = against_this_pc(t)
     if t.kind == "stress":
         ok = level == "trusted"
         why = (f'<p class="line {"okt" if ok else "caret"}">{"Stable" if ok else "NOT stable"}'
                + (f" · steadiness {t.mean:.0f}%" if t.unit == "%" and t.mean is not None else "") + "</p>")
     else:
-        why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{LEVEL[level][1]}: {esc(_reason(t))}</p>'
+        why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{_word(t)[1]}: {esc(_reason(t))}</p>'
     result = str(t.outcome.get("result") or "")
     tiles = run_tiles(t) or ("" if _reason(t) in result else f'<p class="line sub">{esc(result)}</p>')
     took = f'took {t.outcome.get("time")}' if t.outcome.get("seconds") else ""
@@ -90,6 +102,10 @@ def _card(t: _Test, file: Optional[str]) -> str:
             + (f' <span class="mark" title="{esc(text)} on this PC">{mark}</span>' if mark else "") + "</span>"
             f'<span class="line sub">{esc(t.unit)}{" · lower is faster" if t.lower and t.unit else ""}</span></div>'
             f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")
+
+
+def _group_word(level: str) -> tuple:
+    return ("care", "Stopped") if level == "stopped" else LEVEL[level]
 
 
 def _marks(up: int, down: int) -> str:
@@ -133,7 +149,9 @@ def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -
     changed = (f'<p class="line">{up + down} test{"s" if up + down > 1 else ""} outside this PC&#39;s earlier results: '
                f'<b class="marks"><span><i>{UP}</i>{up} faster than ever</span><span><i>{DOWN}</i>{down} slower than ever</span></b>. '
                f"The mark is next to each test.</p>") if up + down else ""
-    head = (f'<div class="card"><p class="title">Run of {len(tests)} tests</p>'
+    stopped = any(_stopped(t) for t in tests)
+    head = (f'<div class="card"><p class="title">Run of {len(tests)} tests'
+            + (' <span class="caret">· stopped by you</span>' if stopped else "") + "</p>"
             f'<p class="sub">{esc(" · ".join(x for x in (when, took) if x))}</p>'
             f'<div class="tiles four">{tiles}</div>{changed}</div>')
 
@@ -141,9 +159,9 @@ def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -
     groups: Dict[tuple, list] = {}
     for t in tests:
         if t.verdict["level"] != "trusted":
-            groups.setdefault((t.verdict["level"], _reason(t)), []).append(t)
+            groups.setdefault(("stopped" if _stopped(t) else t.verdict["level"], _reason(t)), []).append(t)
     check = "".join(
-        f'<li><span class="{LEVEL[level][0]}t"><b>{LEVEL[level][1]}</b></span> <span class="sub">{esc(reason)}</span><br>'
+        f'<li><span class="{_group_word(level)[0]}t"><b>{_group_word(level)[1]}</b></span> <span class="sub">{esc(reason)}</span><br>'
         + ", ".join(_name(t, files.get(t.name), "") for t in ts) + "</li>"
         for (level, reason), ts in sorted(groups.items(), key=lambda kv: (CHECK_ORDER.get(kv[0][0], 3), kv[0][1])))
     not_ok = len(tests) - levels.count("trusted")

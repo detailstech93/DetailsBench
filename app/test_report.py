@@ -387,7 +387,9 @@ def run_tiles(t: _Test) -> str:
             tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{esc(number(r["score"]))}</div>'
                          f'<div class="k">{_than(pct) if len(t.done) > 1 else "&nbsp;"}</div></div>')
         else:
-            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v badtext">failed</div>'
+            stop = r.get("status") == "cancelled"         # ended by Stop: not a failure of the test
+            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v {"warn" if stop else "badtext"}">'
+                         f'{"stopped" if stop else "failed"}</div>'
                          f'<div class="k">{esc(failure_reason(r.get("note") or r.get("status")))}</div></div>')
     if t.cv is not None and len(t.done) > 1:
         ok = t.cv <= CV_LIMIT_PERCENT

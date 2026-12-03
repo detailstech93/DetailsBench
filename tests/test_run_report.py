@@ -59,3 +59,16 @@ def test_a_star_only_outside_every_earlier_session_by_more_than_the_runs_differ(
 
 def test_long_times_are_said_in_minutes():
     assert dur(1308) == "22 min" and dur(20220) == "5 h 37 min" and dur(7200) == "2 h" and dur(68) == "1 min 8 s"
+
+
+def test_stop_skip_and_failure_are_said_as_the_old_report_did():
+    runs = [_run(i, 19.3) for i in (1, 2, 3)]
+    runs += [dict(_run(1, 400.0, kind="gpu", name="gravitymark_d3d12", unit="FPS", gpu_load=97.0), id=101),
+             dict(_run(2, None, kind="gpu", name="gravitymark_d3d12", unit="FPS", status="cancelled"), id=102,
+                  note="stopped by the user")]
+    export = _export(runs)
+    export["summaries"]["gravitymark_d3d12"] = {"stats": {"mean": 400.0, "cv_percent": None}}
+    page = render_run_report(export)
+    assert "Run of 2 tests <span class=\"caret\">· stopped by you</span>" in page
+    assert "<b>Stopped</b></span> <span class=\"sub\">stopped by you after 1 run</span>" in page
+    assert '<div class="v warn">stopped</div>' in page and '<div class="v badtext">failed</div>' not in page
