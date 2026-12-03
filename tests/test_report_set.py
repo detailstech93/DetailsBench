@@ -45,11 +45,11 @@ def test_several_tests_get_a_folder_a_report_each_and_a_summary(tmp_path):
     # its own numbers only: the run's other tests are in the Summary report, not here (owner, 2026-12-03)
     assert "cinebench_2026" in own and "ycruncher_pi_1b" not in own and "geekbench7_cpu" not in own
     assert "Summary of the run" not in own and "Details for experts" in own
-    summary = path.read_text(encoding="utf-8")
-    assert "Environment" in summary or "environment" in summary.lower()
-    assert '<a href="cinebench_2026_2026-10-20_09-15-30.html">' in summary
-    assert "FAILED" in summary and "exit code 3" in summary and "7,899.2 points" in summary
-    assert "11 min 20 s" in summary and "2 <span>of 3</span>" in summary and "12 min 30 s" in summary
+    summary = path.read_text(encoding="utf-8")         # the run's report (plan 4.4, owner's mock-up 2026-12-04)
+    assert "Run of 3 tests" in summary
+    assert 'href="cinebench_2026_2026-10-20_09-15-30.html"' in summary          # the name is the link
+    assert "No result" in summary and "exit code 3" in summary and "7,899" in summary
+    assert "took 11 min" in summary and summary.index("To check") < summary.index("<h2>Tests</h2>")
 
 
 def test_outcome_counts_runs_and_warmups(tmp_path):
@@ -210,7 +210,9 @@ def test_the_summary_shows_each_tests_main_numbers_in_run_order(tmp_path):
                                                         "CPU wrong answers 0 · GPU wrong answers 0 · length (min) 1")
     assert rs.key_numbers(export, "sevenzip_benchmark") == ""
     path = rs.write_report_set(export, tmp_path / "reports")
-    assert "Single-Core 2,033 points" in path.read_text(encoding="utf-8")
+    page = path.read_text(encoding="utf-8")                  # its own tiles: the number, the unit under it
+    assert '<div class="k">Single-Core</div><div class="v">2,033</div><div class="k">points</div>' in page
+    assert page.index("geekbench7_cpu") < page.index("diskspd") < page.index("stress_cpu_gpu")     # as they ran
 
 
 def test_a_skipped_test_says_how_far_it_got(tmp_path):
@@ -234,8 +236,8 @@ def test_a_skipped_test_says_how_far_it_got(tmp_path):
     assert b["result"] == "Skipped by the user before any result" and not b["passed"] and not b["details"]
     assert c["passed"] and not c["skipped"]
     summary = rs.write_report_set(export, tmp_path / "out").read_text(encoding="utf-8")
-    assert summary.count('class="warn-text">Skipped<') == 2 and "FAILED" not in summary
-    assert "1 <span>of 3 (2 skipped)</span>" in summary and 'class="tile good"' in summary
+    assert summary.count("Skipped by the user after 2 of 3 runs") == 2 and "FAILED" not in summary
+    assert "Skipped by the user before any result" in summary and "Run of 3 tests" in summary
     own = next((tmp_path / "out").rglob("tool_b_*.html")).read_text(encoding="utf-8")
     assert "Skipped by the user before any result" in own
 

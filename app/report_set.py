@@ -311,7 +311,6 @@ def write_report_set(export: Mapping, root: Path, only: Optional[str] = None, at
     only: just that test's report (a score typed in by the owner joins the open session: its own report, not the
     session's); at: the time in its name instead of the session's start (ISO)."""
     from app.export import write_export
-    from app.report import render_summary_report
     root = Path(root)
     if again and only:
         # typed scores (owner, 2026-11-17: two reports for Geekbench 6): the run's own reports are written again,
@@ -333,9 +332,9 @@ def write_report_set(export: Mapping, root: Path, only: Optional[str] = None, at
     folder = run_folder(export, root)           # the same folder the reports of the finished tests went to
     folder.mkdir(parents=True, exist_ok=True)
     files = {name: write_test_report(export, root, name).name for name in names}
-    outcomes = [dict(test_outcome(export, n), title=titles.get(n, n), file=files[n]) for n in names]
+    from app.run_report import render_run_report
     summary = folder / f"Summary_{when}.html"
-    text = render_summary_report(export, outcomes)
+    text = render_run_report(export, files)          # plan 4.4: the owner's group report
     partial = summary.with_name(summary.name + ".partial")
     partial.write_text(text, encoding="utf-8")
     partial.replace(summary)

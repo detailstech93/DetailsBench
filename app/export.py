@@ -93,6 +93,11 @@ def export_to_html(export: dict) -> str:
     from app.test_report import own_layout, render_test_report
     if own_layout(export):          # one test (not a game or a stress test): the new report (plan 4.4)
         return render_test_report(export)
+    from app.report_set import tested_names
+    kinds = {r.get("benchmark_type") for r in export.get("runs") or []}
+    if len(tested_names(export)) > 1 and "game" not in kinds:   # several tests (History): the run's report
+        from app.run_report import render_run_report
+        return render_run_report(export)
     from app.report import render_session_report
     return render_session_report(export)
 

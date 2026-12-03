@@ -366,38 +366,52 @@ def _why(t: _Test) -> str:
     return '<h2>Why this result</h2><div class="card">' + "".join(lines) + "</div>"
 
 
-def _runs(t: _Test) -> str:
+def run_tiles(t: _Test) -> str:
+    """Run 1..N, Runs differ, then the test's own numbers (Geekbench single-core, a drive's 4K...): the same tile
+    everywhere, the number only, its unit said once (owner 2026-12-03: one size everywhere; "samples/min" in a tile
+    broke onto two lines); a run retried after a failure is shown once, its last try. Then the average and warm-ups.
+    Shared by one test's report and the run's report (app/run_report.py)."""
+    import re
     from app.automation.runner import CV_LIMIT_PERCENT
     from app.report import failure_reason
-    if not t.measured:
-        return ""
-    tiles = []
+    from app.report_set import key_numbers
+    last = {}
     for r in t.measured:
+        if r.get("status") != "skipped":
+            last[r.get("run_index") if r.get("run_index") is not None else id(r)] = r
+    tiles = []
+    for r in last.values():
         label = "Typed score" if r.get("is_manual") else f"Run {esc(r.get('run_index'))}"
         if r in t.done:
             pct = faster_percent(r["score"], t.mean, t.lower) if t.mean else 0
-            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{esc(number(r["score"], t.unit))}'
-                         f'</div><div class="r">{_than(pct) if len(t.done) > 1 else ""}</div></div>')
-        elif r.get("status") != "skipped":
-            tiles.append(f'<div class="tile badtile"><div class="k">{label}</div><div class="v">failed</div>'
-                         f'<div class="r">{esc(failure_reason(r.get("note") or r.get("status")))}</div></div>')
+            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{esc(number(r["score"]))}</div>'
+                         f'<div class="k">{_than(pct) if len(t.done) > 1 else "&nbsp;"}</div></div>')
+        else:
+            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v badtext">failed</div>'
+                         f'<div class="k">{esc(failure_reason(r.get("note") or r.get("status")))}</div></div>')
     if t.cv is not None and len(t.done) > 1:
         ok = t.cv <= CV_LIMIT_PERCENT
-        tiles.append(f'<div class="tile spread {"" if ok else "over"}"><div class="k">Runs differ</div>'
-                     f'<div class="v">{t.cv:.1f}%</div><div class="r">{"OK up to" if ok else "over"} '
+        tiles.append(f'<div class="tile spread{"" if ok else " over"}"><div class="k">Runs differ</div>'
+                     f'<div class="v">{t.cv:.1f}%</div><div class="k">{"OK up to" if ok else "over"} '
                      f'{CV_LIMIT_PERCENT:g}%</div></div>')
+    for x in (key_numbers(t.export, t.name).split(" · ") if t.done else []):
+        m = re.match(r"^(.*?)\s([\d,.]+)\s*(.*)$", x)
+        if m:
+            tiles.append(f'<div class="tile"><div class="k">{esc(m.group(1))}</div><div class="v">{esc(m.group(2))}</div>'
+                         f'<div class="k">{esc(m.group(3)) or "&nbsp;"}</div></div>')
     if not tiles:
         return ""
-    from app.report_set import key_numbers
-    more = [x for x in key_numbers(t.export, t.name).split(" · ") if x] if t.done else []
-    # the test's own other numbers (app/report_set.KEY_METRICS: Geekbench single-core, a drive's 4K...), averaged
-    extra = ('<div class="tiles more">' + "".join(f'<div class="tile"><div class="v small">{esc(x)}</div></div>'
-                                                  for x in more) + "</div>") if more else ""
-    lines = [f'<p class="means">Average <b class="mono">{esc(number(t.mean, t.unit))}</b></p>'] if t.mean else []
-    lines += [f'<p class="sub">Warm-up <span class="mono">{esc(number(w["score"], t.unit))}</span>, not counted.</p>'
-              for w in t.warmups]
-    return '<h2>The runs</h2><div class="card"><div class="tiles">' + "".join(tiles) + "</div>" + extra \
-        + "".join(lines) + "</div>"
+    out = f'<div class="tiles runs">{"".join(tiles)}</div>'
+    if t.mean is not None:
+        out += f'<p class="line">Average <b class="mono">{esc(number(t.mean, t.unit))}</b></p>'
+    out += "".join(f'<p class="line sub">Warm-up <span class="mono">{esc(number(w["score"], t.unit))}</span>, '
+                   f'not counted.</p>' for w in t.warmups)
+    return out
+
+
+def _runs(t: _Test) -> str:
+    tiles = run_tiles(t)
+    return f'<h2>The runs</h2><div class="card">{tiles}</div>' if tiles else ""
 
 
 # ---------------------------------------------------------------- charts: every run on top of each other
@@ -731,7 +745,10 @@ th{color:var(--m);font-weight:500}td.n,th.n{text-align:right}
 .res{font-size:20px;font-weight:600;margin:6px 0 0}
 a{color:var(--s)}
 .foot{font-size:11px;color:var(--m);margin-top:24px;border-top:1px solid var(--l);padding-top:10px}
-@media (max-width:560px){.score{font-size:36px}.charts{grid-template-columns:1fr}}
+.tiles.runs{grid-template-columns:repeat(4,1fr)}.runs .tile{padding:8px 10px}
+.runs .tile .k{font-size:12px;color:var(--m);font-family:inherit}.runs .tile .v{font-size:18px;font-weight:600;line-height:1.3}
+.line{font-size:13px;margin:8px 0 0}.line.sub{margin-top:4px}
+@media (max-width:560px){.score{font-size:36px}.charts{grid-template-columns:1fr}.tiles.runs{grid-template-columns:repeat(2,1fr)}}
 """
 
 

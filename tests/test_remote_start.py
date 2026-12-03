@@ -409,6 +409,12 @@ def test_reports_are_listed_and_only_those_can_be_read(tmp_path, qapp):
         assert api.report(bad) is None, bad
     window.last_report_path = folder / "session_1_a.html"
     assert api.report() == "<p>one</p>"
+    run = folder / "2026-12-03_00-28-11"                 # a run's folder: every report in it opens, not only the
+    run.mkdir()                                          # newest listed (its Summary links to all of them)
+    for i in range(20):
+        (run / f"test {i}_2026-12-03_00-28-11.html").write_text(f"<p>{i}</p>", encoding="utf-8")
+    assert api.report("2026-12-03_00-28-11/test 0_2026-12-03_00-28-11.html") == "<p>0</p>"
+    assert api.report("2026-12-03_00-28-11/../../secret.html") is None
 
 
 def test_install_and_license_only_where_the_app_offers_them():

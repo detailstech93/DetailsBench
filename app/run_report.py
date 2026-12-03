@@ -1,0 +1,197 @@
+"""The run's report (Summary.html) when several tests ran in one session (plan 4.4, owner's mock-ups 2026-12-03/04).
+
+Top to bottom: one card (how many tests, when, how long, Trusted / Use with care / Run again / No result, how many
+are faster or slower than ever on this PC), "To check" folded (the tests not trusted, grouped by reason), "PC and
+conditions" folded, then one folded line per part (CPU, Graphics card...) with its tests inside: each test's name
+(its trust colour, the link to its own report), ★ / ▼ when it is outside every earlier session here, its run tiles
+(the same tiles as its own report) and one line against this PC. Charts, why and details for experts stay in each
+test's own report. Nothing loads or runs (no scripts, no links out), as app/report.py's reports.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+from typing import Dict, Optional
+
+from app.report import esc
+from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, run_tiles)
+
+PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Drive"), ("web", "Web browser"),
+         ("game", "Games"), ("stress", "Stress tests")]
+LEVEL = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
+         "none": ("bad", "No result")}
+CHECK_ORDER = {"again": 0, "none": 1, "care": 2}
+UP, DOWN = "★", "▼"
+
+
+def dur(seconds) -> str:
+    """Minutes only from 10 min on: the seconds of a long time say nothing."""
+    from app.report_set import duration_text
+    if not isinstance(seconds, (int, float)) or seconds < 600:
+        return duration_text(seconds)
+    h, m = divmod(round(seconds / 60), 60)
+    return f"{h} h {m} min" if h and m else f"{h} h" if h else f"{m} min"
+
+
+def against_this_pc(t: _Test) -> tuple:
+    """(short text, mark): this result against this PC's earlier sessions. A mark (★ faster / ▼ slower than ever)
+    only when it is outside every earlier session by more than 1% and more than the test's own runs differ."""
+    level = t.verdict["level"]
+    if level == "none" or t.mean is None:
+        return "", ""
+    if level == "again":
+        return "not compared", ""
+    if ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable":
+        return "not compared (other conditions)", ""
+    means = [e["mean"] for e in _earlier_means(t)]
+    if not means:
+        return "first time", ""
+    up, down = ("higher", "lower") if t.kind == "stress" else ("faster", "slower")
+    if len(means) >= 2:
+        lo, hi = min(means), max(means)
+        pct = 0.0 if lo <= t.mean <= hi else faster_percent(t.mean, hi if t.mean > hi else lo, t.lower)
+        if abs(pct) <= max(1.0, t.cv or 0.0):
+            return "normal", ""
+        return f"{abs(pct):.1f}% {up if pct > 0 else down} than ever", (UP if pct > 0 else DOWN)
+    pct = faster_percent(t.mean, means[0], t.lower)
+    return ("same as last", "") if abs(pct) < 1 else (f"{abs(pct):.1f}% {up if pct > 0 else down} than last", "")
+
+
+def _name(t: _Test, file: Optional[str], cls: str) -> str:
+    text = esc(t.title) + (f' <span class="dn">{esc(t.detail)}</span>' if t.detail else "")
+    return f'<a class="tname {cls}" href="{esc(file)}">{text}</a>' if file else f'<span class="tname {cls}">{text}</span>'
+
+
+def _reason(t: _Test) -> str:
+    if t.outcome.get("skipped"):                # the Skip button: how far it got (owner, 2026-10-20)
+        return str(t.outcome["skipped"])
+    if t.verdict["level"] == "none":
+        return str(t.outcome.get("result") or "").replace("FAILED. Why: ", "").split(": ")[0].split("; ")[0]
+    return str((t.verdict.get("reasons") or [""])[0])
+
+
+def _card(t: _Test, file: Optional[str]) -> str:
+    level = t.verdict["level"]
+    cls = LEVEL[level][0] + "t"
+    text, mark = against_this_pc(t)
+    if t.kind == "stress":
+        ok = level == "trusted"
+        why = (f'<p class="line {"okt" if ok else "caret"}">{"Stable" if ok else "NOT stable"}'
+               + (f" · steadiness {t.mean:.0f}%" if t.unit == "%" and t.mean is not None else "") + "</p>")
+    else:
+        why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{LEVEL[level][1]}: {esc(_reason(t))}</p>'
+    result = str(t.outcome.get("result") or "")
+    tiles = run_tiles(t) or ("" if _reason(t) in result else f'<p class="line sub">{esc(result)}</p>')
+    took = f'took {t.outcome.get("time")}' if t.outcome.get("seconds") else ""
+    end = " · ".join(x for x in (f"{text[0].upper() + text[1:]} for this PC" if text else "", took) if x)
+    end = esc(end[0].upper() + end[1:]) if end else ""
+    return (f'<div class="card"><div class="row"><span>{_name(t, file, cls)}'
+            + (f' <span class="mark" title="{esc(text)} on this PC">{mark}</span>' if mark else "") + "</span>"
+            f'<span class="line sub">{esc(t.unit)}{" · lower is faster" if t.lower and t.unit else ""}</span></div>'
+            f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")
+
+
+def _marks(up: int, down: int) -> str:
+    bits = ([f"<span><i>{UP}</i>{up}</span>"] if up else []) + ([f"<span><i>{DOWN}</i>{down}</span>"] if down else [])
+    return f'<span class="marks">{"".join(bits)}</span>' if bits else ""
+
+
+def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -> str:
+    """The run's report; files: each test's own report file in the same folder (its name links there), or None
+    (a History export of several tests: no files beside it)."""
+    from app.report_set import one_test, test_outcome, tested_names
+    files = files or {}
+    tests = []
+    for name in tested_names(export):
+        t = _Test(one_test(export, name))
+        t.outcome = test_outcome(export, name)
+        tests.append(t)
+    levels = [t.verdict["level"] for t in tests]
+    session = export.get("session") or {}
+
+    # how long: the first run's start to the last run's end (stored in UTC: a difference only)
+    stamps = []
+    for r in export.get("runs") or []:
+        try:
+            start = datetime.fromisoformat(str(r.get("timestamp")))
+        except ValueError:
+            continue
+        stamps.append((start, start + timedelta(seconds=r.get("duration_seconds") or 0)))
+    wall = (max(b for _, b in stamps) - min(a for a, _ in stamps)).total_seconds() if stamps else None
+    busy = sum(t.outcome.get("seconds") or 0 for t in tests)
+    try:
+        when = datetime.fromisoformat(str(session.get("created_at"))).strftime("%d %b %Y, %H:%M").lstrip("0")
+    except ValueError:
+        when = ""
+    wall = max(wall or 0, busy)
+    took = f"took {dur(wall)}" + (f" (tests {dur(busy)}, rests and cooling {dur(wall - busy)})" if wall - busy >= 60 else "")
+    tiles = "".join(f'<div class="tile {cls}tile"><div class="v">{levels.count(level)}</div><div class="k">{word}</div>'
+                    f"</div>" for level, (cls, word) in LEVEL.items())
+    marks = [against_this_pc(t)[1] for t in tests]
+    up, down = marks.count(UP), marks.count(DOWN)
+    changed = (f'<p class="line">{up + down} test{"s" if up + down > 1 else ""} outside this PC&#39;s earlier results: '
+               f'<b class="marks"><span><i>{UP}</i>{up} faster than ever</span><span><i>{DOWN}</i>{down} slower than ever</span></b>. '
+               f"The mark is next to each test.</p>") if up + down else ""
+    head = (f'<div class="card"><p class="title">Run of {len(tests)} tests</p>'
+            f'<p class="sub">{esc(" · ".join(x for x in (when, took) if x))}</p>'
+            f'<div class="tiles four">{tiles}</div>{changed}</div>')
+
+    # to check: the tests not trusted, grouped by reason, Run again first
+    groups: Dict[tuple, list] = {}
+    for t in tests:
+        if t.verdict["level"] != "trusted":
+            groups.setdefault((t.verdict["level"], _reason(t)), []).append(t)
+    check = "".join(
+        f'<li><span class="{LEVEL[level][0]}t"><b>{LEVEL[level][1]}</b></span> <span class="sub">{esc(reason)}</span><br>'
+        + ", ".join(_name(t, files.get(t.name), "") for t in ts) + "</li>"
+        for (level, reason), ts in sorted(groups.items(), key=lambda kv: (CHECK_ORDER.get(kv[0][0], 3), kv[0][1])))
+    not_ok = len(tests) - levels.count("trusted")
+    check = (f'<details class="check"><summary>To check <span class="r">{not_ok} test{"s" if not_ok > 1 else ""}'
+             f'</span></summary><div class="in"><ul class="todo">{check}</ul></div></details>') if check else ""
+
+    # PC and conditions: once, folded; a graphics test's view when there is one (its driver settings shown)
+    pc = _pc(next((t for t in tests if t.kind not in NO_GPU_KINDS), tests[0])).replace("<details open>", "<details>", 1) \
+        if tests else ""
+
+    parts = []
+    known = {k for k, _ in PARTS}
+    for kind, label in PARTS + [(None, "Other")]:
+        ts = [t for t in tests if (t.kind == kind if kind else t.kind not in known)]
+        if not ts:
+            continue
+        ok = sum(1 for t in ts if t.verdict["level"] == "trusted")
+        m = [against_this_pc(t)[1] for t in ts]
+        state = f"{ok} of {len(ts)} trusted" + (f" · {len(ts) - ok} to check" if len(ts) > ok else "")
+        parts.append(f'<details class="part"><summary>{label}<span class="cnt">{len(ts)}</span>{_marks(m.count(UP), m.count(DOWN))}'
+                     f'<span class="r">{state} · {esc(dur(sum(t.outcome.get("seconds") or 0 for t in ts)))}</span></summary>'
+                     f'<div class="in">{"".join(_card(t, files.get(t.name)) for t in ts)}</div></details>')
+
+    body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts)
+            + '<p class="foot">DetailsBench · open a test for its charts, why and details for experts</p>')
+    title = f"Summary - {len(tests)} tests - Session #{session.get('id')}"
+    page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>{esc(title)}</title><style>{_fonts()}{STYLE}{EXTRA}</style></head>"
+            f"<body><main>{body}</main></body></html>")
+    return page.replace("src=", "src&#61;")
+
+
+EXTRA = """
+body{font-size:14px}.card{padding:14px 16px}
+.tiles.four{grid-template-columns:repeat(4,1fr);margin-top:14px}.four .tile{text-align:center}.four .tile .v{font-size:26px}
+.four .oktile .v{color:var(--s)}.four .caretile .v{color:var(--a)}.four .badtile .v{color:var(--r)}
+.okt{color:var(--s)}.caret{color:var(--a)}.badt{color:var(--r)}
+.todo{list-style:none;padding:0;margin:0;font-size:14px}.todo li{padding:8px 0;border-top:1px solid var(--l)}
+.todo li:first-child{border:0}
+details.check{margin-bottom:10px}
+details.part .in{padding:0 10px 4px}details.part .card{background:var(--g)}
+details.part summary{display:flex;align-items:baseline;gap:10px}details.part summary .r{margin-left:auto}
+.cnt{color:var(--m);font-weight:400}
+.marks{display:inline-flex;gap:16px;font-weight:600;margin-left:4px}.marks i{font-style:normal;margin-right:5px}
+.mark{color:var(--p);margin-left:6px}
+.tname{font-size:15px;font-weight:600;text-decoration:none}.tname .dn{color:inherit;opacity:.7}
+a.tname:hover{text-decoration:underline}
+.tiles.runs{margin-top:10px}
+@media (max-width:560px){.tiles.four{grid-template-columns:repeat(2,1fr)}details.part summary{flex-wrap:wrap}}
+"""

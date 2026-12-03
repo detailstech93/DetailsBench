@@ -699,10 +699,17 @@ class RemoteApi:
             if not listed:
                 return None
             name = listed[0]["name"]
-        if not REPORT_NAME.match(name) or name not in {r["name"] for r in self.reports()}:
-            return None                         # only a report the folder listing offers, never another file
-        path = self._folder() / name
-        return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
+        # a report in the reports folder or one run's folder in it, never another file; not only the newest listed:
+        # a run of 42 tests links its Summary to 42 reports beside it (plan 4.4)
+        folder = self._folder()
+        if folder is None or not REPORT_NAME.match(name) or ".." in name.replace("\\", "/").split("/"):
+            return None
+        path = folder / name
+        try:
+            inside = path.resolve().is_relative_to(folder.resolve())
+        except OSError:
+            return None
+        return path.read_text(encoding="utf-8", errors="replace") if inside and path.is_file() else None
 
 
 class RemoteControl:
