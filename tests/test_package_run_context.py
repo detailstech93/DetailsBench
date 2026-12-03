@@ -17,13 +17,14 @@ def test_run_context_from_the_manifest_and_ai_run():
     run = run_context(manifest, hw, ai)
     assert run == {"screen": {"width": 1920, "height": 1080, "refresh_hz": 60.0, "name": "HDMI-A-1"},
                    "power_plan": "Balanced", "gpu_drivers": ["AMD Radeon(TM) Graphics 32.0.21025.10016", "amdgpu"],
-                   "other_cpu_idle": 0.4,
+                   "other_cpu_idle": 0.4, "driver_cpu_idle": None, "driver_core_idle": None,
                    "ai": {"model": "qwen3.5-4b", "quantization": "Q4_K_M", "backend": "llama.cpp-vulkan@2.73.0",
                           "pp": 512}, "cpu_power_limit": None, "mesa": None, "file_system": None,
                    "drawn_at": None}
     # an older session: not recorded, never guessed
     assert run_context({}, {}, None) == {"screen": None, "power_plan": None, "gpu_drivers": None,
-                                         "other_cpu_idle": None, "ai": None, "cpu_power_limit": None,
+                                         "other_cpu_idle": None, "driver_cpu_idle": None,
+                                         "driver_core_idle": None, "ai": None, "cpu_power_limit": None,
                                          "mesa": None, "file_system": None, "drawn_at": None}
 
 
@@ -69,7 +70,8 @@ def test_the_library_row_shows_what_the_test_ran_with():
                    "power_plan": "Balanced", "gpu_drivers": ["RTX 581.80"], "other_cpu_idle": 1.234,
                    "ai": {"backend": "CUDA", "quantization": "Q4_K_M", "model": "m"}}}
     assert view.software(pkg) == ("Driver 581.80; screen 1920x1080 60 Hz; power plan Balanced; "
-                                  "other programs 1.2% CPU at rest; backend CUDA; quant Q4_K_M")
+                                  "other programs 1.2% CPU at rest; driver time at rest not measured (before v0.1.24); "
+                                  "backend CUDA; quant Q4_K_M")
     cpu = dict(pkg, attribution={"part": "cpu", "context": {}}, run={"screen": {"width": 1920, "height": 1080}})
     assert view.software(cpu) == "-"                                  # a CPU test: its screen is not shown
     old = {"attribution": {"part": "gpu", "context": {}}, "old_session": True}

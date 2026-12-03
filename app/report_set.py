@@ -177,7 +177,34 @@ def busy_runs(export: Mapping, name: str, stress: bool = False) -> List[str]:
     # (s177: RustDesk 12% flagged 7-Zip and y-cruncher)
     no_gpu = any(r.get("benchmark_name") == name and r.get("benchmark_type") in NO_GPU_TYPES
                  for r in export.get("runs") or [])
-    return _busy(export, name, OTHER, "") + ([] if no_gpu else _busy(export, name, GPU_OTHER, "graphics card "))
+    return (_busy(export, name, OTHER, "") + ([] if no_gpu else _busy(export, name, GPU_OTHER, "graphics card "))
+            + _driver_busy(export, name))
+
+
+DRIVER = "tel_cpu_driver_avg"
+DRIVER_CORE = "tel_cpu_driver_core_avg"
+DRIVER_ABOVE_REST = 1.0      # points over the drivers' share at rest (2026-12-03, vault Log: research for the limit)
+
+
+def _driver_busy(export: Mapping, name: str) -> List[str]:
+    """CPU tests only: the runs where drivers took the CPU (interrupts + DPCs / irq + softirq) more than at rest, or the
+    busiest core over its limit. In graphics, drive and game tests the drivers are part of the work (the graphics and
+    storage drivers), so they are not flagged there."""
+    from app.environment.conditions import DRIVER_CORE_LIMIT, DRIVER_LIMIT
+    manifest = export.get("manifest")
+    conditions = manifest.get("conditions") if isinstance(manifest, Mapping) else None
+    rest = conditions.get("driver_cpu_idle") if isinstance(conditions, Mapping) else None
+    limit = DRIVER_LIMIT if not isinstance(rest, (int, float)) else max(DRIVER_LIMIT, rest + DRIVER_ABOVE_REST)
+    out = []
+    for r in export.get("runs") or []:
+        if r.get("benchmark_name") != name or r.get("is_warmup") or r.get("benchmark_type") != "cpu":
+            continue
+        m = r.get("metrics") or {}
+        whole, core = ((m.get(k) or {}).get("value") for k in (DRIVER, DRIVER_CORE))
+        if isinstance(whole, (int, float)) and whole > limit or isinstance(core, (int, float)) and core > DRIVER_CORE_LIMIT:
+            out.append(f"run {r.get('run_index')}: drivers {whole or 0:.1f}% of the CPU, busiest core {core or 0:.0f}%"
+                       + (f", {rest:.1f}% at rest" if isinstance(rest, (int, float)) else ""))
+    return out
 
 
 def _busy(export: Mapping, name: str, prefix: str, what: str) -> List[str]:
@@ -211,7 +238,7 @@ def _busy(export: Mapping, name: str, prefix: str, what: str) -> List[str]:
 def busy_what(busy: List[str]) -> str:
     """What the other programs kept busy, for the "Run again" texts."""
     gpu = any("graphics card" in b for b in busy)
-    cpu = any("graphics card" not in b for b in busy)
+    cpu = any("graphics card" not in b for b in busy)       # drivers on the CPU count as the CPU
     return "the CPU and the graphics card" if gpu and cpu else "the graphics card" if gpu else "the CPU"
 
 

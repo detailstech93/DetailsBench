@@ -1,0 +1,62 @@
+"""Driver time (2026-12-03): the CPU share spent in interrupts + DPCs (Windows) or irq + softirq (Linux), at rest
+and in each run, read without administrator rights; limits 1% of the whole CPU, 10% of the busiest core."""
+
+from collections import namedtuple
+
+from app.environment import conditions
+from app.report_set import busy_runs
+from app.telemetry.other_programs import _driver_share
+
+Win = namedtuple("Win", "user system idle interrupt dpc")
+Lin = namedtuple("Lin", "user nice system idle iowait irq softirq steal guest guest_nice")
+
+
+def test_driver_share_on_windows_and_linux():
+    before = [Win(0, 0, 0, 0, 0), Win(0, 0, 0, 0, 0)]
+    after = [Win(10, 5, 80, 4, 1), Win(10, 5, 85, 0, 0)]          # core 0: 5 of 100 s in drivers, core 1: none
+    whole, core = _driver_share(before, after)
+    assert round(whole, 2) == 2.5 and round(core, 1) == 5.0
+    lin0 = [Lin(*[0] * 10)]
+    lin1 = [Lin(50, 0, 10, 38, 0, 1, 1, 0, 0, 0)]
+    assert [round(x, 1) for x in _driver_share(lin0, lin1)] == [2.0, 2.0]
+    Mac = namedtuple("Mac", "user nice system idle")
+    assert _driver_share([Mac(0, 0, 0, 0)], [Mac(1, 0, 1, 8)]) is None      # no driver fields: nothing said
+
+
+def test_rest_check_keeps_the_drivers_middle_and_its_row():
+    class Src:
+        def __init__(self):
+            self.n = 0
+
+        def available(self):
+            return True, ""
+
+        def read(self):
+            self.n += 1
+            return {"cpu_other": (1.0, "%"), "cpu_driver": ([0.2, 3.0, 0.4][self.n - 1], "%"),
+                    "cpu_driver_core": ([2.0, 30.0, 4.0][self.n - 1], "%")}
+    driver = {}
+    conditions.other_rest(Src(), reads=3, sleep=lambda s: None, driver=driver)
+    assert driver == {"whole": 0.4, "core": 4.0}
+    assert conditions.driver_item(driver)["ok"]
+    bad = conditions.driver_item({"whole": 1.5, "core": 4.0})
+    assert not bad["ok"] and "Drivers keep the CPU busy" in bad["advice"]
+    assert not conditions.driver_item({"whole": 0.3, "core": 12.0})["ok"]
+
+
+def run(kind, index, whole, core):
+    return {"benchmark_name": "t", "benchmark_type": kind, "run_index": index, "is_warmup": False,
+            "metrics": {"tel_cpu_driver_avg": {"value": whole}, "tel_cpu_driver_core_avg": {"value": core}}}
+
+
+def test_run_again_for_drivers_only_in_cpu_tests():
+    export = {"manifest": {"conditions": {"driver_cpu_idle": 0.3}},
+              "runs": [run("cpu", 1, 0.4, 3.0), run("cpu", 2, 1.6, 3.0), run("cpu", 3, 0.5, 14.0)]}
+    flagged = busy_runs(export, "t")
+    assert len(flagged) == 2 and flagged[0].startswith("run 2: drivers 1.6%") and "0.3% at rest" in flagged[0]
+    assert flagged[1].startswith("run 3:") and "busiest core 14%" in flagged[1]
+    for kind in ("gpu", "storage", "game"):              # there the graphics / drive drivers are the work itself
+        export["runs"] = [run(kind, 1, 5.0, 40.0)]
+        assert busy_runs(export, "t") == []
+    export["runs"] = [run("stress", 1, 5.0, 40.0)]
+    assert busy_runs(export, "t") == []

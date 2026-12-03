@@ -79,6 +79,10 @@ def ran_with(pkg: Mapping) -> List[str]:
         out.append(f"power plan {run['power_plan']}")
     if isinstance(run.get("other_cpu_idle"), (int, float)):
         out.append(f"other programs {run['other_cpu_idle']:.1f}% CPU at rest")
+    if isinstance(run.get("driver_cpu_idle"), (int, float)):
+        out.append(f"driver time {run['driver_cpu_idle']:.2f}% CPU at rest (busiest core {run.get('driver_core_idle') or 0:.1f}%)")
+    elif isinstance(run.get("other_cpu_idle"), (int, float)):     # the rest was checked, without driver time
+        out.append("driver time at rest not measured (before v0.1.24)")
     limit = run.get("cpu_power_limit") or {}
     if limit.get("long_w") or limit.get("short_w"):
         out.append("CPU limit " + " / ".join(f"{limit[k]:g} W" for k in ("long_w", "short_w") if limit.get(k)))

@@ -404,8 +404,9 @@ def wait(seconds: float) -> None:
 
 def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
                tick: Optional[Callable[[int], object]] = None,
-               starts: Optional[Starts] = None) -> Optional[Tuple[float, Dict[str, float]]]:
-    """The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
+               starts: Optional[Starts] = None, driver: Optional[dict] = None) -> Optional[Tuple[float, Dict[str, float]]]:
+    """driver: filled with the drivers' middle shares at rest, {"whole": % of the CPU, "core": % of the busiest core}.
+    The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
     each run's other programs), at rest before the run, and each program's middle (those of at least 1 %); None when
     it cannot be read."""
     try:
@@ -413,7 +414,7 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
             from app.telemetry.other_programs import OtherProgramsSource
             source = OtherProgramsSource()
         source.available()
-        values, reads_by = [], []
+        values, reads_by, whole, core = [], [], [], []
         for n in range(reads):
             if tick is not None:
                 tick(reads - n)             # seconds left, shown while it measures (owner 2026-12-02)
@@ -424,11 +425,16 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
                     sleep(0.05)             # Windows' process-start events need administrator rights
                     starts.scan()
             reading = source.read()
+            if reading.get("cpu_driver"):
+                whole.append(reading["cpu_driver"][0])
+                core.append(reading["cpu_driver_core"][0])
             value = reading.get("cpu_other")
             if value:
                 values.append(value[0])
                 reads_by.append({k[len("cpu_other_"):]: v[0] for k, v in reading.items()
                                  if k.startswith("cpu_other_")})
+        if driver is not None and whole:
+            driver.update(whole=round(statistics.median(whole), 2), core=round(statistics.median(core), 1))
         if not values:
             return None
         names = {n for r in reads_by for n in r}
@@ -442,6 +448,21 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
 def other_idle(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[float]:
     rest = other_rest(source, reads, sleep)
     return rest[0] if rest else None
+
+
+DRIVER_LIMIT = 1.0         # % of the whole CPU in drivers: a third of CV_LIMIT_PERCENT, half of REST_LIMIT (2026-12-03)
+DRIVER_CORE_LIMIT = 10.0   # % of the busiest core: a one-thread test there loses about that share (= BUSY_LIMIT)
+
+
+def driver_item(driver: dict) -> dict:
+    """The "Drivers at rest" row. Windows interrupts + DPCs, Linux irq + softirq, read without administrator rights on
+    any CPU. Limits: our own, from the app's accuracy limits; Microsoft's 15% DPC / 50% interrupt (Performance Monitor
+    troubleshooting) say a PC is faulty, far over what moves a benchmark score (vault Log 2026-12-03)."""
+    ok = driver["whole"] <= DRIVER_LIMIT and driver["core"] <= DRIVER_CORE_LIMIT
+    advice = "" if ok else ("Drivers keep the CPU busy at rest (a device, a network card, a sound or USB driver): "
+                            "scores can be lower. Update or unplug what you can and run again.")
+    return _item("Drivers at rest", f"{driver['whole']:.2f}% of the CPU, busiest core {driver['core']:.1f}%",
+                 ok, advice)
 
 
 def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = None) -> dict:
@@ -561,7 +582,11 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
         except Exception:
             logging.getLogger(__name__).exception("Could not watch programs starting")
     seconds = time.monotonic()
-    rest, programs = (idle(tick=tick, starts=started) if started else idle(tick=tick) if tick else idle()), {}
+    driver: dict = {}
+    if idle is other_rest:
+        rest, programs = idle(tick=tick, starts=started, driver=driver), {}
+    else:
+        rest, programs = (idle(tick=tick) if tick else idle()), {}
     starts = started.summary(time.monotonic() - seconds) if started else None
     if isinstance(rest, tuple):
         rest, programs = rest
@@ -572,4 +597,7 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
         if starts:
             out["process_starts_at_rest"] = starts
         out["items"].append(rest_item(rest, programs, starts))
+    if driver:
+        out["driver_cpu_idle"], out["driver_core_idle"] = driver["whole"], driver["core"]
+        out["items"].append(driver_item(driver))
     return out

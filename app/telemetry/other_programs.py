@@ -4,6 +4,8 @@ BL3 and SOTTR scored 7-14% low on runs where something else kept the CPU busy (w
 above the clean runs, the CPU clock lower); the check before a launch saw nothing. Each sample gives:
   cpu_other              share of the whole CPU used by programs that are not the test, in %
   cpu_other_<program>    the share of each such program using at least NAMED_PERCENT of the whole CPU
+  cpu_driver             share of the whole CPU spent in drivers (Windows interrupts + DPCs, Linux irq + softirq)
+  cpu_driver_core        the same on the busiest core (interrupts often all land on one core)
 "The test" is the window in front (a game, a benchmark's window) and what it started, this app and what it
 started (a benchmark tool), PresentMon and the sensor readers. Only names and CPU times are read.
 On Windows all programs' CPU times come from one system call (6 ms for 330 programs; asking each program,
@@ -92,6 +94,23 @@ def _steam_game_roots(ps) -> Set[int]:
     return out
 
 
+DRIVER_FIELDS = (("interrupt", "dpc"), ("irq", "softirq"))     # Windows, Linux: psutil's names, no admin needed
+
+
+def _driver_share(before, after) -> Optional[Tuple[float, float]]:
+    """(% of the whole CPU, % of the busiest core) spent in drivers between two psutil.cpu_times(percpu=True)."""
+    fields = next((f for f in DRIVER_FIELDS if all(hasattr(after[0], x) for x in f)), None) if after else None
+    if fields is None or len(before) != len(after):
+        return None
+    spent, spans = [], []
+    for a, b in zip(before, after):
+        spans.append(max(0.0, sum(b) - sum(a)))
+        spent.append(max(0.0, sum(getattr(b, x) - getattr(a, x) for x in fields)))
+    if not sum(spans):
+        return None
+    return 100.0 * sum(spent) / sum(spans), max(100.0 * d / t for d, t in zip(spent, spans) if t > 0)
+
+
 class OtherProgramsSource:
     name = "other programs"
 
@@ -112,7 +131,14 @@ class OtherProgramsSource:
 
     def available(self):
         self._last = (self.clock(), self.times())         # the first read only starts the measurement
+        self._cores_last = self._core_times()
         return True, "CPU used by other programs"
+
+    def _core_times(self):
+        try:
+            return self.ps.cpu_times(percpu=True)
+        except Exception:
+            return None
 
     def _game_roots(self) -> Set[int]:
         if not self.linux:
@@ -158,5 +184,11 @@ class OtherProgramsSource:
             if share >= NAMED_PERCENT:
                 named[name] = named.get(name, 0.0) + share
         reading = {"cpu_other": (round(min(total, 100.0), 1), "%")}
+        cores, before = self._core_times(), getattr(self, "_cores_last", None)
+        self._cores_last = cores
+        driver = _driver_share(before, cores) if before and cores else None
+        if driver:
+            reading["cpu_driver"] = (round(driver[0], 2), "%")
+            reading["cpu_driver_core"] = (round(driver[1], 1), "%")
         reading.update({f"cpu_other_{n}": (round(v, 1), "%") for n, v in named.items()})
         return reading
