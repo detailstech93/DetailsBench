@@ -2016,7 +2016,12 @@ def render_summary_report(export: Mapping, outcomes: list) -> str:
                     f"<td>{esc(o.get('runs'))}</td><td>{esc(o.get('time'))}</td></tr>")
     again = [o.get("title") for o in outcomes if o.get("busy")]
     what = busy_what([b for o in outcomes for b in o.get("busy") or []])
-    again = (f'<p class="badge again">Run again (other programs were using {what}): {esc(" · ".join(again))}</p>'
+    # per test, never the whole run (owner 2026-12-03: s181 had one test to run again and one Trusted)
+    others = len(outcomes) - len(again)
+    again = (f'<p class="badge again">{len(again)} of {len(outcomes)} test{"s" if len(outcomes) > 1 else ""} '
+             f'{"need" if len(again) > 1 else "needs"} running again (other programs were using {what}): '
+             f'{esc(" · ".join(again))}.'
+             + (f' The other{"s are" if others > 1 else " is"} not affected.' if others else "") + "</p>"
              if again else "")
     passed = sum(1 for o in outcomes if o.get("passed"))
     skipped = sum(1 for o in outcomes if o.get("skipped"))

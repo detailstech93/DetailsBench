@@ -55,7 +55,8 @@ def test_the_report_and_the_summary_say_run_again_at_the_top():
             {"title": "Far Cry 6", "passed": True, "result": "131 FPS", "busy": []}]
     html = render_summary_report(_export(), rows)
     top = html[:html.index("</section>")]
-    assert "Run again (other programs were using the CPU): Borderlands 3" in top and "Far Cry 6" not in top
+    assert ("1 of 2 tests needs running again (other programs were using the CPU): Borderlands 3. "
+            "The other is not affected.") in top and "Far Cry 6" not in top        # per test, not the whole run
 
 
 def test_a_lone_run_is_measured_against_its_pcs_rest_never_under_5_and_always_at_10():
