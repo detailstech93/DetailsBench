@@ -60,6 +60,9 @@ def test_a_run_with_the_graphics_card_busy_is_run_again():
     calm = dict(export, runs=[_run(1, 0.5), _run(2, 4.0), _run(3, 0.6)])     # under GPU_BUSY_PERCENT: not flagged
     assert busy_runs(calm, "frames_bl3") == []
     assert busy_runs(dict(export, runs=[_run(1, 6.0)]), "frames_bl3") == ["run 1: graphics card 6%"]
+    # a CPU test is never flagged for the graphics card (s177: RustDesk 12% on 7-Zip)
+    cpu_test = dict(export, runs=[dict(r, benchmark_type="cpu") for r in export["runs"]])
+    assert busy_runs(cpu_test, "frames_bl3") == []
 
 
 def test_the_model_program_is_the_candidate_with_the_most_dedicated_memory(monkeypatch):

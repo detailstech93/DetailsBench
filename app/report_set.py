@@ -145,6 +145,7 @@ OTHER = "tel_cpu_other_"
 # gpu_windows, is kept apart and never flagged).
 GPU_BUSY_PERCENT = 5.0
 GPU_OTHER = "tel_gpu_other_"
+NO_GPU_TYPES = ("cpu", "storage")          # catalog groups whose tests never use the graphics card
 
 
 def other_cpu_idle(export: Mapping) -> Optional[float]:
@@ -172,7 +173,11 @@ def busy_runs(export: Mapping, name: str, stress: bool = False) -> List[str]:
     if not stress and any(r.get("benchmark_name") == name and r.get("benchmark_type") == "stress"
                           for r in export.get("runs") or []):
         return []
-    return _busy(export, name, OTHER, "") + _busy(export, name, GPU_OTHER, "graphics card ")
+    # a CPU or drive test does not use the graphics card, so another program on it (a remote desktop) changes nothing
+    # (s177: RustDesk 12% flagged 7-Zip and y-cruncher)
+    no_gpu = any(r.get("benchmark_name") == name and r.get("benchmark_type") in NO_GPU_TYPES
+                 for r in export.get("runs") or [])
+    return _busy(export, name, OTHER, "") + ([] if no_gpu else _busy(export, name, GPU_OTHER, "graphics card "))
 
 
 def _busy(export: Mapping, name: str, prefix: str, what: str) -> List[str]:
