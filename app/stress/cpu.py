@@ -27,9 +27,33 @@ def reference_checksum() -> bytes:
     return np.ascontiguousarray(a @ b).tobytes()
 
 
+def full_speed() -> bool:
+    """Windows: this process is never slowed by Windows' power throttling (EcoQoS). Our workers have no window, so
+    Windows ran them about a third slower, for their first ~5 minutes or all along (owner's laptop 2026-12-03: 16,400
+    answers a second, with this 23,800 from the first second at the same clock). This process only; elsewhere no-op."""
+    if os.name != "nt":
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class State(ctypes.Structure):          # PROCESS_POWER_THROTTLING_STATE
+            _fields_ = [("Version", wintypes.ULONG), ("ControlMask", wintypes.ULONG), ("StateMask", wintypes.ULONG)]
+
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        k.SetProcessInformation.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k.SetProcessInformation.restype = wintypes.BOOL
+        state = State(1, 0x1, 0)                # EXECUTION_SPEED is ours to set, and it is off
+        return bool(k.SetProcessInformation(k.GetCurrentProcess(), 4, ctypes.byref(state), ctypes.sizeof(state)))
+    except Exception:
+        return False                            # the stress still runs, maybe slowed
+
+
 def _worker(index: int, expected: bytes, stop, counts, errors):
     """Runs in its own process until stop is set; counts[index] answers, errors[index] wrong answers."""
     import numpy as np
+    full_speed()
     a, b = _matrices()
     while not stop.is_set():
         for _ in range(8):

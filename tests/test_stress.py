@@ -598,3 +598,10 @@ def test_busy_readings_match_a_thinned_out_runs_readings_by_nearest_time():
     run = {"series": {"tel_cpu_load": {"points": load}, "tel_cpu_package_power": {"points": power}}}
     readings, busy, total = _busy_readings(run, ["cpu"])
     assert readings["tel_cpu_package_power_avg"]["mean"] == 120.0 and (busy, total) == (270, 300)
+
+
+def test_full_speed_is_windows_only(monkeypatch):
+    """Windows' power throttling is turned off in each worker (2026-12-03); elsewhere nothing is called."""
+    import app.stress.cpu as cpu
+    monkeypatch.setattr(cpu.os, "name", "posix")
+    assert cpu.full_speed() is True

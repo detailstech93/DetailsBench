@@ -13,7 +13,7 @@ the work.
 
 from typing import Optional
 
-from app.stress.cpu import CpuStress
+from app.stress.cpu import CpuStress, full_speed
 
 BLOCK_WORDS = 8 * 1024 * 1024           # 64 MB of 64-bit words: one unit of work
 CHUNK_WORDS = 16 * 1024                 # 128 KB: stays in the cache with every core working (1 MB halved the speed)
@@ -64,6 +64,7 @@ def _sweep(buf, mask, new_mask, ref, tmp, down, counts, errors, index, stop) -> 
 def _worker(index: int, words: int, stop, counts, errors, short):
     """Runs in its own process until stop is set; counts[index] 64 MB blocks checked, errors[index] wrong words."""
     import numpy as np
+    full_speed()
     try:
         buf = np.arange(words, dtype=np.uint64)             # own address, mask 0
     except MemoryError:
