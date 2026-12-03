@@ -562,6 +562,8 @@ class RemoteApi:
                                        "text": long[0] + ". Go on and wait for all its runs?"}
         if out["scanning"]:
             out["text"] = SCANNING_TEXT
+        elif not running and not page.busy and getattr(w, "start_problem", ""):
+            out["text"] = w.start_problem       # e.g. every chosen game left out (2026-12-03)
         return out
 
     def start(self, ids, repetitions, warmup_runs, cooldown_seconds, stress_minutes=None,

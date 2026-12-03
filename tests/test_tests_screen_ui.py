@@ -863,3 +863,29 @@ def test_a_run_with_a_model_that_most_likely_does_not_fit_asks_first(qapp):
     got = run_tests.start_tests(window, [big], licenses=lambda w, e: e, unfit=lambda e: {big.id: "W"},
                                 ask_fit=lambda w, names: "without")
     assert got is False and "only models that most likely do not fit" in said[0]
+
+
+def test_every_game_left_out_says_so_on_the_pc_and_the_phone(qapp, tmp_path, monkeypatch):
+    """2026-12-03: every chosen game lacked what was asked; only the status line said it. Now a box on the PC
+    (not waiting for anyone) and the phone page's Now text, until the next run starts."""
+    import app.ui.run_tests as rt
+    from app.games.presets import GamePreset
+    from app.ui.remote_control import RemoteApi
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
+    try:
+        monkeypatch.setattr(rt, "lacking_asked", lambda p: {"2": "Game 2: no DLSS (not offered)"})
+        game = entry("2", mode=ASSISTED, group="game", source="steam",
+                     ref={"app_id": "2", "name": "Game 2", "store": "steam"})
+        p = rt.Prepared([], [game], RunChoice(3, 1, 0, GamePreset(upscaler="dlss")), [("2", "Game 2")], {})
+        assert rt.begin(w, p) is False
+        box = w.start_problem_box
+        assert box.isVisible() and not box.isModal() and "Game 2: no DLSS" in box.text()
+        assert "every chosen game was left out" in w.start_problem
+        bridge = RemoteApi.__new__(RemoteApi)
+        bridge.window = w
+        bridge.reports = lambda: []
+        assert "every chosen game was left out" in bridge._state()["text"]
+        box.close()
+    finally:
+        w.close()

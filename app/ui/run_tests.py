@@ -742,6 +742,17 @@ def lacking_asked(p: Prepared) -> Dict[str, str]:
     return out
 
 
+def nothing_started(window, text: str) -> None:
+    """Why a run did not start, on the PC (a box that waits for nobody: the run may come from the phone or the line)
+    and on the phone page (start_problem, shown until the next run starts). Before 2026-12-03: the status line only."""
+    logger.info(text)
+    window.start_problem = text
+    box = QMessageBox(QMessageBox.Warning, "Run tests", text, QMessageBox.Ok, window)
+    box.setModal(False)
+    box.show()
+    window.start_problem_box = box          # kept, or Qt closes it at once
+
+
 def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
     """Start what the dialog chose. The choices (game settings, stress minutes) are saved only now, so a test in
     line never changes the run before it. after(stopped): what comes once it is over (the line goes on)."""
@@ -756,7 +767,10 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
         logger.info(note)
         window.status_label.setText(note[:300])
         if not p.automatic and not p.others:
+            nothing_started(window, "Nothing was started: every chosen game was left out, without what was asked.\n\n"
+                            + "\n".join(dropped.values()) + "\n\nChoose another setting (or Off) for these games.")
             return False
+    window.start_problem = ""
     automatic, others, choice, games, offered = p.automatic, p.others, p.choice, p.games, p.offered
     data_dir = window.frame_panel.data_dir
     _save_plan(data_dir, automatic + others, choice)
