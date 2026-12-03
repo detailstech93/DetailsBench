@@ -31,23 +31,30 @@ def format_duration(seconds: int) -> str:
     return f"{hours} h {minutes} min"
 
 
-def expected_total(parts: List[tuple], cooldown_seconds: int) -> Dict[str, Any]:
+def expected_total(parts: List[tuple], cooldown_seconds: int, rest_seconds: int = 0) -> Dict[str, Any]:
     """parts: (seconds of one run or None, runs, "this PC" | "rough" | ""). The expected time of the whole plan: each
-    test's runs at its usual time, plus the pauses between runs (extra runs for uneven scores not counted)."""
-    seconds = sum(t * n for t, n, _ in parts if t) + cooldown_seconds * max(sum(n for _, n, _ in parts) - 1, 0)
+    test's runs at its usual time, the pauses between runs and, when it is still to come, the rest check before the
+    first run (rest_seconds). Not counted: cooling waits (they depend on the heat then) and extra runs."""
+    seconds = (sum(t * n for t, n, _ in parts if t) + cooldown_seconds * max(sum(n for _, n, _ in parts) - 1, 0)
+               + rest_seconds)
     return {"seconds": int(seconds), "unknown": sum(1 for t, n, _ in parts if not t and n),
             "rough": any(t and src == "rough" for t, _, src in parts),
-            "this_pc": any(t and src == "this PC" for t, _, src in parts), "known": any(t for t, _, _ in parts)}
+            "this_pc": any(t and src == "this PC" for t, _, src in parts), "known": any(t for t, _, _ in parts),
+            "rest": rest_seconds}
 
 
 def expected_text(total: Dict[str, Any]) -> str:
     """'Expected: about 25 min (this PC's past runs; ...)'."""
     if not total["known"]:
         return "Expected: unknown (no past runs of these tests on this PC)"
-    notes = (["this PC's past runs"] if total["this_pc"] else []) +         (["some rough: no past runs here yet"] if total["rough"] else [])
+    notes = ["this PC's past runs"] if total["this_pc"] else []
+    if total["rough"]:
+        notes.append("some rough: no past runs here yet")
+    if total.get("rest"):
+        notes.append(f"with the {format_duration(total['rest'])} rest check")
     if total["unknown"]:
         notes.append(f"{total['unknown']} test(s) without a time not counted")
-    notes.append("extra runs for uneven scores not counted")
+    notes.append("cooling waits and extra runs for uneven scores not counted")
     return f"Expected: about {format_duration(total['seconds'])} ({'; '.join(notes)})"
 
 

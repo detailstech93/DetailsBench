@@ -30,9 +30,12 @@ def test_this_pc_first_then_the_catalog_marked_rough():
 def test_the_plans_expected_time():
     total = expected_total([(120, 4, "this PC"), (600, 1, "set"), (None, 4, "")], 30)
     assert total == {"seconds": 120 * 4 + 600 + 30 * 8, "unknown": 1, "rough": False, "this_pc": True,
-                     "known": True}
+                     "known": True, "rest": 0}
     assert expected_text(total) == ("Expected: about 22 min (this PC's past runs; 1 test(s) without a time not "
-                                    "counted; extra runs for uneven scores not counted)")
+                                    "counted; cooling waits and extra runs for uneven scores not counted)")
+    with_rest = expected_total([(120, 4, "this PC")], 30, rest_seconds=30)
+    assert with_rest["seconds"] == 120 * 4 + 30 * 3 + 30
+    assert "with the 30 s rest check" in expected_text(with_rest)
     assert expected_text(expected_total([(None, 4, "")], 30)).startswith("Expected: unknown")
     assert "some rough" in expected_text(expected_total([(60, 1, "rough")], 0))
     info = plan_overview([{"display_name": "7-Zip", "command": "7z b", "warmup_runs": 1, "repetitions": 3,

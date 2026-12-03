@@ -416,7 +416,8 @@ class RunTestsDialog(QDialog):
         parts = [((self.stress_minutes.currentData() * 60, 1, "set") if e.id.startswith("stress_") and
                   self.stress_minutes is not None else
                   ((getattr(e, "expected_minutes", None) or 0) * 60 or None, runs, getattr(e, "time_source", ""))) for e in self.entries]
-        self.expected.setText(expected_text(expected_total(parts, self.cooldown.value())))
+        from app.environment.conditions import IDLE_READS        # the rest check comes after this dialog
+        self.expected.setText(expected_text(expected_total(parts, self.cooldown.value(), IDLE_READS)))
 
     def _fit_screen(self, body: QWidget):
         """As tall as the content, but never taller than the screen (then the content scrolls)."""
