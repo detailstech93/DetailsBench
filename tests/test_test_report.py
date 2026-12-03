@@ -118,14 +118,9 @@ def test_the_graphics_driver_settings_are_shown_for_graphics_tests_only():
     assert "Driver settings changed" in gpu
 
 
-def test_the_runs_summary_is_shown_in_a_run_of_several_tests_and_the_experts_part_is_folded_last():
-    tests = [{"name": "ycruncher_pi_1b", "title": "y-cruncher", "passed": True, "result": "19.33 s", "time": "1 min",
-              "seconds": 60, "trust": {"level": "trusted"}, "file": "y.html"},
-             {"name": "gravitymark_d3d12", "title": "GravityMark", "passed": True, "result": "424 FPS", "time": "11 min",
-              "seconds": 660, "trust": {"level": "again"}, "busy": ["run 1: rustdesk 6%"], "file": "g.html"}]
-    page = render_test_report(_ycruncher(run_tests=tests))
-    assert page.index("PC and conditions") < page.index("Summary of the run") < page.index("Details for experts")
-    assert '<a href="g.html">open its report</a>' in page and "this report" in page and "2 tests" in page
+def test_one_test_s_report_leaves_out_the_run_s_other_tests_and_folds_the_experts_part_last():
+    page = render_test_report(_ycruncher())          # the run's other tests: the Summary report only (owner 2026-12-03)
+    assert "Summary of the run" not in page and page.index("PC and conditions") < page.index("Details for experts")
     assert "<details><summary>Details for experts" in page and page.rstrip().endswith("</html>")
 
 

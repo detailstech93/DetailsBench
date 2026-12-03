@@ -522,35 +522,6 @@ def _pc(t: _Test) -> str:
             f'<div class="in"><table>{rows}</table></div></details>')
 
 
-def _summary(t: _Test) -> str:
-    """The run's other tests (a run of several tests): one card each, with a link to its report."""
-    tests = [o for o in t.export.get("run_tests") or [] if isinstance(o, Mapping)]
-    if len(tests) < 2:
-        return ""
-    levels = [((o.get("trust") or {}).get("level")) for o in tests]
-    failed = sum(1 for o in tests if not o.get("passed") and not o.get("skipped"))
-    seconds = sum(o["seconds"] for o in tests if _num(o.get("seconds")))
-    from app.report_set import duration_text
-    head = (f'<div class="card"><p class="title">{len(tests)} tests · {esc(duration_text(seconds))}</p>'
-            f'<div class="facts"><span><b>{levels.count("trusted")}</b> trusted</span>'
-            + (f'<span><b>{levels.count("care")}</b> use with care</span>' if "care" in levels else "")
-            + (f'<span class="badtext"><b>{levels.count("again")}</b> to run again</span>' if "again" in levels else "")
-            + f"<span><b>{failed}</b> failed</span></div></div>")
-    cards = []
-    for o in tests:
-        level = (o.get("trust") or {}).get("level")
-        pill = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again")}.get(
-            level, ("bad", "Failed" if not o.get("passed") else "No result"))
-        mine = o.get("name") == t.name
-        link = "this report" if mine else (f'<a href="{esc(o.get("file"))}">open its report</a>' if o.get("file") else "")
-        busy = f'<p class="sub badtext">{esc("; ".join(o.get("busy") or []))}</p>' if o.get("busy") else ""
-        cards.append(f'<div class="card"><div class="row"><div><p class="title small">{esc(o.get("title"))}</p>'
-                     f'<p class="sub">{esc(o.get("time") or "")}{" · " + link if link else ""}</p></div>'
-                     f'<span class="pill {pill[0]}">{pill[1]}</span></div>'
-                     f'<p class="res">{esc(o.get("result"))}</p>{busy}</div>')
-    return "<h2>Summary of the run</h2>" + head + "".join(cards)
-
-
 def _before(t: _Test) -> str:
     earlier = _earlier_means(t)
     if not earlier or t.mean is None:
@@ -768,7 +739,7 @@ def render_test_report(export: Mapping) -> str:
     """The whole page for one test (an export cut to it, app/report_set.one_test)."""
     t = _Test(export)
     session = export.get("session") or {}
-    body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t) + _summary(t)
+    body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t)
             + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'

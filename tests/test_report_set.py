@@ -42,11 +42,9 @@ def test_several_tests_get_a_folder_a_report_each_and_a_summary(tmp_path):
         "Summary_2026-10-20_09-15-30.html", "cinebench_2026_2026-10-20_09-15-30.html",
         "geekbench7_cpu_2026-10-20_09-15-30.html", "ycruncher_pi_1b_2026-10-20_09-15-30.html"]
     own = (folder / "cinebench_2026_2026-10-20_09-15-30.html").read_text(encoding="utf-8")
-    # its own numbers only; the run's other tests are named in the summary at its end, with links (plan 4.4)
-    mine, _, run = own.partition("<h2>Summary of the run</h2>")
-    assert "cinebench_2026" in mine and "ycruncher_pi_1b" not in mine and "geekbench7_cpu" not in mine
-    assert '<a href="ycruncher_pi_1b_2026-10-20_09-15-30.html">' in run and "geekbench7_cpu" in run
-    assert "Details for experts" in run and "ycruncher_pi_1b" not in run.split("Details for experts")[1]
+    # its own numbers only: the run's other tests are in the Summary report, not here (owner, 2026-12-03)
+    assert "cinebench_2026" in own and "ycruncher_pi_1b" not in own and "geekbench7_cpu" not in own
+    assert "Summary of the run" not in own and "Details for experts" in own
     summary = path.read_text(encoding="utf-8")
     assert "Environment" in summary or "environment" in summary.lower()
     assert '<a href="cinebench_2026_2026-10-20_09-15-30.html">' in summary

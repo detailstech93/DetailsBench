@@ -66,8 +66,7 @@ def test_typed_scores_go_into_the_report_with_their_own_section(qapp, tmp_path):
         html = path.read_text(encoding="utf-8")
         assert "TYPED IN BY YOU" in html and "Why this result" not in html      # the one-test report (plan 4.4)
         # each typed score gets its own report, named after the test and the time (owner, 2026-10-20)
-        mine = html.split("<h2>Summary of the run</h2>")[0]        # the other typed score: only in the summary
-        assert "1,234" in mine and "9,876" not in mine and "PugetBench version" in html
+        assert "1,234" in html and "9,876" not in html and "PugetBench version" in html   # the other one: its own
         assert path.name.startswith("pugetbench_premiere_pro_") or path.name.startswith("PugetBench")
         assert "Over time" not in html          # typed in: no readings were taken
         with patch.object(run_tests, "_ask_scores", return_value=None):         # cancelled: nothing, no report

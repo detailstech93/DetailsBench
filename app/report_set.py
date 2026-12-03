@@ -65,11 +65,6 @@ def one_test(export: Mapping, name: str) -> dict:
     out["metric_summaries"] = {k: v for k, v in (export.get("metric_summaries") or {}).items() if k == name}
     out["earlier"] = [e for e in export.get("earlier") or [] if isinstance(e, Mapping)
                       and name in (e.get("name"), e.get("benchmark_name"), e.get("benchmark"))]
-    names = tested_names(export)
-    if len(names) > 1:          # a run of several tests: each test's report ends with the run's summary (plan 4.4)
-        titles, when = display_names(export), stamp((export.get("session") or {}).get("created_at"))
-        out["run_tests"] = [dict(test_outcome(export, n), title=titles.get(n, n),
-                                 file=f"{safe_name(titles.get(n, n))}_{when}.html") for n in names]
     return out
 
 
