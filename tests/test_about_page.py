@@ -22,5 +22,5 @@ def test_about_page_opens_the_channel_and_says_how_we_test():
     from PySide6.QtWidgets import QLabel
     texts = " ".join(label.text() for label in page.findChildren(QLabel))
     assert f"Version {__version__}-beta" in texts
-    assert "An Arabic tech channel" in texts
+    assert "An Arabic tech lab: we actually test, and we tell the truth." in texts
     assert len(HOW_WE_TEST) == 7 and "Every result gets a trust word." in texts

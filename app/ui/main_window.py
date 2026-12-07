@@ -620,6 +620,8 @@ class MainWindow(QMainWindow):
 
     def _tests_running(self) -> bool:
         from app.ui import run_tests
+        if getattr(getattr(self, "tests_page", None), "busy", False):
+            return True                     # a run, an install or the rest check before a run
         return hasattr(self, "automation_panel") and hasattr(self, "frame_panel") and run_tests.running(self)
 
     def show_page(self, key: str):

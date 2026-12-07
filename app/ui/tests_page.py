@@ -789,6 +789,9 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
         label = getattr(window, "status_label", None)
         if label is not None:
             label.setText(text)
+        live = getattr(window, "this_pc_page", None)
+        if live is not None:
+            live.stop_live()                # This PC's live readings must not load the PC it measures at rest
         page = getattr(window, "tests_page", None)
         if page is not None:
             if not page.busy:               # owner 2026-12-02: nothing else starts while it measures

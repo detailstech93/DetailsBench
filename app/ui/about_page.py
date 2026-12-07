@@ -9,10 +9,7 @@ from app.update.updater import REPO
 
 YOUTUBE = "https://www.youtube.com/@Detailstech93"
 GITHUB = f"https://github.com/{REPO}"
-CHANNEL = ("<b>An Arabic tech channel about what is new in technology and hardware.</b>",
-           "News and analysis, reviews and hands-on tests.",
-           "PCs and builds, graphics cards and processors, mini PCs and SBCs, phones, networks, home servers and AI.",
-           "Clear, practical tech: to understand it, then choose and try the right product, without the complexity.",
+CHANNEL = ("<b>An Arabic tech lab: we actually test, and we tell the truth.</b>",      # owner 2026-12-08
            "DetailsBench is the app we test with. It is free and open source.")
 HOW_WE_TEST = (
     ("The PC is checked first.", "Other programs, start temperature, power plan. A busy PC is told, not hidden."),

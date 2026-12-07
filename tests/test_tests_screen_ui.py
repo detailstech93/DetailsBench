@@ -980,3 +980,14 @@ def test_this_pc_reads_live_every_second_but_never_while_tests_run(qapp):
     assert made[0].stopped and page.sampler is None and "Paused" in page.live_note.text()
     page.set_last_run(("2026-12-03 13:23", 6))
     assert page.last_label.text() == "6 tests · 2026-12-03 13:23"
+
+
+def test_the_rest_check_stops_this_pcs_live_readings(qapp):
+    """Owner 2026-12-08: live readings must not load the PC while it is measured at rest before a run."""
+    from types import SimpleNamespace
+    from app.ui.tests_page import resting
+    stopped = []
+    window = SimpleNamespace(this_pc_page=SimpleNamespace(stop_live=lambda: stopped.append(1)),
+                             status_label=None, tests_page=None)
+    resting(window, ["a"])(30)
+    assert stopped == [1]
