@@ -918,3 +918,65 @@ def test_the_run_place_is_a_number_beside_the_dot(qapp):
     image = pix.toImage()
     assert image.pixelColor(pix.width() - 6, 8).green() > 100       # the dot at the right
     assert any(image.pixelColor(x, y).alpha() > 0 for x in range(0, 22) for y in range(16))    # the number left
+
+
+HW = {"device": {"maker": "CWL", "model": "CWL", "kind": "laptop", "bios": "1.05", "placeholder": True,
+                 "board_maker": "CWL", "board": "CWL"},
+      "cpu": {"cores": 24, "threads": 24},
+      "gpus": [{"name": "Intel(R) Graphics", "driver": "32.0", "vendor_id": "8086"},
+               {"name": "Microsoft Remote Display Adapter", "driver": "10.0", "vendor_id": None},
+               {"name": "NVIDIA GeForce RTX 5090 Laptop GPU", "driver": "621.47", "vendor_id": "10de",
+                "vram_mb": 24463, "power_limit_w": 175.0, "power_default_w": 95.0}],
+      "ram": {"modules": [{"size_gb": 48.0, "configured_mts": 5600, "part": "TDS5"},
+                          {"size_gb": 48.0, "configured_mts": 5600, "part": "TDS5"}]},
+      "drives": [{"model": "FORESEE XP2300F002T", "bus": "NVMe", "size_gb": 2048, "holds_app_data": True},
+                 {"model": "KINGSTON SNV3S1000G", "bus": "NVMe", "size_gb": 1000, "holds_app_data": False}]}
+
+
+def test_this_pc_gives_the_parts_in_full():
+    """Owner 2026-12-08: This PC gives full, useful facts; a remote-display adapter is not a card."""
+    from app.ui.this_pc_page import hardware_rows
+    r = hardware_rows(HW)
+    assert r["Device"][0] == ("Maker and model", 'read as "CWL CWL" (no real name from the maker)', "detected")
+    assert ("BIOS", "1.05", "detected") in r["Device"]
+    assert [t for _, t, _ in r["Graphics"]] == [
+        "NVIDIA GeForce RTX 5090 Laptop GPU · 24 GB · driver 621.47 · power limit 175 W (default 95 W)",
+        "Intel(R) Graphics · driver 32.0"]
+    assert r["Memory"] == [("Modules", "2 × 48 GB · 5600 MT/s · TDS5", "detected")]
+    assert r["Drives"][0][1] == "FORESEE XP2300F002T · NVMe · 2 TB · holds the app's data (drive tests run here)"
+    cards = dict(spec_cards({}, {**PROFILE, "hardware": HW}))
+    assert ("Cores / threads", "24 / 24", "detected") in cards["Processor"] and "Drives" in cards
+    assert hardware_rows(None) == {} and "Drives" not in dict(spec_cards({}, PROFILE))
+
+
+def test_this_pc_reads_live_every_second_but_never_while_tests_run(qapp):
+    from app.ui.this_pc_page import live_texts
+    reading = {"cpu_load": (2.0, "%"), "cpu_core_clock_avg": (1420.0, "MHz"), "ram_used_gib": (15.11, "GiB"),
+               "ram_total_gib": (95.38, "GiB"), "plug_power": (61.2, "W")}
+    texts = {label: (value, note) for label, value, note in live_texts(reading)}
+    assert texts["CPU load"] == ("2 %", "") and texts["CPU clock"] == ("1.42 GHz", "")
+    assert texts["RAM in use"] == ("15.1 GB", "of 95.4 GB") and texts["Whole PC"] == ("61 W", "smart plug")
+    assert texts["GPU power"] == ("—", "not read on this PC")
+
+    class Fake:
+        def __init__(self):
+            self.result = type("R", (), {"samples": [(0.0, {"cpu_load": (1.0, "%")}),
+                                                     (1.0, {"cpu_load": (5.0, "%")})]})()
+            self.stopped = False
+
+        def start(self):
+            return self
+
+        def stop(self, timeout=None):
+            self.stopped = True
+
+    made, busy = [], [False]
+    page = ThisPcPage({}, sampler_factory=lambda interval: made.append(Fake()) or made[-1],
+                      busy=lambda: busy[0])
+    page.tick()
+    assert page.live_labels["CPU load"].text() == "5 %" and len(made[0].result.samples) == 1
+    busy[0] = True
+    page.tick()
+    assert made[0].stopped and page.sampler is None and "Paused" in page.live_note.text()
+    page.set_last_run(("2026-12-03 13:23", 6))
+    assert page.last_label.text() == "6 tests · 2026-12-03 13:23"

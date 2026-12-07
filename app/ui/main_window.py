@@ -471,8 +471,10 @@ class MainWindow(QMainWindow):
         
         from app.ui.this_pc_page import ThisPcPage
         from app.ui.tests_page import TestsPage
-        self.this_pc_page = ThisPcPage(self.system_info)
+        self.this_pc_page = ThisPcPage(self.system_info, busy=self._tests_running)
         self.this_pc_page.choose_tests.connect(lambda: self.show_page("tests"))
+        self.this_pc_page.report_requested.connect(lambda: self.open_reports_folder())
+        self.this_pc_page.runs_requested.connect(lambda: self.show_tab(self.history_tab))
         self.tests_page = TestsPage()
         self.tests_page.rescan_requested.connect(self.start_scan)
         self.tests_page.run_requested.connect(self.run_tests)
@@ -616,7 +618,14 @@ class MainWindow(QMainWindow):
         except (OSError, ValueError) as e:
             self.status_label.setText(f"Theme not saved: {e}")
 
+    def _tests_running(self) -> bool:
+        from app.ui import run_tests
+        return hasattr(self, "automation_panel") and hasattr(self, "frame_panel") and run_tests.running(self)
+
     def show_page(self, key: str):
+        if key == "this_pc" and self.db is not None:
+            from app.ui.this_pc_page import last_run
+            self.this_pc_page.set_last_run(last_run(self.db))
         if key in ("tests", "games"):
             self.tests_page.set_section(key)
         self.pages.setCurrentWidget(self.page_widgets[key])
