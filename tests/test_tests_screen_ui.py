@@ -79,7 +79,7 @@ def test_tests_page_marks_selection_links_and_run(qapp):
     assert not page.items["gone"].flags() & Qt.ItemIsUserCheckable
     page.tree.itemWidget(page.items["gone"], 5).click()
     assert opened == ["https://example.org/dl"]
-    assert not page.run_btn.isEnabled()
+    assert page.run_btn.text() == "Run all tests..."      # nothing ticked: the one button runs them all
     page.select_all_installed()
     assert sorted(page.selected_ids()) == ["a", "b"] and page.run_btn.text() == "Run selected (2)..."
     page.set_entries(page.entries)                             # a rescan keeps the ticks
@@ -446,7 +446,7 @@ def test_games_have_their_own_section(qapp):
     page.set_checked("a")
     page.set_section("games")
     assert list(page.items) == ["g"] and page.head.text() == "Games" and page.selected_ids() == []
-    assert page.run_all_btn.text() == "Run all games..." and page.ai_models_btn.isHidden()
+    assert page.run_btn.text() == "Run all games..." and page.ai_models_btn.isHidden()   # nothing ticked
     assert [e.id for e in page.section_entries()] == ["g"] and "games can run" in page.summary.text()
     page.select_all_installed()
     assert page.selected_ids() == ["g"]
@@ -476,7 +476,7 @@ def test_nothing_starts_while_the_app_scans_and_it_says_so(qapp):
     page.set_checked("a")
     page.set_scanning(True)
     assert not page.scan_banner.isHidden() and "Scanning" in page.scan_banner.text()
-    assert not page.run_btn.isEnabled() and not page.run_all_btn.isEnabled() and not page.rescan_btn.isEnabled()
+    assert not page.run_btn.isEnabled() and not page.rescan_btn.isEnabled()
     assert not page.tree.itemWidget(page.items["b"], 5).isEnabled()
     page.request_run([page.entry("b")])
     assert asked == []
@@ -503,7 +503,7 @@ def test_queue_next_shows_while_tests_run_and_hands_the_ticked_tests_to_the_run(
     state = RunState(True, 0, 2, "x", marks={"tool_a": "running"})
     page.watch(lambda: state, lambda: None)
     row = {k: page.tree.itemWidget(page.items[k], 5) for k in ("tool_a", "tool_b")}
-    assert page.run_btn.text().startswith("Run selected") and not page.tree.isEnabled()
+    assert page.run_btn.text() == "Run all tests..." and not page.run_btn.isEnabled() and not page.tree.isEnabled()
     taking["now"] = True
     page.refresh_progress()                    # the plan has started: a test's Run is Queue next (2026-10-24)
     assert page.tree.isEnabled()
@@ -892,3 +892,29 @@ def test_every_game_left_out_says_so_on_the_pc_and_the_phone(qapp, tmp_path, mon
         box.close()
     finally:
         w.close()
+
+
+def test_one_run_button_runs_the_ticked_tests_or_all_of_them(qapp):
+    """Owner 2026-12-08: the yellow button is Run selected (n) with tests ticked, Run all tests with none."""
+    page = TestsPage()
+    page.set_entries([entry("a"), entry("b")])
+    ran, all_ = [], []
+    page.run_requested.connect(ran.append)
+    page.run_all_requested.connect(all_.append)
+    assert page.run_btn.text() == "Run all tests..." and page.run_btn.isEnabled()
+    page.run_btn.click()
+    assert [e.id for e in all_[0]] == ["a", "b"] and ran == []
+    page.set_checked("a")
+    assert page.run_btn.text() == "Run selected (1)..."
+    page.run_btn.click()
+    assert [e.id for e in ran[0]] == ["a"] and len(all_) == 1
+
+
+def test_the_run_place_is_a_number_beside_the_dot(qapp):
+    """Owner 2026-12-08: the number inside the dot was too small to read."""
+    from app.ui import tests_page as tp
+    pix = tp._dot("#2e7d32", 3).pixmap(38, 16)
+    assert pix.width() == 38
+    image = pix.toImage()
+    assert image.pixelColor(pix.width() - 6, 8).green() > 100       # the dot at the right
+    assert any(image.pixelColor(x, y).alpha() > 0 for x in range(0, 22) for y in range(16))    # the number left

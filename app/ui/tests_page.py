@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass, replace
 from typing import Callable, Dict, List, Optional
 
-from PySide6.QtCore import QTimer, QUrl, Qt, Signal
+from PySide6.QtCore import QSize, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QIcon
 from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
@@ -217,6 +217,7 @@ class TestsPage(QWidget):
         layout.addWidget(self.scan_banner)
 
         self.tree = QTreeWidget()
+        self.tree.setIconSize(QSize(38, 16))      # the run place beside its dot (_dot)
         self.tree.setColumnCount(len(COLUMNS))
         self.tree.setHeaderLabels(COLUMNS)
         header = self.tree.header()
@@ -233,13 +234,10 @@ class TestsPage(QWidget):
         self.hint.setStyleSheet("color: palette(placeholder-text);")
         self.run_btn = QPushButton("Run selected...")
         self.run_btn.setMinimumHeight(40)
-        self.run_btn.setStyleSheet("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; }")
+        self.run_btn.setStyleSheet("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; "
+                                   "background: #FFA51F; color: #111111; border-radius: 6px; } "
+                                   "QPushButton:disabled { background: palette(button); color: palette(mid); }")
         self.run_btn.clicked.connect(self.run_selected)
-        self.run_all_btn = QPushButton("Run all tests...")
-        self.run_all_btn.setMinimumHeight(40)
-        self.run_all_btn.setToolTip("Every test for this PC. Tests that are not installed are listed first: install "
-                                    "them, then everything runs, or run only what is installed.")
-        self.run_all_btn.clicked.connect(lambda: self.blocked() or self.run_all_requested.emit(self.section_entries()))
         self.run_plan_btn = QPushButton("Run a saved plan...")
         self.run_plan_btn.setMinimumHeight(40)
         self.run_plan_btn.setToolTip("Every run from this screen is saved as a plan (tests, runs, warm-ups, pause, "
@@ -276,7 +274,6 @@ class TestsPage(QWidget):
         row.addWidget(self.remote_btn)
         row.addWidget(self.ai_models_btn)
         row.addWidget(self.run_plan_btn)
-        row.addWidget(self.run_all_btn)
         row.addWidget(self.run_btn)
         layout.addLayout(row)
 
@@ -366,7 +363,6 @@ class TestsPage(QWidget):
         self.section = section
         games = section == "games"
         self.head.setText("Games" if games else "Tests")
-        self.run_all_btn.setText("Run all games..." if games else "Run all tests...")
         self.ai_models_btn.setVisible(not games)
         self.hint.setText("Tick games, or double-click one, then choose the preset and how many times to run them."
                           if games else "Tick tests, or double-click one, then choose how many times to run them.")
@@ -511,10 +507,14 @@ class TestsPage(QWidget):
         self.install_btn.setEnabled(k > 0 and not self.blocked())
         self.install_btn.setText(f"Install selected ({k})..." if k else "Install selected...")
         self.adding = self.busy and self.can_add()
-        self.run_btn.setEnabled(n > 0 and not self.blocked())
-        self.run_all_btn.setEnabled(bool(self.section_entries()) and not self.blocked())
+        # one button (owner 2026-12-08): the ticked tests, or with none ticked every test of this section
+        self.run_btn.setEnabled((n > 0 or bool(self.section_entries())) and not self.blocked())
         self.run_plan_btn.setEnabled(bool(self.entries) and not self.blocked())
-        self.run_btn.setText(f"Run selected ({n})..." if n else "Run selected...")
+        self.run_btn.setText(f"Run selected ({n})..." if n else
+                             "Run all games..." if self.section == "games" else "Run all tests...")
+        self.run_btn.setToolTip("" if n else "Every test for this PC. Tests that are not installed are listed "
+                                             "first: install them, then everything runs, or run only what is "
+                                             "installed.")
 
     def queueable(self, e: TestEntry) -> bool:
         """Queue next takes any test not running, done or in line: an automatic one joins the run (its settings
@@ -527,6 +527,8 @@ class TestsPage(QWidget):
         chosen = self.selected()
         if chosen:
             self.request_run(chosen)
+        elif not self.blocked():
+            self.run_all_requested.emit(self.section_entries())
 
     def request_install(self, entry: TestEntry):
         if self.busy and entry.id in getattr(self, "in_line", ()):
@@ -820,27 +822,28 @@ _DOTS: Dict[tuple, QIcon] = {}
 
 
 def _dot(color: Optional[str], place: Optional[int] = None) -> QIcon:
-    """A round dot (None: an empty one of the same size, so the name does not jump while it blinks), with the
-    test's place in the run in it (owner 2026-12-02: to see the order)."""
+    """A round dot (None: an empty one of the same size, so the name does not jump while it blinks), and the test's
+    place in the run as a number beside it, in the text colour (owner 2026-12-08: inside the dot it was too small)."""
     if (color, place) not in _DOTS:
         from PySide6.QtGui import QColor, QFont, QPainter, QPixmap
-        size = 16 if place else 12
-        pix = QPixmap(size, size)
+        from PySide6.QtWidgets import QApplication
+        dot, digits = 12, 22 if place else 0
+        pix = QPixmap(digits + dot + (4 if place else 0), 16)
         pix.fill(Qt.transparent)
+        painter = QPainter(pix)
+        painter.setRenderHint(QPainter.Antialiasing)
+        if place:
+            font = QFont()
+            font.setPixelSize(13)
+            font.setBold(True)
+            painter.setFont(font)
+            painter.setPen(QApplication.palette().windowText().color())
+            painter.drawText(0, 0, digits, 16, Qt.AlignRight | Qt.AlignVCenter, str(place))
         if color:
-            painter = QPainter(pix)
-            painter.setRenderHint(QPainter.Antialiasing)
             painter.setBrush(QColor(color))
             painter.setPen(Qt.NoPen)
-            painter.drawEllipse(1, 1, size - 2, size - 2)
-            if place:
-                font = QFont()
-                font.setPixelSize(10 if place < 10 else 8)
-                font.setBold(True)
-                painter.setFont(font)
-                painter.setPen(QColor("#ffffff"))
-                painter.drawText(pix.rect(), Qt.AlignCenter, str(place))
-            painter.end()
+            painter.drawEllipse(pix.width() - dot, 2, dot, dot)
+        painter.end()
         icon = QIcon(pix)
         icon.addPixmap(pix, QIcon.Disabled)     # the rows are locked during a run; keep the colour, not grey
         _DOTS[(color, place)] = icon
