@@ -345,21 +345,20 @@ def write_line_summary(exports: List[Mapping], root: Path, failed=()) -> Path:
     """A line of games (and the plan before it) ran as one run (owner, 2026-11-04: a general report as for apps, plus
     each game's own): a folder with every test's report again and a final report of all of them. Returns it."""
     from app.export import write_export
-    from app.report import render_summary_report
+    from app.run_report import render_run_report
     first = exports[0]
     folder = _free(Path(root) / f"{stamp((first.get('session') or {}).get('created_at'))}_games")
     folder.mkdir(parents=True, exist_ok=True)
-    outcomes = []
+    files = {}
     for export in exports:
         titles, when = display_names(export), stamp((export.get("session") or {}).get("created_at"))
         for name in tested_names(export):
             title = titles.get(name, name)
-            path = write_export(one_test(export, name), _free(folder / f"{safe_name(title)}_{when}.html"), "html")
-            outcomes.append(dict(test_outcome(export, name), title=title, file=path.name))
-    outcomes += list(failed)                # games that stored no run: named, with why
+            files[name] = write_export(one_test(export, name), _free(folder / f"{safe_name(title)}_{when}.html"),
+                                       "html").name
     summary = folder / f"Summary_{stamp((first.get('session') or {}).get('created_at'))}.html"
     partial = summary.with_name(summary.name + ".partial")
-    partial.write_text(render_summary_report(first, outcomes), encoding="utf-8")
+    partial.write_text(render_run_report(exports, files, failed), encoding="utf-8")   # the group report (4.4)
     partial.replace(summary)
     return summary
 

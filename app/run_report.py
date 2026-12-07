@@ -113,22 +113,25 @@ def _marks(up: int, down: int) -> str:
     return f'<span class="marks">{"".join(bits)}</span>' if bits else ""
 
 
-def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -> str:
-    """The run's report; files: each test's own report file in the same folder (its name links there), or None
-    (a History export of several tests: no files beside it)."""
+def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=()) -> str:
+    """The run's report; export: one session's, or a list of them (a line of games, each game its own session);
+    files: each test's own report file in the same folder (its name links there), or None (a History export of
+    several tests: no files beside it); failed: tests that stored no run ({"title", "result"}), named under To check."""
     from app.report_set import one_test, test_outcome, tested_names
-    files = files or {}
+    exports = [export] if isinstance(export, Mapping) else list(export)
+    export, files = exports[0], files or {}
     tests = []
-    for name in tested_names(export):
-        t = _Test(one_test(export, name))
-        t.outcome = test_outcome(export, name)
-        tests.append(t)
-    levels = [t.verdict["level"] for t in tests]
+    for one in exports:
+        for name in tested_names(one):
+            t = _Test(one_test(one, name))
+            t.outcome = test_outcome(one, name)
+            tests.append(t)
+    levels = [t.verdict["level"] for t in tests] + ["none"] * len(failed)
     session = export.get("session") or {}
 
     # how long: the first run's start to the last run's end (stored in UTC: a difference only)
     stamps = []
-    for r in export.get("runs") or []:
+    for r in (r for one in exports for r in one.get("runs") or []):
         try:
             start = datetime.fromisoformat(str(r.get("timestamp")))
         except ValueError:
@@ -150,7 +153,7 @@ def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -
                f'<b class="marks"><span><i>{UP}</i>{up} faster than ever</span><span><i>{DOWN}</i>{down} slower than ever</span></b>. '
                f"The mark is next to each test.</p>") if up + down else ""
     stopped = any(_stopped(t) for t in tests)
-    head = (f'<div class="card"><p class="title">Run of {len(tests)} tests'
+    head = (f'<div class="card"><p class="title">Run of {len(levels)} tests'
             + (' <span class="caret">· stopped by you</span>' if stopped else "") + "</p>"
             f'<p class="sub">{esc(" · ".join(x for x in (when, took) if x))}</p>'
             f'<div class="tiles four">{tiles}</div>{changed}</div>')
@@ -160,11 +163,15 @@ def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -
     for t in tests:
         if t.verdict["level"] != "trusted":
             groups.setdefault(("stopped" if _stopped(t) else t.verdict["level"], _reason(t)), []).append(t)
+    for f in failed:                            # a game that stored no run: its name and why
+        why = str(f.get("result") or "").replace("FAILED: ", "").replace("FAILED. Why: ", "")
+        groups.setdefault(("none", why), []).append(f)
     check = "".join(
         f'<li><span class="{_group_word(level)[0]}t"><b>{_group_word(level)[1]}</b></span> <span class="sub">{esc(reason)}</span><br>'
-        + ", ".join(_name(t, files.get(t.name), "") for t in ts) + "</li>"
+        + ", ".join(_name(t, files.get(t.name), "") if isinstance(t, _Test) else f'<span class="tname">{esc(t.get("title"))}</span>'
+                    for t in ts) + "</li>"
         for (level, reason), ts in sorted(groups.items(), key=lambda kv: (CHECK_ORDER.get(kv[0][0], 3), kv[0][1])))
-    not_ok = len(tests) - levels.count("trusted")
+    not_ok = len(levels) - levels.count("trusted")
     check = (f'<details class="check"><summary>To check <span class="r">{not_ok} test{"s" if not_ok > 1 else ""}'
              f'</span></summary><div class="in"><ul class="todo">{check}</ul></div></details>') if check else ""
 
@@ -187,7 +194,7 @@ def render_run_report(export: Mapping, files: Optional[Dict[str, str]] = None) -
 
     body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts)
             + '<p class="foot">DetailsBench · open a test for its charts, why and details for experts</p>')
-    title = f"Summary - {len(tests)} tests - Session #{session.get('id')}"
+    title = f"Summary - {len(levels)} tests - Session #{session.get('id')}"
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f"<title>{esc(title)}</title><style>{_fonts()}{STYLE}{EXTRA}</style></head>"

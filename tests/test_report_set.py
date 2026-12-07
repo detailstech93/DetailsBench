@@ -271,8 +271,9 @@ def test_a_line_of_games_gets_a_general_report_of_all_its_sessions(tmp_path):
         "Summary_2026-11-04_15-30-00.html", "cyberpunk2077_builtin_benchmark_2026-11-04_15-30-00.html",
         "steam_397540_2026-11-04_15-31-00.html"]
     text = path.read_text(encoding="utf-8")
-    assert "2 <span>of 3</span>" in text and '<a href="steam_397540_2026-11-04_15-31-00.html">' in text
-    assert "Far Cry 6" in text and "UAC prompt was not answered" in text       # a game that stored no run is named
+    assert "Run of 3 tests" in text and 'href="steam_397540_2026-11-04_15-31-00.html"' in text   # the group report
+    assert 'href="cyberpunk2077_builtin_benchmark_2026-11-04_15-30-00.html"' in text and "<h2>Tests</h2>" in text
+    assert "Far Cry 6" in text and "the UAC prompt was not answered" in text and "FAILED" not in text  # named, why
 
 
 def test_a_failed_test_says_why_in_plain_words():
