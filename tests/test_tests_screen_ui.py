@@ -104,6 +104,9 @@ def test_window_starts_on_this_pc_and_runs_tests_with_chosen_count_then_opens_re
         w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
     try:
         assert w.pages.currentWidget() is w.this_pc_page and w.nav_buttons["this_pc"].isChecked()
+        w.nav_buttons["about"].click()
+        assert w.pages.currentWidget() is w.about_page and not w.nav_buttons["this_pc"].isChecked()
+        w.show_page("this_pc")
         w.this_pc_page.tests_btn.click()
         assert w.pages.currentWidget() is w.tests_page
         panel = w.automation_panel

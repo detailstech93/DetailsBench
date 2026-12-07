@@ -421,6 +421,11 @@ class MainWindow(QMainWindow):
         self.problem_btn.setToolTip("Make a problem report (a zip) and open a GitHub issue to send it to us")
         self.problem_btn.clicked.connect(lambda: self.report_problem())
         header_layout.addWidget(self.problem_btn)
+        about = QPushButton("About")             # plan 4.3: the channel and how we test, at the right
+        about.setCheckable(True)
+        about.clicked.connect(lambda checked=False: self.show_page("about"))
+        self.nav_buttons["about"] = about
+        header_layout.addWidget(about)
         
         main_layout.addWidget(header_frame)
         from app.ui.update_ui import UpdateBar
@@ -515,11 +520,14 @@ class MainWindow(QMainWindow):
             self.after_scan.append(lambda: _admin.install_after_restart(self, install_ids))
         from app.ui.update_ui import UpdateFlow
         self.update_flow = UpdateFlow(self, self.update_bar, self.updates_tab)   # the check at start: scripts/main.py
+        from app.ui.about_page import AboutPage
+        self.about_page = AboutPage()
+        self.about_page.problem_requested.connect(lambda: self.report_problem())
         self.pages = QStackedWidget()
         # Tests and Games are one screen showing one section each (shared progress bar, Stop and Skip)
         self.page_widgets = {"this_pc": self.this_pc_page, "tests": self.tests_page, "games": self.tests_page,
-                             "advanced": self.tabs}
-        for widget in (self.this_pc_page, self.tests_page, self.tabs):
+                             "advanced": self.tabs, "about": self.about_page}
+        for widget in (self.this_pc_page, self.tests_page, self.tabs, self.about_page):
             self.pages.addWidget(widget)
         main_layout.addWidget(self.pages, 1)
         self.show_page("this_pc")
