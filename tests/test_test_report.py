@@ -48,7 +48,7 @@ def _ycruncher(**kw):
 def test_one_test_that_is_not_a_game_or_stress_gets_the_new_report():
     assert own_layout(_ycruncher())
     assert own_layout(_export([_run(1, 60.0, kind="game", name="frames_sottr")], name="frames_sottr"))   # games too (2026-12-07)
-    assert not own_layout(_export([_run(1, 1.0, kind="stress", name="stress_cpu")], name="stress_cpu"))
+    assert own_layout(_export([_run(1, 1.0, kind="stress", name="stress_cpu")], name="stress_cpu"))   # and stress
     two = _ycruncher()
     two["runs"] = two["runs"] + [_run(5, 400.0, kind="gpu", name="gravitymark_d3d12")]
     assert not own_layout(two)
@@ -155,3 +155,30 @@ def test_a_game_shows_its_settings_its_lows_and_each_run_s_lows():
     assert "Set by the app before the run: fullscreen." in page and 'class="tchart wide"' in page
     for bad in ("<script", "http://", "https://", "src="):
         assert bad not in page
+
+
+def test_a_stress_test_says_its_verdict_and_charts_its_steadiness_as_the_app_judges_it():
+    from app.stress.workload import stability
+    from app.stress_report import steadiness
+    work = [100.0] * 90 + [80.0] * 40 + [100.0] * 470            # 10 minutes, a fall in minute 2
+    run = _run(1, 88.0, kind="stress", name="stress_system", unit="%")
+    run["series"]["cpu_work"] = {"points": [[float(i), v] for i, v in enumerate(work)], "unit": "% of best second"}
+    run["series"]["tel_cpu_load"] = {"points": [[float(i), 98.0] for i in range(0, 600, 3)], "unit": "%"}
+    run["metrics"].update({"cpu_stability": {"value": stability(work)}, "cpu_errors": {"value": 0.0},
+                           "memory_errors": {"value": 0.0}, "stress_minutes": {"value": 10.0}})
+    line, worst = steadiness(work)
+    assert round(worst[2], 6) == round(stability(work), 6) and min(v for _, v in line) == worst[2]
+    page = render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
+    assert "NOT stable" in page and "CPU steadiness" in page and "CPU work" in page and "RAM" in page
+    assert "Stable needs 97 %" in page and "not measured in this run (no smart plug set)" in page
+    for bad in ("<script", "http://", "https://", "src="):
+        assert bad not in page
+
+
+def test_a_memory_stress_test_passes_by_its_wrong_words():
+    run = _run(1, 71.0, kind="stress", name="stress_memory", unit="GB/s")
+    run["metrics"].update({"memory_errors": {"value": 0.0}, "memory_gb": {"value": 69.3},
+                           "memory_passes": {"value": 299.0}, "memory_gbps": {"value": 71.0},
+                           "memory_share": {"value": 72.6}, "stress_minutes": {"value": 10.0}})
+    page = render_test_report(_export([run], name="stress_memory", mean=71.0, cv=None))
+    assert ">PASS<" in page and "0 wrong words in 299 full passes of 69.3 GB." in page

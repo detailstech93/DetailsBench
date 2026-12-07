@@ -18,7 +18,7 @@ from typing import List, Optional
 
 from app.report import TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
 
-OWN_LAYOUT_NOT = ("stress",)                # keeps app/report.py's report until its own step (games: 2026-12-07)
+OWN_LAYOUT_NOT = ()                         # games joined 2026-12-07, stress tests too (app/stress_report.py)
 FONTS = Path(__file__).parent / "assets" / "fonts"
 IDLE_LOAD = 5.0             # % average load: a part this idle in every run is not charted (a CPU test's GPU)
 SAME = 0.05                 # % from the average: "= average"
@@ -881,6 +881,13 @@ def _game_lows(t: _Test) -> str:
             "1% of frames; 0.1% low: of the slowest 0.1% (short stutters).</p></div></details>")
 
 
+def _stress_css(t: _Test) -> str:
+    if t.kind != "stress":
+        return ""
+    from app.stress_report import CSS
+    return CSS
+
+
 def render_test_report(export: Mapping) -> str:
     """The whole page for one test (an export cut to it, app/report_set.one_test)."""
     t = _Test(export)
@@ -889,11 +896,14 @@ def render_test_report(export: Mapping) -> str:
         body = (_game_header(t) + _why(t) + _runs(t) + _charts(t).replace('class="tchart"', 'class="tchart wide"', 1)
                 + _game_settings(t) + _pc(t) + _game_shots(t) + _game_lows(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
+    elif t.kind == "stress" and t.done:      # its own layout (owner's mock-up, 2026-12-07)
+        from app.stress_report import render_body
+        body = render_body(t)
     else:
         body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}</title>'
-            f"<style>{_fonts()}{STYLE}</style></head><body><main>{body}</main></body></html>")
+            f"<style>{_fonts()}{STYLE}{_stress_css(t)}</style></head><body><main>{body}</main></body></html>")
     return page.replace("src=", "src&#61;")     # nothing loads (app/report.py's rule); the fonts use src: in CSS

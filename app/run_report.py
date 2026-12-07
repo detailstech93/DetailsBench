@@ -188,7 +188,8 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
         ok = sum(1 for t in ts if t.verdict["level"] == "trusted")
         m = [against_this_pc(t)[1] for t in ts]
         state = f"{ok} of {len(ts)} trusted" + (f" · {len(ts) - ok} to check" if len(ts) > ok else "")
-        parts.append(f'<details class="part"><summary>{label}<span class="cnt">{len(ts)}</span>{_marks(m.count(UP), m.count(DOWN))}'
+        opened = " open" if kind == "game" and len(ts) == len(tests) else ""   # a line of games: few, open (owner)
+        parts.append(f'<details class="part"{opened}><summary>{label}<span class="cnt">{len(ts)}</span>{_marks(m.count(UP), m.count(DOWN))}'
                      f'<span class="r">{state} · {esc(dur(sum(t.outcome.get("seconds") or 0 for t in ts)))}</span></summary>'
                      f'<div class="in">{"".join(_card(t, files.get(t.name)) for t in ts)}</div></details>')
 
