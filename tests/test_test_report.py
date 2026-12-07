@@ -47,7 +47,7 @@ def _ycruncher(**kw):
 
 def test_one_test_that_is_not_a_game_or_stress_gets_the_new_report():
     assert own_layout(_ycruncher())
-    assert not own_layout(_export([_run(1, 60.0, kind="game", name="frames_sottr")], name="frames_sottr"))
+    assert own_layout(_export([_run(1, 60.0, kind="game", name="frames_sottr")], name="frames_sottr"))   # games too (2026-12-07)
     assert not own_layout(_export([_run(1, 1.0, kind="stress", name="stress_cpu")], name="stress_cpu"))
     two = _ycruncher()
     two["runs"] = two["runs"] + [_run(5, 400.0, kind="gpu", name="gravitymark_d3d12")]
@@ -139,3 +139,19 @@ def test_nothing_runs_or_loads_and_every_text_is_escaped():
 def test_a_test_with_no_result_says_so():
     page = render_test_report(_export([_run(1, None, status="failed")], mean=None, cv=None))
     assert "No result" in page and "failed" in page
+
+
+def test_a_game_shows_its_settings_its_lows_and_each_run_s_lows():
+    runs = []
+    for i, (avg, low1, low01) in enumerate(((100.0, 80.0, 60.0), (102.0, 82.0, 62.0)), 1):
+        r = _run(i, avg, kind="game", name="frames_sottr", unit="FPS")
+        r["metrics"].update({"low_1pct_fps": {"value": low1}, "low_01pct_fps": {"value": low01}})
+        r["note"] = "Settings used: Resolution: 1920x1080, Quality preset: Highest, Ray tracing: Off; Forced: fullscreen"
+        runs.append(r)
+    page = render_test_report(_export(runs, name="frames_sottr", mean=101.0))
+    assert "1920×1080 · Highest" in page and "Ray tracing Off" not in page
+    assert "1% low" in page and ">81.0<" in page and ">61.0<" in page          # averages of the two runs
+    assert "Lows of each run" in page and ">80.0<" in page and ">62.0<" in page   # each run's own
+    assert "Set by the app before the run: fullscreen." in page and 'class="tchart wide"' in page
+    for bad in ("<script", "http://", "https://", "src="):
+        assert bad not in page

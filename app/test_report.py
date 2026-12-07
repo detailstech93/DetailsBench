@@ -18,7 +18,7 @@ from typing import List, Optional
 
 from app.report import TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
 
-OWN_LAYOUT_NOT = ("game", "stress")         # these keep app/report.py's report until their own step
+OWN_LAYOUT_NOT = ("stress",)                # keeps app/report.py's report until its own step (games: 2026-12-07)
 FONTS = Path(__file__).parent / "assets" / "fonts"
 IDLE_LOAD = 5.0             # % average load: a part this idle in every run is not charted (a CPU test's GPU)
 SAME = 0.05                 # % from the average: "= average"
@@ -40,6 +40,7 @@ READINGS = {
     "gpu_mem": (("tel_gpu0_vram_used", "tel_gpumem0_dedicated"), "GPU memory used", "GiB", 1, "gpu"),
     "model_mem": (("tel_gpu_model_dedicated",), "Model's GPU memory", "GiB", 1, "gpu"),
     "ram": (("tel_ram_used_gib",), "RAM used", "GiB", 1, "pc"),
+    "fps": (("fps",), "Frames per second", "FPS", 0, "game"),
     "drive_busy": (("tel_drive_activity",), "Drive busy", "%", 0, "drive"),
     "drive_temp": (("tel_drive_temperature",), "Drive temperature", "°C", 0, "drive"),
     "plug": (("tel_plug_power",), "Whole PC power (plug)", "W", 0, "pc"),
@@ -54,6 +55,7 @@ CHARTS_OF = {
     "gpu": ("gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
     "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "gpu_temp", "ram", "cpu_load"),
     "storage": ("drive_busy", "drive_temp", "cpu_load", "cpu_power"),
+    "game": ("fps", "gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
 }
 # a kind's charts when its main part was idle (an AI model run on the CPU): the CPU's instead
 CPU_INSTEAD = ("cpu_load", "cpu_power", "cpu_temp", "cpu_clock", "ram")
@@ -244,7 +246,7 @@ def _header(t: _Test) -> str:
         score = '<div class="score none">No result</div>'
     session = t.export.get("session") or {}
     plan = next((str(i.get("value")) for i in t.items if i.get("name") == "Power plan"), "")
-    where = [f"Session #{esc(session.get('id'))}", esc("" if str(session.get("name") or "").startswith("Automated") else session.get("name") or ""), _day(session.get("created_at")),
+    where = [f"Session #{esc(session.get('id'))}", esc("" if str(session.get("name") or "").startswith(("Automated", t.title)) else session.get("name") or ""), _day(session.get("created_at")),
              esc(str(t.env.get("cpu") or "").replace("(R)", "").replace("(TM)", "")),
              esc(" ".join(str(t.env.get(k)) for k in ("os_name",) if t.env.get(k))), esc(plan)]
     badges = ""
@@ -733,6 +735,17 @@ white-space:nowrap}
 padding:18px;box-shadow:0 0 0 100vmax rgba(15,17,20,.9)}
 .tchart:focus .ax{font-size:5px}.tchart:focus .tp{transform:scale(.6)}.tchart:focus .big{font-size:30px}
 .tchart:focus .run{stroke-width:2.2}
+main:has(.tchart:focus,.shot:focus) :is(a,summary,.tchart,.shot):not(:focus){pointer-events:none}
+.charts:focus-within .tchart:not(:focus),.shots:focus-within .shot:not(:focus){pointer-events:none}
+.tchart.wide{grid-column:1/-1}.tchart.wide:not(:focus) .ax{font-size:5px}.tchart.wide:not(:focus) .tp{transform:scale(.6)}
+.sub.game{color:var(--p);font-size:14px;margin-top:4px}.tiles.game{margin-top:14px}
+.shots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.shot{aspect-ratio:16/9;background-size:cover;background-position:center;border:1px solid var(--l);border-radius:8px;
+cursor:zoom-in;position:relative;outline:none}
+.shot span{position:absolute;left:6px;bottom:4px;font-size:12px;background:rgba(15,17,20,.8);padding:1px 6px;border-radius:4px}
+.shot:focus{position:fixed;inset:0;margin:auto;width:min(1200px,94vw);height:auto;z-index:9;background-size:contain;
+background-repeat:no-repeat;cursor:zoom-out;box-shadow:0 0 0 100vmax rgba(15,17,20,.92)}
+details>summary{display:flex;gap:12px;align-items:baseline}details>summary .r{margin-left:auto;float:none;text-align:right}
 .chartnote{margin:10px 0 22px}
 details{background:var(--c);border:1px solid var(--l);border-radius:12px;margin-bottom:10px}
 details.inner{background:var(--g);margin-top:14px}
@@ -754,12 +767,131 @@ a{color:var(--s)}
 """
 
 
+# ---------------------------------------------------------------- a game's own parts (plan 4.4, 2026-12-07)
+
+def _game_notes(t: _Test) -> dict:
+    from app.report import _note_parts
+    return _note_parts(t.done[-1].get("note")) if t.done else {}
+
+
+def _game_settings_list(t: _Test) -> list:
+    return [(k, v) for k, sep, v in (p.partition(": ") for p in _game_notes(t).get("Settings used", "").split(", "))
+            if sep and k]
+
+
+def _metric_avg(t: _Test, key: str):
+    vals = [r["metrics"][key]["value"] for r in t.done
+            if isinstance((r.get("metrics") or {}).get(key), Mapping) and _num(r["metrics"][key].get("value"))]
+    return sum(vals) / len(vals) if vals else None
+
+
+def _game_header(t: _Test) -> str:
+    """The card with the tested settings in one line under the name, and the frame numbers as tiles."""
+    s = dict(_game_settings_list(t))
+    rt = s.get("Ray tracing")
+    pick = [s.get("Resolution", "").replace("x", "×"), s.get("Quality preset") or s.get("Preset"),
+            f"Ray tracing {rt}" if rt and rt not in ("0", "Off", "not in the game's file") else "",
+            f"DLSS {s['DLSS']}" if s.get("DLSS") else (f"Upscaler {s['Upscaler']}" if s.get("Upscaler") else ""),
+            s.get("Graphics api")]
+    line = " · ".join(x for x in pick if x)
+    tiles = []
+    for key, label, unit in (("low_1pct_fps", "1% low", "FPS"), ("low_01pct_fps", "0.1% low", "FPS"),
+                             ("p99_frametime_ms", "Frame time 99%", "ms")):
+        v = _metric_avg(t, key)
+        if v is not None:
+            tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{v:.1f}</div>'
+                         f'<div class="k">{unit}</div></div>')
+    own = _metric_avg(t, "game_avg_fps")
+    if own is not None:
+        scene = ", its last scene" if _metric_avg(t, "last_scene_fps") is not None else ""
+        tiles.append(f'<div class="tile"><div class="k">The game&#39;s own</div><div class="v">{own:.1f}</div>'
+                     f'<div class="k">FPS{scene}</div></div>')
+    head = _header(t)
+    if line:
+        end = head.index("</p>", head.index('<p class="title">')) + 4
+        head = head[:end] + f'<p class="sub game">{esc(line)}</p>' + head[end:]
+    if tiles:
+        head = head[:-len("</div>")] + f'<div class="tiles runs game">{"".join(tiles)}</div></div>'
+    return head
+
+
+def _game_settings(t: _Test) -> str:
+    rows = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>" for k, v in _game_settings_list(t))
+    if not rows:
+        return ""
+    forced = _game_notes(t).get("Forced")
+    return (f'<details open><summary>Game settings <span class="r">{len(_game_settings_list(t))} settings</span>'
+            f'</summary><div class="in"><table>{rows}</table>'
+            + (f'<p class="line sub">Set by the app before the run: {esc(forced)}.</p>' if forced else "")
+            + "</div></details>")
+
+
+def _small_jpeg(path) -> Optional[tuple]:
+    """(mime, base64) of the game's own result screen: a JPEG 1280 wide (a full PNG made a report 12 MB), else the
+    PNG as app/report.py keeps it; None when there is no picture."""
+    from app.report import _proof_png
+    found = _proof_png(path)
+    if not found:
+        return None
+    try:
+        from PySide6.QtCore import QBuffer, QByteArray, QIODevice, Qt
+        from PySide6.QtGui import QImage
+        img = QImage.fromData(QByteArray(base64.b64decode(found[1])), "PNG")
+        if not img.isNull():
+            if img.width() > 1280:
+                img = img.scaledToWidth(1280, Qt.SmoothTransformation)
+            buf = QBuffer()
+            buf.open(QIODevice.WriteOnly)
+            if img.save(buf, "JPG", 80):
+                return "image/jpeg", base64.b64encode(bytes(buf.data())).decode("ascii")
+    except Exception:           # no Qt image plugin: the PNG as it is
+        pass
+    return "image/png", found[1]
+
+
+def _game_shots(t: _Test) -> str:
+    """The game's own result screen of each run: small, a click shows it large (a CSS background: nothing loads)."""
+    from app.report import _note_parts
+    shots = [(r.get("run_index"), _small_jpeg(_note_parts(r.get("note")).get("Proof screenshot"))) for r in t.done]
+    shots = [(n, s) for n, s in shots if s]
+    if not shots:
+        return ""
+    return ('<details><summary>The game&#39;s own result screen <span class="r">each run · click to enlarge</span>'
+            '</summary><div class="in"><div class="shots">'
+            + "".join(f'<div class="shot" tabindex="0" style="background-image:url(data:{mime};base64,{data})">'
+                      f"<span>Run {esc(n)}</span></div>" for n, (mime, data) in shots) + "</div></div></details>")
+
+
+def _game_lows(t: _Test) -> str:
+    """Every run's 1% and 0.1% low (owner 2026-12-07: to see them per run)."""
+    def cell(r, key):
+        v = ((r.get("metrics") or {}).get(key) or {}).get("value")
+        return f'<td class="n">{v:.1f}</td>' if _num(v) else '<td class="n">-</td>'
+    if _metric_avg(t, "low_1pct_fps") is None:
+        return ""
+    rows = "".join(f'<tr><td>Run {esc(r.get("run_index"))}</td><td class="n">{r["score"]:.1f}</td>'
+                   + cell(r, "low_1pct_fps") + cell(r, "low_01pct_fps") + "</tr>" for r in t.done)
+    low01 = _metric_avg(t, "low_01pct_fps")
+    rows += (f'<tr><td><b>Average</b></td><td class="n"><b>{t.mean:.1f}</b></td>'
+             f'<td class="n"><b>{_metric_avg(t, "low_1pct_fps"):.1f}</b></td>'
+             f'<td class="n"><b>{"-" if low01 is None else f"{low01:.1f}"}</b></td></tr>') if t.mean is not None else ""
+    return ('<details><summary>Lows of each run <span class="r">1% low and 0.1% low, FPS</span></summary>'
+            '<div class="in"><table><tr><th>Run</th><th class="n">Average</th><th class="n">1% low</th>'
+            f'<th class="n">0.1% low</th></tr>{rows}</table><p class="line sub">1% low: the average of the slowest '
+            "1% of frames; 0.1% low: of the slowest 0.1% (short stutters).</p></div></details>")
+
+
 def render_test_report(export: Mapping) -> str:
     """The whole page for one test (an export cut to it, app/report_set.one_test)."""
     t = _Test(export)
     session = export.get("session") or {}
-    body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t)
-            + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
+    if t.kind == "game":            # a game (owner's mock-up, 2026-12-07)
+        body = (_game_header(t) + _why(t) + _runs(t) + _charts(t).replace('class="tchart"', 'class="tchart wide"', 1)
+                + _game_settings(t) + _pc(t) + _game_shots(t) + _game_lows(t)
+                + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
+    else:
+        body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t)
+                + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}</title>'
