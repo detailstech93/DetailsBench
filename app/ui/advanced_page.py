@@ -10,7 +10,8 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 from app.ui import look
 
 SECTIONS = (("Session History", "Export a session (HTML, JSON, CSV) or back up the database."),
-            ("Tools", "PresentMon frame capture, run any program, saved plans, other tools."),
+            ("Measure any game (FPS)", "The frame rate of any game or program, also games without a built-in "
+                                       "benchmark."),
             ("Updates", "This app's version, check for a newer one, what changed."))
 
 
@@ -127,6 +128,12 @@ class AdvancedPage(QScrollArea):
             col = self.widget().layout()            # it opens right under its card
             col.removeWidget(self.tabs)
             col.insertWidget(col.indexOf(self.sections[self.tabs.tabText(self.tabs.currentIndex())]) + 1, self.tabs)
+            # as tall as this section needs, not the tallest one (the frame capture is short)
+            if tab is getattr(self.window_, "run_tab", None):
+                self.tabs.setFixedHeight(tab.sizeHint().height() + 12)
+            else:
+                self.tabs.setMinimumHeight(560)
+                self.tabs.setMaximumHeight(16777215)
         self.tabs.setVisible(tab is not None)
         for name, section in self.sections.items():
             section.arrow.setText("▾" if tab is not None and self.tabs.tabText(self.tabs.currentIndex()) == name

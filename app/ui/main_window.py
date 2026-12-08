@@ -488,7 +488,7 @@ class MainWindow(QMainWindow):
         self.results_page = ResultsPage(self.results_library_tab, lambda: self.db)
         self.results_page.report_requested.connect(self.open_run_report)
         self.results_page.folder_requested.connect(self.open_reports_folder)
-        self.tabs.addTab(self.run_tab, "Tools")       # what only Advanced has: PresentMon, any program, plans, tools
+        self.tabs.addTab(self.run_tab, "Measure any game (FPS)")  # PresentMon frame rate of any game or program
         self.tabs.addTab(self.updates_tab, "Updates")                     # the last tab (owner, 2026-10-25)
         # Advanced (owner, plan 4.3): the library settings as rows, then these tabs as cards that open
         from app.ui.advanced_page import AdvancedPage
@@ -1301,6 +1301,22 @@ class MainWindow(QMainWindow):
         self.run_log.setVisible(False)      # notes of the hidden launch table
         layout.addWidget(self.run_log)
         layout.addWidget(self.tools_group, 1)
+        # owner 2026-12-08: only what no other screen has shows here: the frame rate of any game or program.
+        # The automated runs, the tools list and the session row repeat the Tests screen; they keep working hidden
+        # (the Tests and Games screens run through these panels).
+        for i in range(session_row.count()):
+            w = session_row.itemAt(i).widget()
+            if w is not None:
+                w.setVisible(False)
+        self.automation_panel.setVisible(False)
+        self.tools_group.setVisible(False)
+        intro = QLabel("The frame rate of any game or program with PresentMon: a game without a built-in benchmark, "
+                       "or a capture while you play. The five games with a built-in benchmark are on the Games "
+                       "screen.")
+        intro.setWordWrap(True)
+        intro.setProperty("look", "sub")
+        layout.insertWidget(0, intro)
+        layout.addStretch(1)
         return tab
     
     def emergency_stop_all(self):

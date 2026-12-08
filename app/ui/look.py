@@ -23,7 +23,8 @@ def sheet(t: dict = None) -> str:
     return f"""
 QMainWindow, QDialog, QWidget#central, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {t['g']}; }}
 QWidget {{ color: {t['p']}; font-size: 14px; }}
-QDialog#popup {{ border: 1px solid {t['l']}; }}
+QDialog#shade {{ background: transparent; }}
+QFrame#popup {{ border: 1px solid {t['m']}; }}
 QToolTip {{ background: {t['c']}; color: {t['p']}; border: 1px solid {t['l']}; }}
 QFrame[look="card"], QWidget[look="card"] {{ background: {t['c']}; border: 1px solid {t['l']}; border-radius: 10px; }}
 QFrame[look="card"] QLabel, QFrame[look="card"] QCheckBox {{ background: transparent; border: none; }}

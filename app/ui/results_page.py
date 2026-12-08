@@ -106,14 +106,20 @@ class ResultDialog(QDialog):
 
     def __init__(self, title: str, results: List[dict], parent=None):
         super().__init__(parent)
-        # owner 2026-12-08: no Close button: a click outside closes it, the screen behind is dimmed
-        self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
-        self.setAttribute(Qt.WA_NoMouseReplay)      # the click that closes it opens nothing behind (owner)
-        self.setObjectName("popup")
+        # owner 2026-12-08: no Close button; the window covers the whole app, dimmed, and a click on the dim part
+        # closes it, so that click reaches nothing behind (a popup let it through and opened another result)
+        self.setWindowFlags(Qt.Dialog | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_TranslucentBackground)
+        self.setObjectName("shade")
+        self.setModal(True)
         self.setWindowTitle(title)
-        self.resize(760, min(720, 140 + 190 * len(results)))
-        self.shade = None
-        outer = QVBoxLayout(self)
+        self.panel = look.mark(QFrame(), "card")
+        self.panel.setObjectName("popup")
+        self.panel.setFixedSize(760, min(720, 110 + 180 * len(results)))
+        self.panel.mousePressEvent = lambda _e: None     # a click inside keeps it open
+        centre = QVBoxLayout(self)
+        centre.addWidget(self.panel, 0, Qt.AlignCenter)
+        outer = QVBoxLayout(self.panel)
         outer.setContentsMargins(20, 16, 20, 20)
         head = QLabel(title)
         head.setWordWrap(True)
@@ -153,7 +159,7 @@ class ResultDialog(QDialog):
                 t.setContentsMargins(10, 6, 10, 6)
                 t.addWidget(_label(f"Run {n}", "sub"))
                 num = QLabel(_number(v))
-                num.setStyleSheet("font-family: Consolas, monospace; font-weight: bold;")
+                num.setStyleSheet("font-family: Consolas, monospace; font-weight: bold; font-size: 18px;")
                 t.addWidget(num)
                 tiles.addWidget(tile)
             tiles.addStretch(1)
@@ -167,20 +173,17 @@ class ResultDialog(QDialog):
     def showEvent(self, event):
         top = self.parent().window() if self.parent() is not None else None
         if top is not None:
-            self.shade = QWidget(top)           # the screen behind, dimmed while the window is open
-            self.shade.setStyleSheet("background: rgba(0, 0, 0, 150);")
-            self.shade.setGeometry(top.rect())
-            self.shade.show()
-            centre = top.mapToGlobal(top.rect().center())
-            self.move(centre.x() - self.width() // 2, centre.y() - self.height() // 2)
+            self.setGeometry(top.geometry())    # over the whole app window
         super().showEvent(event)
 
-    def hideEvent(self, event):
-        if self.shade is not None:
-            self.shade.hide()
-            self.shade.deleteLater()
-            self.shade = None
-        super().hideEvent(event)
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.fillRect(self.rect(), QColor(0, 0, 0, 150))
+        p.end()
+
+    def mousePressEvent(self, event):
+        if not self.panel.geometry().contains(event.position().toPoint()):
+            self.reject()                       # the click outside closes it and goes nowhere else
 
 
 def counts(tests: List[dict]) -> List[tuple]:
