@@ -76,6 +76,7 @@ Real runs of the app, so far:
 | Laptop | Intel Core Ultra 9 275HX | NVIDIA GeForce RTX 5090 Laptop | Windows 11 |
 | GMKtec NucBox K10 | Intel Core i9-13900HK | Intel Iris Xe | Windows 11 |
 | GEEKOM A5 | AMD Ryzen 7 7730U | AMD Radeon (built in) | Windows 11, Fedora 45 (KDE) |
+| Mini PC | Intel Alder Lake-N | Intel UHD (built in) | Fedora 44 Workstation |
 | Windows on ARM PC | Qualcomm Snapdragon 8cx Gen 3 | Adreno (built in) | Windows 11 on ARM |
 | Radxa Dragon Q8B | Qualcomm SC8280XP | Adreno 690 | Ubuntu 26.04 on ARM (Armbian) |
 
@@ -217,6 +218,7 @@ must stay under the same license, with its source. The benchmark programs the ap
 | لابتوب | Intel Core Ultra 9 275HX | NVIDIA GeForce RTX 5090 Laptop | ويندوز 11 |
 | GMKtec NucBox K10 | Intel Core i9-13900HK | Intel Iris Xe | ويندوز 11 |
 | GEEKOM A5 | AMD Ryzen 7 7730U | AMD Radeon (مدمج) | ويندوز 11، Fedora 45 (KDE) |
+| ميني PC | Intel Alder Lake-N | Intel UHD (مدمج) | Fedora 44 Workstation |
 | جهاز ويندوز على ARM | Qualcomm Snapdragon 8cx Gen 3 | Adreno (مدمج) | ويندوز 11 على ARM |
 | Radxa Dragon Q8B | Qualcomm SC8280XP | Adreno 690 | Ubuntu 26.04 على ARM (Armbian) |
 
