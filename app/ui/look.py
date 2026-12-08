@@ -21,7 +21,7 @@ def tokens() -> dict:
 def sheet(t: dict = None) -> str:
     t = t or tokens()
     return f"""
-QMainWindow, QWidget#central, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {t['g']}; }}
+QMainWindow, QDialog, QWidget#central, QStackedWidget, QScrollArea, QScrollArea > QWidget > QWidget {{ background: {t['g']}; }}
 QWidget {{ color: {t['p']}; font-size: 14px; }}
 QToolTip {{ background: {t['c']}; color: {t['p']}; border: 1px solid {t['l']}; }}
 QFrame[look="card"], QWidget[look="card"] {{ background: {t['c']}; border: 1px solid {t['l']}; border-radius: 10px; }}
@@ -66,6 +66,9 @@ QPushButton[look="link"]:hover {{ text-decoration: underline; }}
 QPushButton[look="pill"] {{ background: {t['c']}; color: {t['p']}; border: 1px solid {t['l']}; border-radius: 13px;
                             padding: 4px 12px; }}
 QPushButton[look="pill"]:checked {{ border-color: {t['p']}; background: {t['l']}; }}
+QPushButton[look="seg"] {{ background: transparent; border: 1px solid {t['l']}; color: {t['m']};
+                           padding: 3px 10px; font-size: 12px; border-radius: 11px; }}
+QPushButton[look="seg"]:checked {{ background: {t['l']}; color: {t['p']}; }}
 QPushButton[look="small"] {{ padding: 2px 10px; font-size: 12px; }}
 QCheckBox::indicator {{ width: 14px; height: 14px; border: 1.5px solid {t['m']}; border-radius: 4px;
                         background: transparent; }}
@@ -73,6 +76,7 @@ QCheckBox::indicator:checked {{ background: {t['a']}; border-color: {t['a']}; }}
 QCheckBox::indicator:disabled {{ border-color: {t['l']}; }}
 QComboBox, QLineEdit, QSpinBox {{ background: {t['b']}; color: {t['p']}; border: 1px solid {t['l']};
                                   border-radius: 6px; padding: 4px 10px; }}
+QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox QAbstractItemView {{ background: {t['c']}; color: {t['p']}; border: 1px solid {t['l']};
                                selection-background-color: {t['l']}; }}
 QTreeWidget, QTableWidget, QListWidget, QTextEdit {{ background: {t['c']}; border: 1px solid {t['l']};

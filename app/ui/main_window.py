@@ -351,7 +351,7 @@ class MainWindow(QMainWindow):
         screen = QApplication.primaryScreen()
         if screen is not None:
             room = screen.availableGeometry()
-            self.resize(min(1500, int(room.width() * 0.92)), min(960, int(room.height() * 0.92)))
+            self.resize(min(1500, int(room.width() * 0.92)), min(860, int(room.height() * 0.9)))
         
         # Build UI layout
         self._init_ui()
@@ -430,7 +430,19 @@ class MainWindow(QMainWindow):
         about.setCheckable(True)
         about.clicked.connect(lambda checked=False: self.show_page("about"))
         self.nav_buttons["about"] = about
-        header_layout.addWidget(self.theme_box)         # owner 2026-12-08: Light / Dark / System in the top bar
+        # owner 2026-12-08: Light / Dark / System in the top bar, as three small pills (no old-style arrow)
+        self.theme_box.hide()                           # kept: it holds the choice and saves it
+        self.theme_pills = {}
+        for i in range(self.theme_box.count()):
+            pill = look.mark(QPushButton(self.theme_box.itemText(i)), "seg")
+            pill.setCheckable(True)
+            pill.setChecked(i == self.theme_box.currentIndex())
+            pill.clicked.connect(lambda checked=False, n=i: self.theme_box.setCurrentIndex(n))
+            self.theme_pills[i] = pill
+            header_layout.addWidget(pill)
+        self.theme_box.currentIndexChanged.connect(
+            lambda n: [p.setChecked(i == n) for i, p in self.theme_pills.items()])
+        header_layout.addSpacing(10)
         header_layout.addWidget(about)
         
         main_layout.addWidget(header_frame)

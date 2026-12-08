@@ -11,7 +11,7 @@ from typing import Callable, List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
+from PySide6.QtWidgets import (QCompleter, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.ui import look
@@ -65,8 +65,8 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
                 t = _Test(one_test(export, name))
                 tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
                               "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"],
-                              "runs": runs_text([float(r["score"]) for r in t.done], t.unit, t.cv,
-                                                len(t.warmups))})
+                              "scores": [float(r["score"]) for r in t.done], "cv": t.cv,
+                              "warmups": len(t.warmups)})
                 kind = KIND.get(t.kind.lower(), t.kind[:1].upper() + t.kind[1:])
                 if kind and kind not in kinds:
                     kinds.append(kind)
@@ -77,19 +77,6 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
     return out
 
 
-def runs_text(scores: List[float], unit: str, cv: Optional[float] = None, warmups: int = 0) -> str:
-    """Owner 2026-12-08: a click on a result says how often it ran and what each run gave."""
-    if not scores:
-        return "No run with a score."
-    text = f"{len(scores)} run{'s' if len(scores) != 1 else ''}: " + " · ".join(_number(v) for v in scores)
-    text += f" {unit}".rstrip()
-    if cv is not None and len(scores) > 1:
-        text += f" · spread {cv:.1f}%"
-    if warmups:
-        text += f" · {warmups} warm-up{'s' if warmups != 1 else ''} not counted"
-    return text
-
-
 def runs_stamp(db):
     """What changes when a run adds or changes results: the newest result's id and how many there are."""
     try:
@@ -98,6 +85,81 @@ def runs_stamp(db):
         return tuple(cur.fetchone())
     except Exception:
         return None
+
+
+def plain_words(scores: List[float], cv: Optional[float]) -> str:
+    """One sentence anyone understands: how often it ran and whether the runs agree."""
+    if not scores:
+        return "No run gave a score."
+    if len(scores) == 1:
+        return "It ran once. Run it again to be sure of the number."
+    if cv is None:
+        return f"It ran {len(scores)} times."
+    if cv <= 3:
+        return f"It ran {len(scores)} times and the runs agree: they differ by {cv:.1f}%."
+    return f"It ran {len(scores)} times and the runs differ by {cv:.1f}%: use the number with care."
+
+
+class ResultDialog(QDialog):
+    """Owner 2026-12-08: a click on a result opens a window of simple cards: each result, its value, how often it
+    ran, what each run gave, in plain words. results: [{when, who, value, unit, word, scores, cv, warmups}]."""
+
+    def __init__(self, title: str, results: List[dict], parent=None):
+        super().__init__(parent)
+        self.setWindowTitle(title)
+        self.resize(760, min(720, 200 + 190 * len(results)))
+        outer = QVBoxLayout(self)
+        head = QLabel(title)
+        head.setWordWrap(True)
+        head.setStyleSheet("font-weight: bold; font-size: 17px;")
+        outer.addWidget(head)
+        if len(results) > 1:
+            outer.addWidget(_label(f"{len(results)} results, newest first.", "sub"))
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        col = QVBoxLayout(body)
+        col.setContentsMargins(0, 0, 0, 0)
+        self.cards = []
+        for r in results:
+            card = look.mark(QFrame(), "card")
+            box = QVBoxLayout(card)
+            box.setContentsMargins(16, 12, 16, 12)
+            top = QHBoxLayout()
+            top.addWidget(_label(" · ".join(x for x in (r.get("when"), r.get("who")) if x), "sub"), 1)
+            if r.get("word"):
+                top.addWidget(_label(r["word"], "", tone=TONE.get(r.get("level"), "")))
+            box.addLayout(top)
+            value = QLabel(f'<span style="font-size:26px; font-weight:bold; font-family:Consolas,monospace">'
+                           f'{r["value"]}</span> <span style="color:{MUTED}">{r.get("unit") or ""}</span>')
+            box.addWidget(value)
+            words = plain_words(r.get("scores") or [], r.get("cv"))
+            if r.get("warmups"):
+                words += f" {r['warmups']} warm-up run{'s' if r['warmups'] != 1 else ''} came first and "                          f"{'are' if r['warmups'] != 1 else 'is'} not counted."
+            said = QLabel(words)
+            said.setWordWrap(True)
+            box.addWidget(said)
+            tiles = QHBoxLayout()
+            for n, v in enumerate(r.get("scores") or [], 1):
+                tile = look.mark(QFrame(), "tile")
+                t = QVBoxLayout(tile)
+                t.setContentsMargins(10, 6, 10, 6)
+                t.addWidget(_label(f"Run {n}", "sub"))
+                num = QLabel(_number(v))
+                num.setStyleSheet("font-family: Consolas, monospace; font-weight: bold;")
+                t.addWidget(num)
+                tiles.addWidget(tile)
+            tiles.addStretch(1)
+            box.addLayout(tiles)
+            col.addWidget(card)
+            self.cards.append(words)
+        col.addStretch(1)
+        area.setWidget(body)
+        outer.addWidget(area, 1)
+        close = QPushButton("Close")
+        close.clicked.connect(self.accept)
+        outer.addWidget(close, 0, Qt.AlignRight)
 
 
 def counts(tests: List[dict]) -> List[tuple]:
@@ -236,7 +298,8 @@ class RunCard(QFrame):
         rows = QGridLayout(self.body)
         rows.setContentsMargins(0, 6, 0, 0)
         rows.setColumnStretch(0, 1)
-        self.words, self.details = [], []
+        self.words = []
+        self.show_dialog = lambda d: d.exec()
         self.body.mousePressEvent = lambda _e: None     # a click inside the open run keeps it open
         for n, t in enumerate(run["tests"]):
             name = _label(f'{t["name"]} <span style="color:{MUTED}">{t["detail"]}</span>' if t["detail"]
@@ -246,23 +309,24 @@ class RunCard(QFrame):
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             word = _label(LEVEL.get(t["level"], t["level"]), "", tone=TONE[t["level"]])
             self.words.append(word.text())
-            more = _label(t.get("runs") or "", "sub")
-            more.setVisible(False)
-            more.setWordWrap(True)
-            self.details.append(more)
-            for w in (name, value, word):       # a click on the result: how often it ran, each run's value
-                w.mousePressEvent = lambda _e, m=more: m.setVisible(not m.isVisible())
-            rows.addWidget(name, 2 * n, 0)
-            rows.addWidget(value, 2 * n, 1)
-            rows.addWidget(word, 2 * n, 2)
-            rows.addWidget(_link("Report ›", self.ask_report), 2 * n, 3)
-            rows.addWidget(more, 2 * n + 1, 0, 1, 4)
+            for w in (name, value, word):       # a click on the result: a window with its runs (owner)
+                w.setCursor(Qt.PointingHandCursor)
+                w.mousePressEvent = lambda _e, x=t: self.show_result(x)
+            rows.addWidget(name, n, 0)
+            rows.addWidget(value, n, 1)
+            rows.addWidget(word, n, 2)
+            rows.addWidget(_link("Report ›", self.ask_report), n, 3)
         rows.setColumnMinimumWidth(2, 120)
         self.body.setVisible(opened)
         box.addWidget(self.body)
 
     def ask_report(self):
         self.report(self.run["id"])
+
+    def show_result(self, t: dict):
+        title = t["name"] + (f" {t['detail']}" if t.get("detail") else "")
+        self.show_dialog(ResultDialog(title, [{**t, "when": self.run["when"], "who": "This PC",
+                                                "word": LEVEL.get(t["level"], t["level"])}], self))
 
     def mousePressEvent(self, event):
         self.body.setVisible(not self.body.isVisible())
@@ -278,6 +342,7 @@ class ResultsPage(QWidget):
         self.library, self.db_fn = library, db_fn       # the library tab reads the index (load) and keeps it
         self.kind, self.opened, self.chosen, self.rank_key = "system", None, [], None
         self._search_text = ""
+        self.show_dialog = lambda d: d.exec()
         self.run_cards: List[RunCard] = []
         layout = QVBoxLayout(self)
         layout.setSpacing(12)
@@ -489,30 +554,32 @@ class ResultsPage(QWidget):
             newest = results[0]
             title = QLabel(test)
             title.setStyleSheet("font-weight: bold;")
-            title.setCursor(Qt.PointingHandCursor)
-            rows.addWidget(title, 2 * n, 0)
+            title.setWordWrap(True)             # a long name wraps; the value and date stay in view
+            rows.addWidget(title, n, 0)
             value = QLabel(newest["result"])
             value.setStyleSheet("font-family: Consolas, monospace;")
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            rows.addWidget(value, 2 * n, 1)
-            rows.addWidget(_label(newest["date"][:10], "sub"), 2 * n, 2)
+            rows.addWidget(value, n, 1)
+            rows.addWidget(_label(newest["date"][:10], "sub"), n, 2)
             pkg = by_id.get(newest["package_id"])
             if pkg is not None and not newest["stress"]:
                 rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg): self.rank_by(k)),
-                               2 * n, 3)
-            lines = []                          # owner 2026-12-08: a click shows every result and its runs
-            for r in results:
+                               n, 3)
+            shown = []                          # owner 2026-12-08: a click opens a window of its results and runs
+            for r in results[:8]:
                 q = by_id.get(r["package_id"]) or {}
                 res = q.get("result") or {}
-                lines.append(f"{r['date']} · {r['result']} · " + runs_text(
-                    [float(v) for v in res.get("scores") or [] if v is not None], (q.get("test") or {}).get("unit")
-                    or "", res.get("cv_percent")) + (f" · {r['pc']}" if r.get("pc") else ""))
-            more = _label("\n".join(lines), "sub")
-            more.setWordWrap(True)
-            more.setVisible(False)
+                mean = res.get("mean")
+                shown.append({"when": r["date"], "who": r.get("pc") or "",
+                              "value": _number(mean) if mean is not None else r["result"],
+                              "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
+                              "word": res.get("trust") or "", "level": "",
+                              "scores": [float(v) for v in res.get("scores") or [] if v is not None],
+                              "cv": res.get("cv_percent")})
             for w in (title, value):
-                w.mousePressEvent = lambda _e, m=more: m.setVisible(not m.isVisible())
-            rows.addWidget(more, 2 * n + 1, 0, 1, 4)
+                w.setCursor(Qt.PointingHandCursor)
+                w.mousePressEvent = lambda _e, t=f"{test} · {part['name']}", x=shown: self.show_dialog(
+                    ResultDialog(t, x, self))
         col.addWidget(card)
 
     # ---- Compare -----------------------------------------------------------------------------------------------

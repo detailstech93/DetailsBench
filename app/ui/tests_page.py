@@ -246,9 +246,13 @@ class TestsPage(QWidget):
         for b in (self.all_btn, self.missing_btn, self.clear_btn, self.install_btn, self.rescan_btn):
             bar.addWidget(b)
         bar.addStretch(1)
-        bar.addWidget(self.show_all)
+        ticks = QHBoxLayout()               # owner 2026-12-08: the two ticks on one line, above the buttons
+        ticks.addWidget(self.shutdown_box)
+        ticks.addSpacing(24)
+        ticks.addWidget(self.show_all)
+        ticks.addStretch(1)
+        bl.addLayout(ticks)
         bl.addLayout(bar)
-        bl.addWidget(self.shutdown_box)
         layout.addWidget(self.buttons_box)
 
         # owner, 2026-10-20: while the app scans the PC for tests nothing starts, and the screen says so

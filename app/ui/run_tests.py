@@ -150,8 +150,9 @@ class PresetBox(QGroupBox):
             self.which.addItem(name, app_id)
         self.same_note = grey("Every ticked game gets these values where it has them. Untick to give each game its "
                               "own.")
+        self.same_note.setParent(self)      # not a window of its own when it is not laid out (one game)
         self.pills: List[QPushButton] = []
-        self.pills_row = QWidget()
+        self.pills_row = QWidget(self)
         pr = QHBoxLayout(self.pills_row)
         pr.setContentsMargins(0, 0, 0, 0)
         pr.addWidget(grey("Settings of"))
@@ -317,8 +318,9 @@ class PresetBox(QGroupBox):
     def _target_changed(self, *_):
         one = self._one()
         self.which.setEnabled(not one)
-        self.same_note.setVisible(one)
-        self.pills_row.setVisible(not one)
+        laid = self.page and len(self.games) > 1    # both are laid out only on the Games screen with 2+ games
+        self.same_note.setVisible(one and laid)
+        self.pills_row.setVisible(not one and laid)
         for i, pill in enumerate(self.pills):
             pill.setChecked(i == self.which.currentIndex())
         self.which_name.setText(f"<b>{self.which.currentText()}</b> &nbsp;·&nbsp; click another game above for "

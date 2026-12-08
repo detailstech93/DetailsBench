@@ -1072,3 +1072,16 @@ def test_the_run_line_and_a_games_last_result_read_as_in_the_mock_up():
     assert progress_line(state) == "Running Blender... · run 2 of 3 · test 3 of 8"
     assert progress_line(RunState(True, 0, None, "Downloading")) == "Downloading"
     assert last_result(None, "rdr2") is None                    # no database: no result shown, no error
+
+
+def test_a_clicked_result_opens_simple_cards_in_plain_words(qapp):
+    """Owner 2026-12-08: a click on a result opens a window: its value, how often it ran, each run, plain words."""
+    from app.ui.results_page import ResultDialog, plain_words
+    assert plain_words([166, 165, 161], 1.7) == "It ran 3 times and the runs agree: they differ by 1.7%."
+    assert plain_words([1, 2], 9.5).endswith("use the number with care.")
+    assert plain_words([5], None).startswith("It ran once")
+    d = ResultDialog("7-Zip", [{"when": "3 Dec", "value": "164", "unit": "GIPS", "scores": [166, 165, 161],
+                                "cv": 1.7, "warmups": 1}])
+    assert d.cards[0].endswith("1 warm-up run came first and is not counted.")
+    d.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)

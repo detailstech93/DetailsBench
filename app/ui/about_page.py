@@ -25,11 +25,11 @@ HOW_WE_TEST = (
 
 
 def _card(title: str) -> tuple:
-    card = QFrame()
-    card.setFrameShape(QFrame.StyledPanel)
+    from app.ui import look
+    card = look.mark(QFrame(), "card")              # the same greys as every screen (owner 2026-12-08)
     box = QVBoxLayout(card)
-    head = QLabel(title.upper())
-    head.setStyleSheet("color: palette(placeholder-text); font-weight: bold; letter-spacing: 1px;")
+    box.setContentsMargins(18, 14, 18, 14)
+    head = look.mark(QLabel(title.upper()), "h2")
     box.addWidget(head)
     return card, box
 
@@ -49,13 +49,10 @@ class AboutPage(QWidget):
         if open_link is None:
             from app.ui.links import open_link
         self.open_link = open_link
+        from app.ui import look
         layout = QVBoxLayout(self)
-        head = QLabel("About")
-        font = QFont()
-        font.setPointSize(16)
-        font.setBold(True)
-        head.setFont(font)
-        layout.addWidget(head)
+        layout.setSpacing(10)
+        layout.addWidget(look.mark(QLabel("About"), "h1"))
         row = QHBoxLayout()
         channel, box = _card("Details Tech")
         for line in CHANNEL:
@@ -72,7 +69,7 @@ class AboutPage(QWidget):
         links.addStretch(1)
         box.addLayout(links)
         version = QLabel(f"Version {__version__}-beta")
-        version.setStyleSheet("color: palette(placeholder-text);")
+        version.setProperty("look", "sub")
         box.addWidget(version)
         box.addStretch(1)
         how, hbox = _card("How we test")
