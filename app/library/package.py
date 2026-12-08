@@ -123,6 +123,21 @@ def _display_name(manifest: Mapping, test_id: str) -> str:
     return entry.get("display_name") or test_id
 
 
+def _efficiency(group, unit, measured) -> list:
+    """Plan 3.2: work per watt of the tested part and the whole PC, from each run's own power (app/efficiency.py)."""
+    from app import efficiency as eff
+    from app.test_report import IDLE_LOAD, _value
+    if unit is None:
+        return []
+    loads = [_value(r, "tel_gpu0_load_avg") for r in measured]
+    loads = [v for v in loads if v is not None]
+    try:
+        return eff.efficiency(group, unit, measured, _value,
+                              gpu_idle=bool(loads) and max(loads) < IDLE_LOAD)
+    except Exception:
+        return []
+
+
 def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]] = lambda test_id: None,
                    now: Optional[str] = None) -> Tuple[List[dict], List[Tuple[str, str]]]:
     """(packages, [(test id, why it is left out)]) for one session. A test with no measured run, one the library
@@ -186,6 +201,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         stats = (summary or {}).get("stats") or {}
         cv = stats.get("cv_percent")
         units = {r.get("unit") for r in measured}
+        unit = units.pop() if len(units) == 1 else None
         fingerprint = (hashlib.sha256(json.dumps({"test": test_id, **group_of}, sort_keys=True,
                                                  default=str).encode()).hexdigest()[:16] if group == "game"
                        else fingerprint_of(test_id, settings))
@@ -198,7 +214,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                    "system_key": (system_part(hw) or {}).get("part_key")},
             "session": {k: session.get(k) for k in ("id", "name", "created_at")},
             "test": {"id": test_id, "name": name, "group": group, "version": measured[0].get("benchmark_version"),
-                     "unit": units.pop() if len(units) == 1 else None, "settings": settings,
+                     "unit": unit, "settings": settings,
                      "fingerprint": fingerprint},
             "attribution": attr,
             "run": run_context(manifest, hw, ai_run, note),
@@ -209,7 +225,8 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "noisy": cv is not None and cv > NOISY_CV,
                        "scores": [r["score"] for r in measured],
                        "measured_at": [r.get("timestamp") for r in measured],
-                       "metrics": (export.get("metric_summaries") or {}).get(test_id) or {}},
+                       "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
+                       "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2
         }
         curves = work_curves(measured)
         if curves:

@@ -16,7 +16,7 @@ from typing import Dict, List, Mapping, Optional
 from app.library import games, view
 from app.library.package import fingerprint_of
 
-LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes"}       # time to finish: less is faster
+LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
 SKIP_KINDS = {"info", "stress"}                                          # text and load checks: no score to line up
 SET_ASIDE = ("WSL", "virtual machine", "emulated", "on battery")        # never in a ranking (owner, 2026-10-21)
 # A stress test is compared by the power it drew (owner, 2026-10-27): its own score is a load check. No part is
@@ -34,11 +34,20 @@ def _metric(p: Mapping, name: str) -> Optional[float]:
 
 
 def power(results: List[Mapping]) -> List[Mapping]:
-    """The results, each stress test followed by one result per power reading it has (in memory only)."""
+    """The results, each stress test followed by one result per power reading it has, any other test by one per
+    efficiency it has (plan 3.2; in memory only)."""
     out = []
     for p in results:
         out.append(p)
-        if p["attribution"].get("kind") != "stress" or p.get("deleted"):
+        if p.get("deleted"):
+            continue
+        if p["attribution"].get("kind") != "stress":
+            for e in p["result"].get("efficiency") or []:
+                label = f'{"energy" if e["lower"] else "per watt"}, {e["part"]}'
+                out.append(dict(p, attribution=dict(p["attribution"], kind="efficiency",
+                                                    test_id=f"{_test_key(p)[0]}:{label}"),
+                                test=dict(p["test"], name=f"{_test_name(p)}: {label}", unit=e["unit"]),
+                                result=dict(p["result"], mean=e["value"], noisy=False)))
             continue
         values = [(label, _metric(p, name)) for name, label in POWER]
         cpu, gpu = values[0][1], values[2][1]

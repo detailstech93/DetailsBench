@@ -517,6 +517,22 @@ def _charts(t: _Test) -> str:
 
 # ---------------------------------------------------------------- PC, summary, folded parts
 
+def _efficiency(t: _Test) -> str:
+    """Plan 3.2: the work per watt of the tested part (and the whole PC with a smart plug), the middle of the runs
+    (app/efficiency.py says how and when there is no number)."""
+    from app import efficiency as eff
+    found = eff.efficiency(t.kind, t.unit, t.done, _value, gpu_idle=t.idle("gpu"))
+    if not found:
+        return ""
+    rows = "".join(
+        f'<tr><td>{"Energy" if e["lower"] else "Per watt"}, {esc(e["part"])}</td>'
+        f'<td class="n"><b>{esc(eff.text(e))}</b></td>'
+        f'<td class="sub">{e["watts"]:.0f} W average · {"less is better" if e["lower"] else "more is better"}</td></tr>'
+        for e in found)
+    return ('<details open><summary>Efficiency <span class="r">the middle of the runs; the power at rest is '
+            'included</span></summary><div class="in"><table>' + rows + "</table></div></details>")
+
+
 def _pc(t: _Test) -> str:
     items = [i for i in t.items if not (t.kind in NO_GPU_KINDS and str(i.get("name")).startswith("Driver settings"))]
     rows = "".join(f'<tr><td>{esc(i.get("name"))}</td><td>{esc(i.get("value"))}</td>'
@@ -893,14 +909,14 @@ def render_test_report(export: Mapping) -> str:
     t = _Test(export)
     session = export.get("session") or {}
     if t.kind == "game":            # a game (owner's mock-up, 2026-12-07)
-        body = (_game_header(t) + _why(t) + _runs(t) + _charts(t).replace('class="tchart"', 'class="tchart wide"', 1)
+        body = (_game_header(t) + _why(t) + _runs(t) + _efficiency(t) + _charts(t).replace('class="tchart"', 'class="tchart wide"', 1)
                 + _game_settings(t) + _pc(t) + _game_shots(t) + _game_lows(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     elif t.kind == "stress" and t.done:      # its own layout (owner's mock-up, 2026-12-07)
         from app.stress_report import render_body
         body = render_body(t)
     else:
-        body = (_header(t) + _why(t) + _runs(t) + _charts(t) + _pc(t)
+        body = (_header(t) + _why(t) + _runs(t) + _efficiency(t) + _charts(t) + _pc(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
