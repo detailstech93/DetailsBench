@@ -1,0 +1,235 @@
+"""Battery test (plan 3.3, owner 2026-12-08): how long a laptop lasts on its battery.
+
+Method (researched 2026-12-03, vault "Review - status and ideas (2026-12-03)"):
+- Microsoft's battery-life rules: start at 95 % or more on the battery, run a fixed workload, stop at 75 % and
+  work out the full time from the energy used; at least 3 runs with a spread (CV) under 5 % to trust the number.
+  The full run until the laptop shuts down is done once (as reviewers do) and says so.
+- The work (MobileMark / the "developer day" idea): a fixed round of work every ROUND_SECONDS, idle in between, so
+  a faster laptop finishes its round sooner and is not punished for it; the round's own time is kept too
+  (performance on battery).
+- The battery is read every SAMPLE_SECONDS (charge in mWh, drain in mW, %) and each line is written to the log
+  and flushed to disk at once: a full run's result survives the shutdown and is read after the restart.
+- Conditions: on the battery, 95 % or more at the start; the screen brightness is recorded (no meter: in % only);
+  the screen and the PC are kept awake by the app (app/automation/awake.py), never by changing a setting.
+"""
+
+import hashlib
+import json
+import os
+import random
+import statistics
+import subprocess
+import sys
+import threading
+import time
+import zlib
+from datetime import datetime
+from pathlib import Path
+from typing import Callable, List, Optional
+
+from app.telemetry import battery
+
+QUICK, FULL = "quick", "full"
+START_AT = 95.0
+QUICK_END = 75.0
+ROUND_SECONDS = 600
+SAMPLE_SECONDS = 30
+TRUSTED_RUNS = 3
+TRUSTED_CV = 5.0
+FOLDER = "battery"
+REACHED = "reached 75 %"
+_DATA = (b"The quick brown fox jumps over the lazy dog. " * 50000) + random.Random(7).randbytes(2_000_000)
+
+
+def folder(data_dir) -> Path:
+    return Path(data_dir) / FOLDER
+
+
+def work_round(loops: int = 60) -> float:
+    """One fixed round of work (compress, check, hash the same 4 MB): the seconds it took."""
+    start = time.perf_counter()
+    for _ in range(loops):
+        packed = zlib.compress(_DATA, 6)
+        assert zlib.decompress(packed) == _DATA
+        hashlib.sha256(_DATA).digest()
+    return time.perf_counter() - start
+
+
+def brightness(platform: str = sys.platform, run=subprocess.run, root: str = "/sys/class/backlight") -> Optional[int]:
+    """The built-in screen's brightness in %, None when it cannot be read."""
+    try:
+        if platform == "win32":
+            out = run(["powershell", "-NoProfile", "-Command",
+                       "(Get-CimInstance -Namespace root/wmi -ClassName WmiMonitorBrightness).CurrentBrightness"],
+                      capture_output=True, text=True, timeout=15)
+            return int(out.stdout.split()[0])
+        for dev in sorted(Path(root).glob("*")):
+            now = int((dev / "actual_brightness").read_text().strip())
+            top = int((dev / "max_brightness").read_text().strip())
+            if top:
+                return round(100 * now / top)
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+class BatteryTest:
+    """One run; run() in a thread, stop() from the screen; status is what the screen shows."""
+
+    def __init__(self, data_dir, mode: str, read: Callable[[], Optional[dict]] = battery.state,
+                 work: Callable[[], float] = work_round, clock: Callable[[], float] = time.monotonic,
+                 now: Callable[[], datetime] = datetime.now, awake=None, light: Callable[[], Optional[int]] = brightness,
+                 wait: Optional[Callable[[float], object]] = None):
+        self.data_dir, self.mode, self.read, self.work, self.clock, self.now = data_dir, mode, read, work, clock, now
+        self.light = light
+        self.awake = awake
+        self.stopping = threading.Event()
+        self.wait = wait or self.stopping.wait
+        self.path: Optional[Path] = None
+        self.status = {"percent": None, "seconds": 0, "rounds": 0, "watts": None, "ended": None}
+
+    def problems(self) -> List[str]:
+        s = self.read()
+        if s is None:
+            return ["No battery found: this test is for laptops and tablets."]
+        out = []
+        if not s.get("discharging"):
+            out.append("Unplug the charger: the test runs on the battery.")
+        if s.get("percent") is None:
+            out.append("The battery's charge cannot be read.")
+        elif s["percent"] < START_AT:
+            out.append(f"Charge to {START_AT:.0f} % or more first (now {s['percent']:.0f} %), then unplug.")
+        return out
+
+    def _write(self, f, line: dict):
+        f.write(json.dumps(line) + "\n")
+        f.flush()
+        os.fsync(f.fileno())                # the line is on disk before the PC can shut down
+
+    def stop(self):
+        self.stopping.set()
+
+    def run(self):
+        from app.automation.awake import keep_awake
+        out = folder(self.data_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        self.path = out / f"battery_{self.now().strftime('%Y%m%d_%H%M%S')}.jsonl"
+        first = self.read() or {}
+        with (self.awake or keep_awake)(), open(self.path, "a", encoding="utf-8") as f:
+            self._write(f, {"kind": "start", "mode": self.mode, "started": self.now().isoformat(timespec="seconds"),
+                            "brightness": self.light(), "full_mwh": first.get("full_mwh"),
+                            "design_mwh": first.get("design_mwh"), "round_seconds": ROUND_SECONDS})
+            t0 = self.clock()
+            next_sample = next_round = 0.0
+            reason = None
+            while reason is None:
+                t = self.clock() - t0
+                if self.stopping.is_set():
+                    reason = "stopped"
+                    break
+                if t >= next_sample:
+                    s = self.read() or {}
+                    self._write(f, {"kind": "sample", "t": round(t, 1), "percent": s.get("percent"),
+                                    "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw")})
+                    self.status.update(percent=s.get("percent"), seconds=t,
+                                       watts=s["rate_mw"] / 1000.0 if s.get("rate_mw") else None)
+                    next_sample += SAMPLE_SECONDS
+                    if not s.get("discharging"):
+                        reason = "the charger was plugged in"
+                    elif self.mode == QUICK and s.get("percent") is not None and s["percent"] <= QUICK_END:
+                        reason = REACHED
+                    if reason:
+                        break
+                if t >= next_round:
+                    took = self.work()
+                    self._write(f, {"kind": "round", "t": round(t, 1), "seconds": round(took, 3)})
+                    self.status["rounds"] += 1
+                    next_round += ROUND_SECONDS
+                self.wait(max(0.0, min(next_sample, next_round) - (self.clock() - t0)))
+            self._write(f, {"kind": "end", "t": round(self.clock() - t0, 1), "reason": reason})
+        self.status["ended"] = reason
+
+
+def read_log(path) -> List[dict]:
+    lines = []
+    try:
+        for raw in Path(path).read_text(encoding="utf-8").splitlines():
+            try:
+                lines.append(json.loads(raw))
+            except ValueError:
+                continue                    # a line cut by the shutdown
+    except OSError:
+        return []
+    return lines
+
+
+def summarize(lines: List[dict]) -> Optional[dict]:
+    """A run's result; done is False when it did not end the way its mode needs (stopped, charger in)."""
+    start = next((x for x in lines if x.get("kind") == "start"), None)
+    samples = [x for x in lines if x.get("kind") == "sample" and isinstance(x.get("percent"), (int, float))]
+    if start is None or len(samples) < 2:
+        return None
+    end = next((x for x in lines if x.get("kind") == "end"), None)
+    mode = start.get("mode")
+    first, last = samples[0], samples[-1]
+    hours = (last["t"] - first["t"]) / 3600.0
+    used_pct = first["percent"] - last["percent"]
+    if hours <= 0 or used_pct <= 0:
+        return None
+    if mode == QUICK:
+        done = bool(end) and end.get("reason") == REACHED
+        why = end.get("reason") if end else "the app or the PC stopped before 75 %"
+    else:
+        done = end is None or end.get("reason") not in ("stopped", "the charger was plugged in")
+        why = "ran until the laptop shut down" if end is None else end.get("reason")
+    used_wh = ((first["mwh"] - last["mwh"]) / 1000.0
+               if isinstance(first.get("mwh"), (int, float)) and isinstance(last.get("mwh"), (int, float)) else None)
+    rates = [x["rate_mw"] for x in samples if x.get("rate_mw")]
+    watts = used_wh / hours if used_wh else (statistics.median(rates) / 1000.0 if rates else None)
+    full_wh = start["full_mwh"] / 1000.0 if start.get("full_mwh") else None
+    if mode == QUICK:
+        # the whole battery at the same drain: its energy over the watts, else the % used scaled to 100 %
+        life = full_wh / watts if full_wh and watts else hours * 100.0 / used_pct
+    else:
+        life = hours
+    rounds = [x["seconds"] for x in lines if x.get("kind") == "round"]
+    design = start.get("design_mwh")
+    return {"mode": mode, "started": start.get("started"), "done": done, "why": why, "hours": life,
+            "measured_hours": hours, "used_percent": used_pct, "used_wh": used_wh, "watts": watts,
+            "drain_per_hour": used_pct / hours, "rounds": len(rounds),
+            "round_seconds": statistics.median(rounds) if rounds else None,
+            "wear_percent": 100.0 * (1 - start["full_mwh"] / design) if design and start.get("full_mwh") else None,
+            "brightness": start.get("brightness")}
+
+
+def results(data_dir, skip: Optional[Path] = None) -> List[dict]:
+    """Every run's result, newest first (a run still going is skipped)."""
+    out = []
+    for path in sorted(folder(data_dir).glob("battery_*.jsonl"), reverse=True):
+        if skip is not None and path == skip:
+            continue
+        r = summarize(read_log(path))
+        if r:
+            out.append(dict(r, file=path.name))
+    return out
+
+
+def trust(found: List[dict]) -> Optional[str]:
+    """The last 3 finished quick runs at one brightness: 'trusted' when their times are within 5 % (CV)."""
+    quick = [r for r in found if r["mode"] == QUICK and r["done"]]
+    if not quick:
+        return None
+    same = [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:TRUSTED_RUNS]
+    if len(same) < TRUSTED_RUNS:
+        return f"{len(same)} of {TRUSTED_RUNS} quick runs: run it {TRUSTED_RUNS - len(same)} more to trust it"
+    hours = [r["hours"] for r in same]
+    cv = 100.0 * statistics.stdev(hours) / statistics.mean(hours)
+    average = statistics.mean(hours)
+    if cv <= TRUSTED_CV:
+        return f"Trusted: {average:.1f} h, the last 3 quick runs within {cv:.1f} %"
+    return f"Not trusted yet: the last 3 quick runs vary {cv:.1f} % (5 % or less needed); run it again"
+
+
+def hours_text(h: float) -> str:
+    minutes = round(h * 60)
+    return f"{minutes // 60} h {minutes % 60:02d} min"

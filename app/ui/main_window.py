@@ -508,6 +508,7 @@ class MainWindow(QMainWindow):
         self.tests_page.unqueue_requested.connect(
             lambda entry: __import__("app.ui.run_tests", fromlist=["x"]).unqueue(self, entry))
         self.tests_page.run_plan_requested.connect(self.run_saved_plan)
+        self.tests_page.battery_requested.connect(self.battery_test)
         self.tests_page.ai_models_requested.connect(self.edit_ai_models)
         from app.ui.remote_control import RemoteControl
         self.last_report_path = None           # the last report written from the Tests screen (remote page)
@@ -765,6 +766,11 @@ class MainWindow(QMainWindow):
             return                              # restarting as administrator: this window closes
         RemoteDialog(self.remote, self).exec()
         self.tests_page.show_remote(self.remote.running())
+
+    def battery_test(self):
+        """The battery test window (plan 3.3, app/battery_test.py)."""
+        from app.ui.battery_dialog import BatteryDialog
+        BatteryDialog(self, self.frame_panel.data_dir).exec()
 
     def run_saved_plan(self, path=None):
         """Run the same tests with the same numbers as a saved plan (app/experiment.py)."""

@@ -176,6 +176,7 @@ class TestsPage(QWidget):
     run_requested = Signal(list)      # [TestEntry], all can_run()
     run_all_requested = Signal(list)  # every entry shown (app/ui/run_all.py offers the installs first)
     run_plan_requested = Signal()     # "Run a saved plan..." (app/experiment.py)
+    battery_requested = Signal()      # "Battery test..." (app/battery_test.py, plan 3.3)
     ai_models_requested = Signal()    # "AI models..." (app/ui/ai_models_dialog.py)
     remote_requested = Signal()       # "Remote: ON/OFF..." (app/ui/remote_control.py)
     admin_requested = Signal()        # "Restart as administrator" (app/ui/admin_restart.py)
@@ -347,6 +348,10 @@ class TestsPage(QWidget):
         self.run_plan_btn.setToolTip("Every run from this screen is saved as a plan (tests, runs, warm-ups, pause, "
                                      "game settings). Pick one to run the same again.")
         self.run_plan_btn.clicked.connect(lambda: self.blocked() or self.run_plan_requested.emit())
+        self.battery_btn = QPushButton("Battery test...")
+        self.battery_btn.setToolTip("How long a laptop lasts on its battery: quick (95 % to 75 %, 3 runs to trust "
+                                    "it) or full (until it shuts down).")
+        self.battery_btn.clicked.connect(lambda: self.blocked() or self.battery_requested.emit())
         self.ai_models_btn = QPushButton("AI models...")
         self.ai_models_btn.setToolTip("The LM Studio models measured with fixed settings (llama-benchy): add your "
                                       "own model or remove it again.")
@@ -363,7 +368,7 @@ class TestsPage(QWidget):
         self.tools_box = QWidget()          # the Tests row's own buttons (not on the Games bar)
         tl = QHBoxLayout(self.tools_box)
         tl.setContentsMargins(0, 0, 0, 0)
-        for b in (self.admin_btn, self.remote_btn, self.run_plan_btn):
+        for b in (self.admin_btn, self.remote_btn, self.run_plan_btn, self.battery_btn):
             tl.addWidget(b)
         self.ai_models_btn.setParent(self.tools_box)
         self.ai_models_btn.setVisible(False)    # owner 2026-12-08: the AI models are set under Advanced now
