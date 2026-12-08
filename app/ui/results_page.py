@@ -1,37 +1,51 @@
-"""Results (owner, plan 4.3): My runs (this PC's runs, newest first, each with its trust words and its report) and
-the results library (devices, compare, rank: app/ui/library_tab.py). Under them one bar with the reports folder."""
+"""Results (owner, plan 4.3, the approved mock-up): four views chosen by four cards at the top.
+My runs: this PC's runs, newest first, each a card with its kinds, its trust counts and its report; the first opens
+to its tests. Devices: every PC in the library (app/ui/library_tab.py reads it), searchable, with the opened
+device's newest result of each test. Compare: two to four devices side by side, a bar per device per test.
+Rank: every device (or part) on one test, best first. Under them one bar with the reports folder."""
 
 import logging
 from datetime import datetime
-from typing import Callable, List, Optional, Tuple
+from pathlib import Path
+from typing import Callable, List, Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont
-from PySide6.QtWidgets import (QFrame, QHBoxLayout, QHeaderView, QLabel, QPushButton, QTabWidget, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtGui import QColor, QPainter
+from PySide6.QtWidgets import (QCompleter, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
+                               QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
+
+from app.ui import look
 
 logger = logging.getLogger(__name__)
 
 LEVEL = {"trusted": "Trusted", "care": "Use with care", "again": "Run again", "none": "No result"}
+TONE = {"trusted": "ok", "care": "care", "again": "bad", "none": "bad"}
+KIND = {"web": "Browser", "game": "Games", "stress": "Stress", "gpu": "Graphics", "cpu": "CPU", "ai": "AI",
+        "storage": "Drive", "drive": "Drive", "memory": "Memory"}
 RUNS_SHOWN = 50
+VIEWS = (("My runs", "This PC's runs, newest first"), ("Devices", "Every PC in the library"),
+         ("Compare", "Two to four devices side by side"), ("Rank", "Every device on one test"))
+BAR_COLORS = ("#FFA51F", "#7FA7C9", "#C9C4B8", "#6E7681")     # amber, steel, then two greys (brand tokens)
+MUTED, PAPER = "#9BA1A9", "#F2F0EB"
+NO_LIBRARY = "The library has no results yet: choose its folder under Advanced."
 
 
 def _when(created: str) -> str:
     try:
-        return datetime.fromisoformat(str(created)).strftime("%Y-%m-%d %H:%M")
+        return datetime.fromisoformat(str(created)).strftime("%d %b %Y · %H:%M").lstrip("0")
     except ValueError:
         return str(created)[:16].replace("T", " ")
 
 
-def _value(mean, unit: str) -> str:
+def _number(mean) -> str:
     if mean is None:
         return "-"
-    text = f"{mean:,.0f}" if abs(mean) >= 100 else f"{mean:,.2f}".rstrip("0").rstrip(".")
-    return f"{text} {unit}".strip()
+    return f"{mean:,.0f}" if abs(mean) >= 100 else f"{mean:,.2f}".rstrip("0").rstrip(".")
 
 
 def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
-    """This PC's runs that have results, newest first: {id, when, tests: [(title, value, level)]}."""
+    """This PC's runs that have results, newest first: {id, when, kinds, tests: [{name, detail, value, unit,
+    level}]}."""
     from app.export import build_session_export
     from app.report_set import one_test, tested_names
     from app.test_report import _Test
@@ -46,65 +60,261 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
     for sid in ids:
         try:
             export = build_session_export(db, sid)
-            tests = []
+            tests, kinds = [], []
             for name in tested_names(export):
                 t = _Test(one_test(export, name))
-                title = t.title + (f" {t.detail}" if getattr(t, "detail", "") else "")
-                tests.append((title, _value(t.mean, t.unit), t.verdict["level"]))
-            out.append({"id": sid, "when": _when(export["session"].get("created_at")), "tests": tests})
+                tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
+                              "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"],
+                              "runs": runs_text([float(r["score"]) for r in t.done], t.unit, t.cv,
+                                                len(t.warmups))})
+                kind = KIND.get(t.kind.lower(), t.kind[:1].upper() + t.kind[1:])
+                if kind and kind not in kinds:
+                    kinds.append(kind)
+            out.append({"id": sid, "when": _when(export["session"].get("created_at")), "tests": tests,
+                        "kinds": sorted(kinds)})
         except Exception:
             logger.exception("Could not read run %s", sid)
     return out
 
 
-def counts_text(tests: List[Tuple[str, str, str]]) -> str:
-    levels = [level for _, _, level in tests]
-    return " · ".join(f"{levels.count(k)} {word}" for k, word in LEVEL.items() if levels.count(k))
+def runs_text(scores: List[float], unit: str, cv: Optional[float] = None, warmups: int = 0) -> str:
+    """Owner 2026-12-08: a click on a result says how often it ran and what each run gave."""
+    if not scores:
+        return "No run with a score."
+    text = f"{len(scores)} run{'s' if len(scores) != 1 else ''}: " + " · ".join(_number(v) for v in scores)
+    text += f" {unit}".rstrip()
+    if cv is not None and len(scores) > 1:
+        text += f" · spread {cv:.1f}%"
+    if warmups:
+        text += f" · {warmups} warm-up{'s' if warmups != 1 else ''} not counted"
+    return text
+
+
+def runs_stamp(db):
+    """What changes when a run adds or changes results: the newest result's id and how many there are."""
+    try:
+        cur = db._get_connection().cursor()
+        cur.execute("SELECT MAX(id), COUNT(*), MAX(timestamp) FROM results")
+        return tuple(cur.fetchone())
+    except Exception:
+        return None
+
+
+def counts(tests: List[dict]) -> List[tuple]:
+    """[(level, "4 Trusted"), ...] in the order of LEVEL, only the levels the run has."""
+    levels = [t["level"] for t in tests]
+    return [(k, f"{levels.count(k)} {word}") for k, word in LEVEL.items() if levels.count(k)]
+
+
+def counts_text(tests: List[dict]) -> str:
+    return " · ".join(text for _, text in counts(tests))
+
+
+def run_title(run: dict) -> str:
+    tests = run["tests"]
+    return tests[0]["name"] if len(tests) == 1 else f"{len(tests)} tests"
+
+
+def faster_text(row: dict, names: List[str]) -> str:
+    """"GMKtec ... 2% faster": the best device against the next one (lower is better: the smaller value)."""
+    vals = [(c["mean"], n) for c, n in zip(row["cells"], names) if c is not None and c["mean"]]
+    if len(vals) < 2:
+        return ""
+    vals.sort(key=lambda v: v[0], reverse=not row["lower_is_better"])
+    (best, who), (second, _) = vals[0], vals[1]
+    gain = round(((second / best) if row["lower_is_better"] else (best / second)) * 100 - 100)
+    return f"{who} <b>{gain}% faster</b>" if gain else f"{who} <b>the same</b>"
+
+
+def shares(means: List[Optional[float]], lower: bool) -> List[float]:
+    """Each value as a part of the best one (0..1): the bars' lengths ("% of the faster one")."""
+    have = [m for m in means if m]
+    if not have:
+        return [0.0 for _ in means]
+    best = min(have) if lower else max(have)
+    return [0.0 if not m else (best / m if lower else m / best) for m in means]
+
+
+class Bar(QWidget):
+    """A thin bar: its part (0..1) filled in its colour over a dark track."""
+
+    def __init__(self, share: float, color: str, parent=None):
+        super().__init__(parent)
+        self.share, self.color = max(0.0, min(1.0, share)), color
+        self.setFixedHeight(12)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        p.setBrush(QColor("#0F1114"))
+        p.drawRoundedRect(self.rect(), 3, 3)
+        if self.share > 0:
+            r = self.rect()
+            r.setWidth(max(4, int(r.width() * self.share)))
+            p.setBrush(QColor(self.color))
+            p.drawRoundedRect(r, 3, 3)
+        p.end()
+
+
+def _label(text: str = "", look_: str = "", **props) -> QLabel:
+    label = QLabel(text)
+    if look_ or props:
+        look.mark(label, look_, **props)
+    return label
+
+
+def _link(text: str, slot) -> QPushButton:
+    b = look.mark(QPushButton(text), "link")
+    b.setCursor(Qt.PointingHandCursor)
+    b.clicked.connect(slot)
+    return b
+
+
+def _clear(layout) -> None:
+    while layout.count():
+        item = layout.takeAt(0)
+        if item.widget() is not None:
+            item.widget().hide()
+            item.widget().deleteLater()
+        elif item.layout() is not None:
+            _clear(item.layout())
+
+
+class ViewCard(QFrame):
+    """One of the four cards at the top: a click shows its view."""
+    clicked = Signal()
+
+    def __init__(self, title: str, sub: str):
+        super().__init__()
+        look.mark(self, "tab")
+        self.setCursor(Qt.PointingHandCursor)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(14, 10, 14, 12)
+        box.setSpacing(2)
+        name = QLabel(title)
+        name.setStyleSheet("font-weight: bold; font-size: 15px;")
+        box.addWidget(name)
+        box.addWidget(_label(sub, "sub"))
+
+    def mousePressEvent(self, event):
+        self.clicked.emit()
+        super().mousePressEvent(event)
+
+
+class RunCard(QFrame):
+    """A run of My runs: title, date, kinds, trust counts, Open report; a click opens its tests."""
+
+    def __init__(self, run: dict, report: Callable[[int], None], opened: bool = False):
+        super().__init__()
+        look.mark(self, "card")
+        self.run, self.report = run, report
+        self.setCursor(Qt.PointingHandCursor)
+        box = QVBoxLayout(self)
+        box.setContentsMargins(16, 10, 16, 10)
+        head = QHBoxLayout()
+        title = QLabel(run_title(run))
+        title.setStyleSheet("font-weight: bold; font-size: 15px;")
+        head.addWidget(title)
+        head.addSpacing(6)
+        head.addWidget(_label(run["when"], "sub"))
+        for kind in run.get("kinds") or []:
+            head.addWidget(_label(kind, "chip"))
+        head.addStretch(1)
+        self.counts = []
+        for level, text in counts(run["tests"]):
+            count = _label(text, "", tone=TONE[level])
+            count.setStyleSheet("font-weight: bold;")
+            head.addWidget(count)
+            self.counts.append(text)
+        self.open_btn = look.mark(QPushButton("Open report"), "outline")
+        self.open_btn.clicked.connect(self.ask_report)
+        head.addWidget(self.open_btn)
+        box.addLayout(head)
+        self.body = QWidget()
+        rows = QGridLayout(self.body)
+        rows.setContentsMargins(0, 6, 0, 0)
+        rows.setColumnStretch(0, 1)
+        self.words, self.details = [], []
+        self.body.mousePressEvent = lambda _e: None     # a click inside the open run keeps it open
+        for n, t in enumerate(run["tests"]):
+            name = _label(f'{t["name"]} <span style="color:{MUTED}">{t["detail"]}</span>' if t["detail"]
+                          else t["name"], "", tone=TONE[t["level"]])
+            value = QLabel(f'<span style="font-family:Consolas,monospace">{t["value"]}</span> '
+                           f'<span style="color:{MUTED}; font-size:11px">{t["unit"]}</span>')
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            word = _label(LEVEL.get(t["level"], t["level"]), "", tone=TONE[t["level"]])
+            self.words.append(word.text())
+            more = _label(t.get("runs") or "", "sub")
+            more.setVisible(False)
+            more.setWordWrap(True)
+            self.details.append(more)
+            for w in (name, value, word):       # a click on the result: how often it ran, each run's value
+                w.mousePressEvent = lambda _e, m=more: m.setVisible(not m.isVisible())
+            rows.addWidget(name, 2 * n, 0)
+            rows.addWidget(value, 2 * n, 1)
+            rows.addWidget(word, 2 * n, 2)
+            rows.addWidget(_link("Report ›", self.ask_report), 2 * n, 3)
+            rows.addWidget(more, 2 * n + 1, 0, 1, 4)
+        rows.setColumnMinimumWidth(2, 120)
+        self.body.setVisible(opened)
+        box.addWidget(self.body)
+
+    def ask_report(self):
+        self.report(self.run["id"])
+
+    def mousePressEvent(self, event):
+        self.body.setVisible(not self.body.isVisible())
+        super().mousePressEvent(event)
 
 
 class ResultsPage(QWidget):
     report_requested = Signal(int)          # a run's session id: write its report again and open it
     folder_requested = Signal()             # Open reports: the folder itself
 
-    def __init__(self, library: QWidget, db_fn: Callable[[], object], parent=None):
+    def __init__(self, library, db_fn: Callable[[], object], parent=None):
         super().__init__(parent)
-        self.db_fn = db_fn
+        self.library, self.db_fn = library, db_fn       # the library tab reads the index (load) and keeps it
+        self.kind, self.opened, self.chosen, self.rank_key = "system", None, [], None
+        self._search_text = ""
+        self.run_cards: List[RunCard] = []
         layout = QVBoxLayout(self)
-        head = QLabel("Results")
-        font = QFont()
-        font.setPointSize(16)
-        font.setBold(True)
-        head.setFont(font)
-        layout.addWidget(head)
-        self.tabs = QTabWidget()
-        runs = QWidget()
-        rl = QVBoxLayout(runs)
-        self.runs_note = QLabel("")
-        self.runs_note.setStyleSheet("color: palette(placeholder-text);")
-        rl.addWidget(self.runs_note)
-        self.tree = QTreeWidget()
-        self.tree.setHeaderLabels(["Run", "When", "Trust", ""])
-        header = self.tree.header()
-        header.setStretchLastSection(False)
-        header.setSectionResizeMode(0, QHeaderView.Stretch)
-        for col in (1, 2, 3):
-            header.setSectionResizeMode(col, QHeaderView.ResizeToContents)
-        rl.addWidget(self.tree, 1)
-        self.tabs.addTab(runs, "My runs")
-        self.tabs.addTab(library, "Devices, compare and rank")
-        layout.addWidget(self.tabs, 1)
+        layout.setSpacing(12)
+        cards = QHBoxLayout()
+        self.cards = []
+        for n, (title, sub) in enumerate(VIEWS):
+            card = ViewCard(title, sub)
+            card.clicked.connect(lambda n=n: self.show_view(n))
+            cards.addWidget(card)
+            self.cards.append(card)
+        layout.addLayout(cards)
+        self.stack = QStackedWidget()
+        self.views = []
+        for _ in VIEWS:
+            area = QScrollArea()
+            area.setWidgetResizable(True)
+            area.setFrameShape(QFrame.NoFrame)
+            area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            body = QWidget()
+            col = QVBoxLayout(body)
+            col.setContentsMargins(0, 0, 0, 0)
+            col.setSpacing(8)
+            area.setWidget(body)
+            self.stack.addWidget(area)
+            self.views.append(col)
+        layout.addWidget(self.stack, 1)
 
-        bar = QFrame()                      # one bar across the screen, as on This PC (owner, plan 4.3)
-        bar.setFrameShape(QFrame.StyledPanel)
+        bar = look.mark(QFrame(), "bar")    # the bar of every screen, as on Games (owner 2026-12-08)
         row = QHBoxLayout(bar)
-        hint = QLabel("Every report is saved in your reports folder (change it under Advanced).")
-        hint.setStyleSheet("color: palette(placeholder-text);")
-        row.addWidget(hint, 1)
+        row.setContentsMargins(16, 10, 14, 10)
+        row.addWidget(_label("Every report is saved in your reports folder (change it under Advanced).", "sub"), 1)
         self.folder_btn = QPushButton("Open reports folder")
-        self.folder_btn.setMinimumHeight(40)
         self.folder_btn.clicked.connect(self.ask_folder)
         row.addWidget(self.folder_btn)
         layout.addWidget(bar)
+        self.view = 0
+        self.show_view(0, fill=False)
 
     # buttons call methods, never a signal's emit directly (that crashed Python on exit, see about_page.py)
     def ask_folder(self):
@@ -113,26 +323,388 @@ class ResultsPage(QWidget):
     def ask_report(self, session_id: int):
         self.report_requested.emit(session_id)
 
+    def show_view(self, n: int, fill: bool = True):
+        self.view = n
+        for i, card in enumerate(self.cards):
+            card.setProperty("picked", i == n)
+            look.restyle(card)
+        self.stack.setCurrentIndex(n)
+        if fill:
+            self.refresh()
+
     def refresh(self):
-        db = self.db_fn()
-        runs = my_runs(db) if db is not None else []
-        self.tree.clear()
-        self.runs_note.setText(f"This PC's last {len(runs)} runs, newest first. Open a run for its tests."
-                               if runs else "No run on this PC yet.")
-        for run in runs:
-            tests = run["tests"]
-            title = tests[0][0] if len(tests) == 1 else f"{len(tests)} tests"
-            top = QTreeWidgetItem([title, run["when"], counts_text(tests), ""])
-            f = top.font(0)
-            f.setBold(True)
-            top.setFont(0, f)
-            self.tree.addTopLevelItem(top)
-            for name, value, level in tests:
-                top.addChild(QTreeWidgetItem([name, value, LEVEL.get(level, level), ""]))
-            button = QPushButton("Open report")
-            button.clicked.connect(lambda checked=False, sid=run["id"]: self.ask_report(sid))
-            self.tree.setItemWidget(top, 3, button)
+        if self.view == 0:
+            self.fill_runs()
+            return
+        stamp = self._index_stamp()
+        if stamp is None or stamp != getattr(self, "_loaded", None):
+            try:
+                self.library.load()         # read again only when the index changed (owner: Results was slow)
+                self._loaded = stamp
+            except Exception:
+                logger.exception("Results library: not read")
+        (self.fill_devices, self.fill_compare, self.fill_rank)[self.view - 1]()
+
+    def _index_stamp(self):
+        try:
+            from app.library import sync
+            return (Path(self.library.data_dir()) / sync.INDEX).stat().st_mtime_ns
+        except Exception:
+            return None
 
     def showEvent(self, event):
         super().showEvent(event)
         self.refresh()
+
+    # ---- My runs ---------------------------------------------------------------------------------------------
+    def fill_runs(self):
+        db = self.db_fn()
+        stamp = runs_stamp(db)
+        if stamp is not None and stamp == getattr(self, "_runs_stamp", None):
+            return                              # nothing new since they were drawn (owner: Results was slow)
+        self._runs_stamp = stamp
+        col = self.views[0]
+        _clear(col)
+        runs = my_runs(db) if db is not None else []
+        if not runs:
+            col.addWidget(_label("No run on this PC yet.", "sub"))
+        self.run_cards = [RunCard(run, self.ask_report, opened=n == 0) for n, run in enumerate(runs)]
+        for card in self.run_cards:
+            col.addWidget(card)
+        col.addStretch(1)
+
+    # ---- the library -------------------------------------------------------------------------------------------
+    def _results(self) -> list:
+        return [p for p in getattr(self.library, "results", []) if not p.get("deleted")]
+
+    def _names(self) -> dict:
+        return getattr(self.library, "names", {}) or {}
+
+    def _mine(self) -> set:
+        """The keys of this PC's device and parts in the library."""
+        try:
+            unit = self.library._unit()
+        except Exception:
+            return set()
+        out = set()
+        for p in self._results():
+            if p["pc"].get("unit_id") == unit:
+                out.add(p["attribution"]["part_key"])
+                if p["pc"].get("system_key"):
+                    out.add(p["pc"]["system_key"])
+        return out
+
+    def _parts(self) -> dict:
+        from app.library import view
+        return view.parts(self._results(), self._names())
+
+    def _empty(self, col, text: str):
+        col.addWidget(_label(text, "sub"))
+        col.addStretch(1)
+
+    def fill_devices(self):
+        from app.library import view
+        col = self.views[1]
+        _clear(col)
+        if not self._results():
+            return self._empty(col, NO_LIBRARY)
+        parts = self._parts()
+        top = QHBoxLayout()
+        self.search = QLineEdit()
+        self.search.setPlaceholderText("Search devices, processors, graphics cards...")
+        self.search.setFixedWidth(360)
+        self.search.setText(self._search_text)
+        self.search.textChanged.connect(self._searched)
+        top.addWidget(self.search)
+        for kind, title in view.KINDS:
+            if not parts.get(kind):
+                continue
+            pill = look.mark(QPushButton(f"{title} {len(parts[kind])}"), "pill")
+            pill.setCheckable(True)
+            pill.setChecked(kind == self.kind)
+            pill.clicked.connect(lambda checked=False, k=kind: self._kind(k))
+            top.addWidget(pill)
+        top.addStretch(1)
+        col.addLayout(top)
+        mine = self._mine()
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        needle = self._search_text.lower()
+        shown = [p for p in parts.get(self.kind, []) if needle in p["name"].lower()]
+        shown.sort(key=lambda p: (p["key"] not in mine, -p["results"], p["name"].lower()))   # this PC first
+        if self.opened not in {p["key"] for p in shown}:
+            self.opened = next((p["key"] for p in shown if p["key"] in mine), shown[0]["key"] if shown else None)
+        for n, part in enumerate(shown):
+            card = look.mark(QFrame(), "card", picked=part["key"] == self.opened)
+            card.setCursor(Qt.PointingHandCursor)
+            box = QVBoxLayout(card)
+            box.setContentsMargins(12, 8, 12, 8)
+            box.setSpacing(1)
+            name = _label(part["name"], "", tone="me" if part["key"] in mine else "")
+            name.setWordWrap(True)
+            name.setStyleSheet("font-weight: bold;")
+            box.addWidget(name)
+            box.addWidget(_label(f"{part['results']} results" + (" · this PC" if part["key"] in mine else ""),
+                                 "sub"))
+            card.mousePressEvent = lambda _e, k=part["key"]: self._open(k)
+            grid.addWidget(card, n // 5, n % 5)
+        for c in range(5):
+            grid.setColumnStretch(c, 1)
+        col.addLayout(grid)
+        if self.opened:
+            self._device_tests(col, next(p for p in shown if p["key"] == self.opened))
+        col.addStretch(1)
+
+    def _searched(self, text: str):
+        self._search_text = text
+        self.fill_devices()
+        self.search.setFocus()
+
+    def _kind(self, kind: str):
+        self.kind, self.opened = kind, None
+        self.fill_devices()
+
+    def _open(self, key: str):
+        self.opened = key
+        self.fill_devices()
+
+    def _device_tests(self, col, part: dict):
+        from app.library import compare, view
+        head = QHBoxLayout()
+        name = QLabel(part["name"])
+        name.setStyleSheet("font-weight: bold; font-size: 15px;")
+        head.addWidget(name)
+        head.addWidget(_label("opened: its newest result of each test ·", "sub"))
+        head.addWidget(_link("Compare with...", lambda: self.compare_with(part["key"])))
+        head.addWidget(_label("· Rank shows where it stands", "sub"))
+        head.addStretch(1)
+        col.addSpacing(8)
+        col.addLayout(head)
+        card = look.mark(QFrame(), "card")
+        rows = QGridLayout(card)
+        rows.setContentsMargins(16, 8, 16, 8)
+        rows.setColumnStretch(0, 1)
+        by_id = {p["package_id"]: p for p in self._results()}
+        for n, (test, results) in enumerate(view.by_test(view.rows(self._results(), part["key"], self._names()))):
+            newest = results[0]
+            title = QLabel(test)
+            title.setStyleSheet("font-weight: bold;")
+            title.setCursor(Qt.PointingHandCursor)
+            rows.addWidget(title, 2 * n, 0)
+            value = QLabel(newest["result"])
+            value.setStyleSheet("font-family: Consolas, monospace;")
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            rows.addWidget(value, 2 * n, 1)
+            rows.addWidget(_label(newest["date"][:10], "sub"), 2 * n, 2)
+            pkg = by_id.get(newest["package_id"])
+            if pkg is not None and not newest["stress"]:
+                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg): self.rank_by(k)),
+                               2 * n, 3)
+            lines = []                          # owner 2026-12-08: a click shows every result and its runs
+            for r in results:
+                q = by_id.get(r["package_id"]) or {}
+                res = q.get("result") or {}
+                lines.append(f"{r['date']} · {r['result']} · " + runs_text(
+                    [float(v) for v in res.get("scores") or [] if v is not None], (q.get("test") or {}).get("unit")
+                    or "", res.get("cv_percent")) + (f" · {r['pc']}" if r.get("pc") else ""))
+            more = _label("\n".join(lines), "sub")
+            more.setWordWrap(True)
+            more.setVisible(False)
+            for w in (title, value):
+                w.mousePressEvent = lambda _e, m=more: m.setVisible(not m.isVisible())
+            rows.addWidget(more, 2 * n + 1, 0, 1, 4)
+        col.addWidget(card)
+
+    # ---- Compare -----------------------------------------------------------------------------------------------
+    def compare_with(self, key: str):
+        if key not in self.chosen:
+            self.chosen = ([key] + self.chosen)[:4]
+        self.show_view(2)
+
+    def _all_parts(self) -> List[dict]:
+        from app.library import view
+        parts = self._parts()
+        return [p for kind, _ in view.KINDS for p in parts.get(kind, [])]
+
+    def fill_compare(self):
+        from app.library import compare
+        col = self.views[2]
+        _clear(col)
+        if not self._results():
+            return self._empty(col, NO_LIBRARY)
+        every = {p["key"]: p for p in self._all_parts()}
+        self.chosen = [k for k in self.chosen if k in every]
+        top = QHBoxLayout()
+        top.addWidget(_label("Devices", "sub"))
+        for n, key in enumerate(self.chosen):
+            chip = QPushButton(f"{every[key]['name']}  ×")
+            chip.setStyleSheet(f"QPushButton {{ color: {BAR_COLORS[n]}; font-weight: bold; border-radius: 13px; "
+                               f"border: 1px solid #2A2F36; background: #1A1D22; padding: 4px 12px; }}")
+            chip.setToolTip("Take it out of the comparison")
+            chip.clicked.connect(lambda checked=False, k=key: self._drop(k))
+            top.addWidget(chip)
+        if len(self.chosen) < 4:
+            self.add_btn = look.mark(QPushButton("+ Add a device"), "pill")
+            menu = QMenu(self.add_btn)
+            for key, part in every.items():
+                if key not in self.chosen:
+                    menu.addAction(part["name"], lambda k=key: self._add(k))
+            self.add_btn.setMenu(menu)
+            top.addWidget(self.add_btn)
+        top.addStretch(1)
+        col.addLayout(top)
+        if len(self.chosen) < 2:
+            return self._empty(col, "Add two to four devices (or parts) to see them side by side.")
+        result = compare.compare(self.library.results, self.chosen, self._names())
+        names = [p["name"] for p in result["parts"]]
+        both = [r for r in result["rows"] if r["all"]]
+        one = [r for r in result["rows"] if not r["all"]]
+        col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
+                             f"Bars: % of the faster one.", "sub"))
+        for row in both:
+            card = look.mark(QFrame(), "card")
+            grid = QGridLayout(card)
+            grid.setContentsMargins(16, 10, 16, 10)
+            grid.setColumnStretch(1, 1)
+            head = QHBoxLayout()
+            title = QLabel(row["test"])
+            title.setStyleSheet("font-weight: bold;")
+            head.addWidget(title)
+            head.addWidget(_label(f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
+            head.addStretch(1)
+            head.addWidget(_label(faster_text(row, names), "sub"))
+            grid.addLayout(head, 0, 0, 1, 3)
+            lengths = shares([c["mean"] if c else None for c in row["cells"]], row["lower_is_better"])
+            for n, (name, cell, share) in enumerate(zip(names, row["cells"], lengths), 1):
+                color = BAR_COLORS[n - 1]
+                who = QLabel(name)
+                who.setStyleSheet(f"color: {color if n == 1 else PAPER};")
+                who.setFixedWidth(240)
+                grid.addWidget(who, n, 0)
+                grid.addWidget(Bar(share, color), n, 1)
+                value = QLabel(cell["text"] if cell else "-")
+                value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
+                value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                value.setMinimumWidth(90)
+                grid.addWidget(value, n, 2)
+            col.addWidget(card)
+        rest = look.mark(QFrame(), "card")
+        rl = QVBoxLayout(rest)
+        rl.setContentsMargins(16, 8, 16, 8)
+        toggle = QPushButton(f"▸ Ran on one of them only   {len(one)} tests · not compared")
+        toggle.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left; "
+                             "font-weight: bold; }")
+        rl.addWidget(toggle)
+        listing = _label("\n".join(f"{r['test']} ({r['os'] or 'OS not recorded'})" for r in one), "sub")
+        listing.setVisible(False)
+        rl.addWidget(listing)
+        toggle.clicked.connect(lambda: listing.setVisible(not listing.isVisible() and bool(one)))
+        col.addWidget(rest)
+        col.addStretch(1)
+
+    def _drop(self, key: str):
+        self.chosen = [k for k in self.chosen if k != key]
+        self.fill_compare()
+
+    def _add(self, key: str):
+        self.chosen = (self.chosen + [key])[:4]
+        self.fill_compare()
+
+    # ---- Rank --------------------------------------------------------------------------------------------------
+    def rank_by(self, key):
+        self.rank_key = tuple(key)
+        self.show_view(3)
+
+    def fill_rank(self):
+        from app.library import compare
+        col = self.views[3]
+        _clear(col)
+        results = self._results()
+        if not results:
+            return self._empty(col, NO_LIBRARY)
+        tests = compare.tests(results)
+        labels = dict(tests)
+        mine = self._mine()
+        # the pills: the tests this PC ran, then the ones most parts ran (four at most)
+        ran = {}
+        for p in compare.power(results):
+            k = compare._test_key(p)
+            if k in labels:
+                ran.setdefault(k, set()).add(p["attribution"]["part_key"])
+        ours = {compare._test_key(p) for p in results if p["attribution"]["part_key"] in mine}
+        pills = sorted(ran, key=lambda k: (k not in ours, -len(ran[k]), labels[k].lower()))[:3]
+        if self.rank_key not in labels:
+            self.rank_key = pills[0] if pills else None
+        if self.rank_key is not None and self.rank_key not in pills:
+            pills = [self.rank_key] + pills[:2]
+        top = QHBoxLayout()
+        top.addWidget(_label("Test", "sub"))
+        for key in pills:
+            name, _, os_ = labels[key].rpartition(" (")
+            short = name if len(name) <= 32 else name[:30] + "..."
+            pill = look.mark(QPushButton(f"{short}  {os_.rstrip(')')}"), "pill")
+            pill.setToolTip(labels[key])
+            pill.setCheckable(True)
+            pill.setChecked(key == self.rank_key)
+            pill.clicked.connect(lambda checked=False, k=key: self.rank_by(k))
+            top.addWidget(pill)
+        self.find = QLineEdit()
+        self.find.setPlaceholderText("Search every test...")
+        self.find.setFixedWidth(200)
+        completer = QCompleter([label for _, label in tests], self.find)
+        completer.setCaseSensitivity(Qt.CaseInsensitive)
+        completer.setFilterMode(Qt.MatchContains)
+        completer.activated.connect(lambda text: self.rank_by(next(k for k, v in tests if v == text)))
+        self.find.setCompleter(completer)
+        top.addWidget(self.find)
+        top.addStretch(1)
+        col.addLayout(top)
+        if self.rank_key is None:
+            return self._empty(col, "No test with a score in the library yet.")
+        result = compare.ranking(results, self.rank_key, self._names())
+        row = result["rows"][0] if result["rows"] else None
+        card = look.mark(QFrame(), "card")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(16, 12, 16, 12)
+        grid.setColumnStretch(2, 1)
+        head = QHBoxLayout()
+        title = QLabel(row["test"] if row else labels[self.rank_key])
+        title.setStyleSheet("font-weight: bold; font-size: 15px;")
+        head.addWidget(title)
+        aside = result.get("set_aside") or 0
+        if row:
+            head.addWidget(_label(f"{row['os'] or 'OS not recorded'} · {len(result['parts'])} devices · "
+                                  f"{row['unit']} · " + ("lower is faster" if row["lower_is_better"] else
+                                                         "higher is faster") + " · % of the best"
+                                  + (f" · {aside} set aside (VM, emulated or on battery)" if aside else ""), "sub"))
+        head.addStretch(1)
+        grid.addLayout(head, 0, 0, 1, 5)
+        self.rank_rows = []
+        if row:
+            lengths = shares([c["mean"] for c in row["cells"]], row["lower_is_better"])
+            for n, (part, cell, share) in enumerate(zip(result["parts"], row["cells"], lengths), 1):
+                me = part["key"] in mine
+                grid.addWidget(_label(str(n), "sub"), n, 0)
+                name = QLabel(part["name"] + (' <span style="font-size:11px">this PC</span>' if me else ""))
+                name.setWordWrap(True)
+                name.setFixedWidth(240)
+                name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if me else "")
+                grid.addWidget(name, n, 1)
+                grid.addWidget(Bar(share, BAR_COLORS[0] if me else "#4A5261"), n, 2)
+                value = QLabel(cell["text"])
+                value.setStyleSheet("font-family: Consolas, monospace;")
+                value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                value.setMinimumWidth(90)
+                grid.addWidget(value, n, 3)
+                pct = _label(f"{round(share * 100)}%", "sub")
+                pct.setStyleSheet("font-family: Consolas, monospace;")
+                pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                pct.setMinimumWidth(50)
+                grid.addWidget(pct, n, 4)
+                self.rank_rows.append((part["name"], cell["text"], f"{round(share * 100)}%"))
+            if row["notes"]:
+                notes = _label("; ".join(row["notes"]), "sub")
+                notes.setWordWrap(True)
+                grid.addWidget(notes, len(result["parts"]) + 1, 0, 1, 5)
+        col.addWidget(card)
+        col.addStretch(1)

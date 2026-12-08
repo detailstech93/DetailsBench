@@ -159,7 +159,7 @@ def test_progress_helpers_and_stop(qapp):
     page.set_entries([entry("a")])
     state, stops = RunState(True, 1, 4, "7-Zip: run 1"), []
     page.watch(lambda: state, lambda: stops.append(1))
-    assert page.progress_bar.value() == 25 and page.progress_label.text() == "Run 2 of 4: 7-Zip: run 1"
+    assert page.progress_bar.value() == 25 and page.progress_label.text() == "7-Zip: run 1 · run 2 of 4"   # the mock-up's line
     assert not page.tree.itemWidget(page.items["a"], 5).isEnabled()
     page.stop_btn.click()
     assert stops == [1] and page.stop_btn.text() == "Stopping..."
@@ -448,8 +448,9 @@ def test_games_have_their_own_section(qapp):
     page.set_checked("a")
     page.set_section("games")
     assert list(page.items) == ["g"] and page.head.text() == "Games" and page.selected_ids() == []
-    assert page.run_btn.text() == "Run all games..." and page.ai_models_btn.isHidden()   # nothing ticked
-    assert [e.id for e in page.section_entries()] == ["g"] and "games can run" in page.summary.text()
+    assert page.run_btn.text() == "Run all games..." and page.tools_box.isHidden()   # nothing ticked
+    assert page.buttons_box.isHidden() and page.legend.isHidden()      # the mock-up: no Install row on Games
+    assert [e.id for e in page.section_entries()] == ["g"] and "built-in benchmark" in page.summary.text()
     page.select_all_installed()
     assert page.selected_ids() == ["g"]
     page.set_section("tests")
@@ -1036,19 +1037,38 @@ def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
 
 
 def test_results_lists_this_pcs_runs_with_their_trust_words(qapp, monkeypatch):
-    """Owner, plan 4.3: Results > My runs: each run, newest first, its tests and trust words, Open report."""
+    """Owner, plan 4.3 (the approved mock-up): Results > My runs: a card per run, newest first, its kinds, its trust
+    counts and Open report; the first run open to its tests and their trust words."""
     from app.ui import results_page
     real = results_page.my_runs
     monkeypatch.setattr(results_page, "my_runs", lambda db: [
-        {"id": 7, "when": "2026-12-03 20:01", "tests": [("7-Zip", "120,000 MIPS", "trusted"),
-                                                       ("Cinebench", "2,100 pts", "care")]}])
+        {"id": 7, "when": "3 Dec 2026 · 20:01", "kinds": ["CPU"], "tests": [
+            {"name": "7-Zip", "detail": "", "value": "120,000", "unit": "MIPS", "level": "trusted"},
+            {"name": "Cinebench", "detail": "", "value": "2,100", "unit": "pts", "level": "care"}]},
+        {"id": 6, "when": "2 Dec 2026 · 10:00", "kinds": ["Games"], "tests": [
+            {"name": "Far Cry 6", "detail": "", "value": "-", "unit": "", "level": "again"}]}])
     page = results_page.ResultsPage(QWidget(), lambda: object())
     asked = []
     page.report_requested.connect(asked.append)
     page.refresh()
-    top = page.tree.topLevelItem(0)
-    assert (top.text(0), top.text(1), top.text(2)) == ("2 tests", "2026-12-03 20:01", "1 Trusted · 1 Use with care")
-    assert top.child(1).text(2) == "Use with care"
-    page.tree.itemWidget(top, 3).click()
-    assert asked == [7]
+    first, second = page.run_cards
+    assert results_page.run_title(first.run) == "2 tests" and results_page.run_title(second.run) == "Far Cry 6"
+    assert first.counts == ["1 Trusted", "1 Use with care"] and first.words[1] == "Use with care"
+    assert not first.body.isHidden() and second.body.isHidden()     # the newest run opens to its tests
+    second.open_btn.click()
+    assert asked == [6]
+    assert results_page.shares([200, 100, None], lower=False) == [1.0, 0.5, 0.0]
+    assert results_page.shares([10, 20], lower=True) == [1.0, 0.5]
+    row = {"cells": [{"mean": 102.0}, {"mean": 100.0}], "lower_is_better": False}
+    assert results_page.faster_text(row, ["A", "B"]) == "A <b>2% faster</b>"
     assert real(None) == []                                # no database: no runs, no error
+
+
+def test_the_run_line_and_a_games_last_result_read_as_in_the_mock_up():
+    """Owner, plan 4.3: "Running Blender... · run 2 of 3 · test 3 of 8"; a game card's last result, or none."""
+    from app.ui.tests_page import RunState, last_result, progress_line
+    state = RunState(True, 1, 3, "Running Blender...", marks={"a": "ok", "b": "ok", "c": "running"},
+                     order=["a", "b", "c", "d", "e", "f", "g", "h"])
+    assert progress_line(state) == "Running Blender... · run 2 of 3 · test 3 of 8"
+    assert progress_line(RunState(True, 0, None, "Downloading")) == "Downloading"
+    assert last_result(None, "rdr2") is None                    # no database: no result shown, no error

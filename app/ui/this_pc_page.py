@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushBu
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from app.environment.profile import DETECTED, UNVERIFIED
+from app.ui import look
 
 NOT_AVAILABLE = "not available"
 
@@ -200,11 +201,11 @@ def last_run(db) -> Optional[Tuple[str, int]]:
 
 
 def _card(title: str):
-    card = QFrame()
-    card.setFrameShape(QFrame.StyledPanel)
+    from app.ui import look
+    card = look.mark(QFrame(), "card")              # the approved look (plan 4.3): the same greys as every screen
     box = QVBoxLayout(card)
-    head = QLabel(title.upper())
-    head.setStyleSheet("color: palette(placeholder-text); font-weight: bold; letter-spacing: 1px;")
+    box.setContentsMargins(16, 12, 16, 12)
+    head = look.mark(QLabel(title.upper()), "h2")
     box.addWidget(head)
     return card, box
 
@@ -230,16 +231,16 @@ class ThisPcPage(QWidget):
         self.sampler = None
         self.lhm = None
 
+        from app.ui import look
         layout = QVBoxLayout(self)
-        head = QLabel("This PC")
-        font = QFont()
-        font.setPointSize(16)
-        font.setBold(True)
-        head.setFont(font)
-        layout.addWidget(head)
-        self.note = QLabel("Reading the system... values marked \"not certain\" could not be confirmed.")
-        self.note.setStyleSheet(GREY)
-        layout.addWidget(self.note)
+        layout.setSpacing(10)
+        title_row = QHBoxLayout()
+        title_row.addWidget(look.mark(QLabel("This PC"), "h1"))
+        title_row.addSpacing(10)
+        self.note = look.mark(QLabel("Reading the system... values marked \"not certain\" could not be confirmed."),
+                              "sub")
+        title_row.addWidget(self.note, 1)
+        layout.addLayout(title_row)
 
         cols = QHBoxLayout()
         hw_card, hw_box = _card("Hardware")
@@ -247,8 +248,7 @@ class ThisPcPage(QWidget):
         self.copy_btn.clicked.connect(self.copy_specs)
         hw_box.itemAt(0).widget().setParent(None)           # the title goes in one row with Copy specs
         hw_head = QHBoxLayout()
-        title = QLabel("HARDWARE")
-        title.setStyleSheet(GREY + " font-weight: bold; letter-spacing: 1px;")
+        title = look.mark(QLabel("HARDWARE"), "h2")
         hw_head.addWidget(title, 1)
         hw_head.addWidget(self.copy_btn)
         hw_box.addLayout(hw_head)
@@ -277,16 +277,15 @@ class ThisPcPage(QWidget):
         self.live_labels: Dict[str, QLabel] = {}
         self.live_notes: Dict[str, QLabel] = {}
         for i, (label, *_rest) in enumerate(LIVE):
-            tile = QFrame()
-            tile.setFrameShape(QFrame.StyledPanel)
+            tile = look.mark(QFrame(), "tile")
             tile.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)   # tiles grow with the half
             t = QVBoxLayout(tile)
             name = QLabel(label)
-            name.setStyleSheet(GREY)
+            look.mark(name, "sub")
             value = QLabel("—")
             value.setStyleSheet("font-size: 18px; font-family: 'IBM Plex Mono', Consolas, monospace;")
             note = QLabel("")
-            note.setStyleSheet(GREY)
+            look.mark(note, "sub")
             note.setWordWrap(True)
             t.addWidget(name)
             t.addStretch(1)
@@ -299,7 +298,7 @@ class ThisPcPage(QWidget):
             self.live_grid.setRowStretch(r, 1)
         now_box.addLayout(self.live_grid, 1)
         self.live_note = QLabel("")
-        self.live_note.setStyleSheet(GREY)
+        look.mark(self.live_note, "sub")
         self.live_note.setWordWrap(True)
         now_box.addWidget(self.live_note)
         plug_row = QHBoxLayout()
@@ -318,11 +317,10 @@ class ThisPcPage(QWidget):
         cols.addWidget(now_card, 1)
         layout.addLayout(cols, 1)
 
-        bar = QFrame()
-        bar.setFrameShape(QFrame.StyledPanel)
+        bar = look.mark(QFrame(), "bar")       # the bar of every screen, as on Games (owner 2026-12-08)
         bar_row = QHBoxLayout(bar)
-        last_head = QLabel("LAST RUN")
-        last_head.setStyleSheet(GREY + " font-weight: bold; letter-spacing: 1px;")
+        bar_row.setContentsMargins(16, 10, 14, 10)
+        last_head = look.mark(QLabel("LAST RUN"), "h2")
         bar_row.addWidget(last_head)
         self.last_label = QLabel("No run on this PC yet.")
         bar_row.addWidget(self.last_label)
@@ -335,9 +333,7 @@ class ThisPcPage(QWidget):
         bar_row.addWidget(self.runs_btn)
         bar_row.addStretch(1)
         self.tests_btn = QPushButton("Start Testing  →")
-        self.tests_btn.setMinimumHeight(40)
-        from app.ui.tests_page import AMBER_BUTTON
-        self.tests_btn.setStyleSheet(AMBER_BUTTON)          # amber, as the Run button of the other screens
+        look.mark(self.tests_btn, "amber")                  # amber, as the Run button of the other screens
         self.tests_btn.clicked.connect(self.ask_tests)
         bar_row.addWidget(self.tests_btn)
         layout.addWidget(bar)
@@ -397,7 +393,7 @@ class ThisPcPage(QWidget):
             if row:
                 line = QFrame()
                 line.setFixedHeight(1)
-                line.setStyleSheet("background: palette(mid);")
+                line.setProperty("look", "line")
                 grid.addWidget(line, row, 0, 1, 2)
                 row += 1
             t = QLabel(title)
@@ -406,13 +402,13 @@ class ThisPcPage(QWidget):
             row += 1
             for name, text, status in rows:
                 key = QLabel(name)
-                key.setStyleSheet(GREY)
+                look.mark(key, "sub")
                 key.setAlignment(Qt.AlignLeft | Qt.AlignTop)
                 value = QLabel(text + ("  (not certain)" if status == UNVERIFIED else ""))
                 value.setWordWrap(True)
                 value.setTextInteractionFlags(Qt.TextSelectableByMouse)
                 if status != DETECTED:              # no colours (owner): grey, not orange
-                    value.setStyleSheet(GREY)
+                    look.mark(value, "sub")
                 f = (self.profile or {}).get({"CPU": "cpu", "GPU": "gpu"}.get(name, ""))
                 if isinstance(f, dict) and f.get("source"):
                     value.setToolTip(f"source: {f['source']}")

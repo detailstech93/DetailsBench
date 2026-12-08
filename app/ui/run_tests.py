@@ -18,8 +18,9 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGroupBox, QLabel,
-                               QMessageBox, QScrollArea, QSpinBox, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout,
+                               QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSpinBox,
+                               QVBoxLayout, QWidget)
 
 from app.catalog import TestEntry
 from app.games import presets
@@ -108,50 +109,99 @@ class PresetBox(QGroupBox):
              "resolution": "Resolution", "ray_tracing": "Ray tracing"}
 
     def __init__(self, games: List[Tuple[str, str]], offered: Offered, initial: "presets.GamePreset",
-                 gpu: str = "", parent=None):
-        super().__init__("Game settings", parent)
-        self.games, self.offered, self.gpu = games, offered, gpu
+                 gpu: str = "", parent=None, page: bool = False):
+        super().__init__("" if page else "Game settings", parent)
+        self.games, self.offered, self.gpu, self.page = games, offered, gpu, page
         from app.games import screen_modes
         self.screens = screen_modes.resolutions()    # None: unknown, every resolution offered
         hint = screen_modes.bigger_hint(self.screens, screen_modes.native_size(), screen_modes.screen_adapter())
         self.per_game: Dict[str, presets.GamePreset] = {app_id: initial for app_id, _ in games}
         self.all_preset = initial
-        form = QFormLayout(self)
+        grid = QGridLayout(self)
+        grid.setColumnStretch(2, 1)
+        grid.setHorizontalSpacing(14)
+        rows = [0]
+
+        def add(*widgets, span=False):
+            """One row: a widget across the box, or (name, choice[, note])."""
+            if span or len(widgets) == 1:
+                grid.addWidget(widgets[0], rows[0], 0, 1, 3)
+            else:
+                for col, w in enumerate(widgets):
+                    grid.addWidget(w, rows[0], col)
+            rows[0] += 1
+
+        def grey(text: str) -> QLabel:
+            label = QLabel(text)
+            label.setWordWrap(True)
+            label.setProperty("look", "sub")
+            label.setStyleSheet("" if page else "color: palette(placeholder-text);")
+            return label
+
+        if page:        # the Games screen (owner, plan 4.3): a card, as in the approved mock-up
+            self.setProperty("look", "card")
+            head = QLabel("GAME SETTINGS · WHAT THE APP SETS BEFORE EACH GAME")
+            head.setProperty("look", "h2")
+            add(head)
         self.same = QCheckBox("One preset for every game")
         self.same.setChecked(True)
         self.which = QComboBox()
         for app_id, name in games:
             self.which.addItem(name, app_id)
+        self.same_note = grey("Every ticked game gets these values where it has them. Untick to give each game its "
+                              "own.")
+        self.pills: List[QPushButton] = []
+        self.pills_row = QWidget()
+        pr = QHBoxLayout(self.pills_row)
+        pr.setContentsMargins(0, 0, 0, 0)
+        pr.addWidget(grey("Settings of"))
+        for i, (_, name) in enumerate(games):
+            pill = QPushButton(name)
+            pill.setProperty("look", "pill")
+            pill.setCheckable(True)
+            pill.clicked.connect(lambda checked=False, n=i: self.which.setCurrentIndex(n))
+            pill.setVisible(False)              # owner 2026-12-08: a click on the game's card picks it
+            pr.addWidget(pill)
+            self.pills.append(pill)
+        self.which_name = QLabel("")
+        pr.addWidget(self.which_name)
+        pr.addStretch(1)
         if len(games) > 1:
-            form.addRow(self.same)
-            form.addRow("Preset of:", self.which)
+            add(self.same)
+            if page:
+                add(self.same_note)
+                add(self.pills_row)
+            else:
+                add(QLabel("Preset of:"), self.which)
         self.same.toggled.connect(self._target_changed)
         self.which.currentIndexChanged.connect(self._target_changed)
         self.combos: Dict[str, QComboBox] = {}
         self.rows: Dict[str, QLabel] = {}
+        self.notes: Dict[str, QLabel] = {}
         self.bigger = QLabel(hint or "")             # owner 2026-12-02: 1440p / 4K on a smaller screen
         self.bigger.setWordWrap(True)
         self.bigger.setVisible(bool(hint))
         for key in self.KEYS:
             combo = QComboBox()
             combo.currentIndexChanged.connect(lambda _=0, k=key: self._changed(k))
-            label = QLabel(self.NAMES[key] + ":")
-            form.addRow(label, combo)
+            label = grey(self.NAMES[key]) if page else QLabel(self.NAMES[key] + ":")
+            if page:
+                combo.setFixedWidth(280)
+                self.notes[key] = grey("")
+                add(label, combo, self.notes[key])
+            else:
+                add(label, combo)
             self.combos[key], self.rows[key] = combo, label
-        form.addRow(self.bigger)
+        add(self.bigger)
         if gpu:
-            card = QLabel(f"Graphics card: {gpu}. Only what it can run and what the game has are offered.")
-            card.setStyleSheet("color: palette(placeholder-text);")
-            form.addRow(card)
+            add(grey(f"Graphics card: {gpu}. Only what it can run and what the game has are offered."))
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        form.addRow(self.summary)
-        note = QLabel("Before each game starts, the app copies its settings, writes these values and checks them; "
-                      "after the run it puts your own settings back. A value a game does not have is not set "
-                      "(listed above), never guessed.")
-        note.setWordWrap(True)
-        note.setStyleSheet("color: palette(placeholder-text);")
-        form.addRow(note)
+        self.summary.setVisible(not page)           # the screen shows the choices; the run dialog what each gets
+        add(self.summary)
+        add(grey("Before each game starts, the app copies its settings, writes these values and checks them; "
+                 "after the run it puts your own settings back. A value a game does not have is not set"
+                 + (", never guessed." if page else " (listed above), never guessed.")))
         self._load(initial)
         self._target_changed()
 
@@ -193,6 +243,10 @@ class PresetBox(QGroupBox):
         index = index if index >= 0 else combo.findData(presets.KEEP)     # a value this game lacks: its own
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
+        if key in getattr(self, "notes", {}):       # the options beside the choice, as in the mock-up
+            self.notes[key].setText("only what this screen can show" if key == "resolution" else
+                                    " · ".join(combo.itemText(i) for i in range(combo.count()))
+                                    + (": only what this card runs" if key in ("upscaler", "frame_gen") else ""))
 
     def _load(self, p: "presets.GamePreset"):
         """Show a preset in the boxes (the lists follow the mode and the upscaler)."""
@@ -231,6 +285,8 @@ class PresetBox(QGroupBox):
                            ("resolution", res is not None), ("ray_tracing", rt is not None)):
             self.combos[key].setVisible(shown)
             self.rows[key].setVisible(shown)
+            if key in self.notes:
+                self.notes[key].setVisible(shown)
         self.hidden = {"mode": not has_upscaler, "ray_tracing": rt is None}
 
     def _read(self) -> "presets.GamePreset":
@@ -261,6 +317,12 @@ class PresetBox(QGroupBox):
     def _target_changed(self, *_):
         one = self._one()
         self.which.setEnabled(not one)
+        self.same_note.setVisible(one)
+        self.pills_row.setVisible(not one)
+        for i, pill in enumerate(self.pills):
+            pill.setChecked(i == self.which.currentIndex())
+        self.which_name.setText(f"<b>{self.which.currentText()}</b> &nbsp;·&nbsp; click another game above for "
+                                f"its own settings")
         if one:
             self._load(self.all_preset)
             self.all_preset = self._read()          # a value no game has becomes the game's own

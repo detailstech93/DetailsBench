@@ -8,7 +8,7 @@ import logging
 from typing import Optional, List, Dict, Any
 
 from PySide6.QtWidgets import (
-    QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
+    QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QTextEdit,
     QMessageBox, QTableWidget, QTableWidgetItem,
     QHeaderView, QGroupBox, QCheckBox, QLineEdit,
@@ -347,6 +347,11 @@ class MainWindow(QMainWindow):
         # Window properties
         self.setWindowTitle("DetailsBench")
         self.setMinimumSize(1080, 720)
+        # owner 2026-12-08: open big enough that This PC's parts show without scrolling (as before 4.3)
+        screen = QApplication.primaryScreen()
+        if screen is not None:
+            room = screen.availableGeometry()
+            self.resize(min(1500, int(room.width() * 0.92)), min(960, int(room.height() * 0.92)))
         
         # Build UI layout
         self._init_ui()
@@ -372,25 +377,25 @@ class MainWindow(QMainWindow):
     def _init_ui(self):
         """Initialize UI layout and components."""
         central_widget = QWidget()
+        central_widget.setObjectName("central")
         self.setCentralWidget(central_widget)
         main_layout = QVBoxLayout(central_widget)
         main_layout.setContentsMargins(12, 12, 12, 12)
         main_layout.setSpacing(10)
         
         # --- Top Header Bar ---
-        header_frame = QFrame()
-        header_frame.setFrameShape(QFrame.StyledPanel)
+        # the approved top bar (plan 4.3): the name, the pages, what the app is doing, About at the right
+        from app.ui import look
+        header_frame = look.mark(QFrame(), "card")
         header_layout = QHBoxLayout(header_frame)
-        header_layout.setContentsMargins(10, 8, 10, 8)
-        
+        header_layout.setContentsMargins(14, 8, 14, 8)
+        header_layout.setSpacing(4)
+
         title_label = QLabel("DetailsBench")
-        title_font = QFont()
-        title_font.setPointSize(14)
-        title_font.setBold(True)
-        title_label.setFont(title_font)
-        
-        self.status_label = QLabel("Initializing...")
-        self.status_label.setStyleSheet("color: palette(placeholder-text); font-style: italic;")
+        title_label.setStyleSheet("font-size: 18px; font-weight: bold; margin-right: 16px;")
+
+        self.status_label = look.mark(QLabel("Initializing..."), "sub")
+        self.status_label.setStyleSheet("font-size: 12px;")
         
         self.rescan_btn = QPushButton("Rescan Benchmarks")
         self.rescan_btn.setFixedWidth(160)
@@ -402,12 +407,12 @@ class MainWindow(QMainWindow):
         self.nav_buttons: Dict[str, QPushButton] = {}
         for key, text in (("this_pc", "This PC"), ("tests", "Tests"), ("games", "Games"), ("results", "Results"),
                           ("advanced", "Advanced")):
-            b = QPushButton(text)
+            b = look.mark(QPushButton(text), "nav")
             b.setCheckable(True)
             b.clicked.connect(lambda checked=False, k=key: self.show_page(k))
             self.nav_buttons[key] = b
             header_layout.addWidget(b)
-        header_layout.addSpacing(12)
+        header_layout.addSpacing(16)
         header_layout.addWidget(self.status_label, 1)
         # Light / Dark / System (app/ui/theme.py), kept in settings.json
         from app.ui import theme
@@ -417,17 +422,15 @@ class MainWindow(QMainWindow):
         self.theme_box.setToolTip("Look of the app: the system's setting, light or dark")
         self.theme_box.setCurrentIndex(max(0, self.theme_box.findData(theme.saved())))
         self.theme_box.currentIndexChanged.connect(lambda _i: self.set_theme(self.theme_box.currentData()))
-        header_layout.addWidget(QLabel("Theme:"))
-        header_layout.addWidget(self.theme_box)
-        header_layout.addWidget(self.rescan_btn)
+        # Rescan is the Tests screen's "check again", Report a problem is on About
         self.problem_btn = QPushButton("Report a problem")      # owner, 2026-10-23 (app/problem_report.py)
         self.problem_btn.setToolTip("Make a problem report (a zip) and open a GitHub issue to send it to us")
         self.problem_btn.clicked.connect(lambda: self.report_problem())
-        header_layout.addWidget(self.problem_btn)
-        about = QPushButton("About")             # plan 4.3: the channel and how we test, at the right
+        about = look.mark(QPushButton("About"), "nav")             # plan 4.3: the channel and how we test, at the right
         about.setCheckable(True)
         about.clicked.connect(lambda checked=False: self.show_page("about"))
         self.nav_buttons["about"] = about
+        header_layout.addWidget(self.theme_box)         # owner 2026-12-08: Light / Dark / System in the top bar
         header_layout.addWidget(about)
         
         main_layout.addWidget(header_frame)
@@ -473,13 +476,12 @@ class MainWindow(QMainWindow):
         self.results_page = ResultsPage(self.results_library_tab, lambda: self.db)
         self.results_page.report_requested.connect(self.open_run_report)
         self.results_page.folder_requested.connect(self.open_reports_folder)
-        self.library_settings_tab = self._create_library_settings_tab()
-        self.tabs.insertTab(0, self.library_settings_tab, "Library settings")
-        self.tabs.setCurrentIndex(0)
-        self.tabs.currentChanged.connect(lambda _: self.tabs.currentWidget() is self.library_settings_tab
-                                         and self.results_library_tab.refresh())
         self.tabs.addTab(self.run_tab, "Tools")       # what only Advanced has: PresentMon, any program, plans, tools
         self.tabs.addTab(self.updates_tab, "Updates")                     # the last tab (owner, 2026-10-25)
+        # Advanced (owner, plan 4.3): the library settings as rows, then these tabs as cards that open
+        from app.ui.advanced_page import AdvancedPage
+        self.results_library_tab.settings_box.hide()        # its rows are on Advanced now
+        self.advanced_page = AdvancedPage(self, self.tabs, self.results_library_tab)
         
         from app.ui.this_pc_page import ThisPcPage
         from app.ui.tests_page import TestsPage
@@ -538,10 +540,12 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         # Tests and Games are one screen showing one section each (shared progress bar, Stop and Skip)
         self.page_widgets = {"this_pc": self.this_pc_page, "tests": self.tests_page, "games": self.tests_page,
-                             "results": self.results_page, "advanced": self.tabs, "about": self.about_page}
-        for widget in (self.this_pc_page, self.tests_page, self.results_page, self.tabs, self.about_page):
+                             "results": self.results_page, "advanced": self.advanced_page, "about": self.about_page}
+        for widget in (self.this_pc_page, self.tests_page, self.results_page, self.advanced_page, self.about_page):
             self.pages.addWidget(widget)
         main_layout.addWidget(self.pages, 1)
+        from app.ui import look
+        self.setStyleSheet(look.sheet())            # the approved look (plan 4.3, app/ui/look.py)
         self.show_page("this_pc")
 
     # ---- installs waiting in line (owner, 2026-10-22; app/ui/install_flow.py) ------------------------------------
@@ -623,6 +627,8 @@ class MainWindow(QMainWindow):
         """Show the app in the chosen look now and keep the choice."""
         from app.ui import theme
         theme.apply(mode)
+        from app.ui import look
+        self.setStyleSheet(look.sheet())            # the approved look in the new light or dark
         try:
             theme.save(mode)
         except (OSError, ValueError) as e:
@@ -646,7 +652,7 @@ class MainWindow(QMainWindow):
 
     def show_tab(self, tab: QWidget):
         """Open one of the earlier tabs (under Advanced)."""
-        self.tabs.setCurrentWidget(tab)
+        self.advanced_page.show_tab(tab)
         self.show_page("advanced")
 
     def refresh_tests_page(self):
@@ -682,9 +688,11 @@ class MainWindow(QMainWindow):
             try:
                 data_dir = self.frame_panel.data_dir
                 gpu = presets.main_gpu(str((self.system_info or {}).get("gpu_name") or "").split(", "))
-                box = PresetBox(games, read_offered(games, data_dir), last_preset(data_dir), gpu)
+                box = PresetBox(games, read_offered(games, data_dir), last_preset(data_dir), gpu, page=True)
             except Exception:
                 logger.exception("Could not read the games' settings")
+        from app.ui.tests_page import last_result
+        self.tests_page.last_result = lambda test_id: last_result(self.db, test_id)
         self.tests_page.set_game_box(box)
 
     def run_tests(self, entries: list):
@@ -709,25 +717,6 @@ class MainWindow(QMainWindow):
         """Pick the folder every report goes to (app/ui/reports_folder.py)."""
         from app.ui import reports_folder
         reports_folder.choose(self, always=True)
-
-    def _create_library_settings_tab(self) -> QWidget:
-        """Advanced > Library settings (owner, plan 4.3): the reports folder (asked at the first run) and the results
-        library's folder, sending and earlier sessions."""
-        tab = QWidget()
-        layout = QVBoxLayout(tab)
-        row = QHBoxLayout()
-        row.addWidget(QLabel("Reports folder: every report is saved there (asked the first time a test runs)."), 1)
-        self.reports_folder_btn = QPushButton("Change...")
-        self.reports_folder_btn.clicked.connect(self.choose_reports_folder)
-        row.addWidget(self.reports_folder_btn)
-        layout.addLayout(row)
-        line = QFrame()
-        line.setFixedHeight(1)
-        line.setStyleSheet("background: palette(mid);")
-        layout.addWidget(line)
-        layout.addWidget(self.results_library_tab.settings_box)     # moved here from the library itself
-        layout.addStretch(1)
-        return tab
 
     def open_run_report(self, session_id: int):
         """A run from Results > My runs: its report written again (the same files) and opened."""

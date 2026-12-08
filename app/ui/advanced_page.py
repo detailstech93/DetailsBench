@@ -1,0 +1,176 @@
+"""Advanced (owner, plan 4.3, the approved mock-up): "Set once, or for experts". A card of the library settings, one
+row each (name, what it is now, its action), then Session History, Tools and Updates as cards that open below."""
+
+from pathlib import Path
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QVBoxLayout, QWidget)
+
+from app.ui import look
+
+SECTIONS = (("Session History", "Every session as stored: runs, statistics, exports (HTML, JSON, CSV), database "
+                                "backup. For experts."),
+            ("Tools", "PresentMon frame capture, run any program, saved plans, other tools."),
+            ("Updates", "This app's version, check for a newer one, what changed."))
+
+
+class Section(QFrame):
+    """A card that opens: its title and what it holds; a click shows the window's tab for it below."""
+
+    def __init__(self, title: str, sub: str, toggle):
+        super().__init__()
+        look.mark(self, "card")
+        self.setCursor(Qt.PointingHandCursor)
+        self.title, self.toggle = title, toggle
+        row = QHBoxLayout(self)
+        row.setContentsMargins(18, 12, 18, 12)
+        col = QVBoxLayout()
+        name = QLabel(title)
+        name.setStyleSheet("font-weight: bold; font-size: 15px;")
+        col.addWidget(name)
+        col.addWidget(look.mark(QLabel(sub), "sub"))
+        row.addLayout(col, 1)
+        self.arrow = look.mark(QLabel("▸"), "sub")
+        row.addWidget(self.arrow)
+
+    def mousePressEvent(self, event):
+        self.toggle(self.title)
+        super().mousePressEvent(event)
+
+
+class AdvancedPage(QScrollArea):
+    def __init__(self, window, tabs, library):
+        super().__init__()
+        self.window_, self.tabs, self.library = window, tabs, library
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.NoFrame)
+        body = QWidget()
+        col = QVBoxLayout(body)
+        col.setSpacing(10)
+        head = QHBoxLayout()
+        head.addWidget(look.mark(QLabel("Advanced"), "h1"))
+        head.addSpacing(10)
+        head.addWidget(look.mark(QLabel("Set once, or for experts"), "sub"), 1)
+        col.addLayout(head)
+
+        card = look.mark(QFrame(), "card")
+        box = QVBoxLayout(card)
+        box.setContentsMargins(18, 14, 18, 14)
+        title = QLabel("Library settings")
+        title.setStyleSheet("font-weight: bold; font-size: 15px;")
+        box.addWidget(title)
+        intro = look.mark(QLabel("Every PC you test can add its results to one results library: a folder on this "
+                                 "PC, on the NAS, or in a synced cloud folder. Results first wait on this PC, so "
+                                 "nothing is lost when the folder is offline."), "sub")
+        intro.setWordWrap(True)
+        box.addWidget(intro)
+        grid = QGridLayout()
+        grid.setColumnMinimumWidth(0, 170)
+        grid.setColumnStretch(1, 1)
+        grid.setVerticalSpacing(4)
+        self.values = {}
+        library.auto.setText("")                 # the switch itself; the row says what it does
+        rows = (("Reports folder", window.choose_reports_folder, "Change..."),
+                ("Library folder", library.choose_folder, "Change..."),
+                ("After each run", None, library.auto),
+                ("Waiting on this PC", library.send, "Send now"),
+                ("Earlier sessions", library.add_earlier, "Add..."),
+                ("Deleted results", self.open_library, "Show and restore..."),
+                ("Devices", self.open_library, "Name..."))
+        self.buttons = {}
+        for n, (name, slot, action) in enumerate(rows):
+            if n:
+                line = look.mark(QFrame(), "line")
+                grid.addWidget(line, 2 * n - 1, 0, 1, 3)
+            grid.addWidget(look.mark(QLabel(name), "sub"), 2 * n, 0)
+            value = QLabel("")
+            value.setStyleSheet("font-weight: bold;")
+            grid.addWidget(value, 2 * n, 1)
+            self.values[name] = value
+            if isinstance(action, str):
+                b = look.mark(QPushButton(action), "link")
+                b.clicked.connect(lambda checked=False, s=slot: self._do(s))
+                self.buttons[name] = b
+                grid.addWidget(b, 2 * n, 2, Qt.AlignRight)
+            else:
+                grid.addWidget(action, 2 * n, 2, Qt.AlignRight)
+        box.addLayout(grid)
+        library.status.setProperty("look", "sub")
+        box.addWidget(library.status)          # what the last send or add did
+        col.addWidget(card)
+
+        self.sections = {}
+        for name, sub in SECTIONS:
+            section = Section(name, sub, self.toggle)
+            col.addWidget(section)
+            self.sections[name] = section
+        tabs.tabBar().hide()                    # the cards above choose the tab
+        tabs.setVisible(False)
+        tabs.setMinimumHeight(560)
+        col.addWidget(tabs)
+        col.addStretch(1)
+        self.setWidget(body)
+
+    def _do(self, slot):
+        slot()
+        self.fill()
+
+    def toggle(self, title: str):
+        index = next(i for i in range(self.tabs.count()) if self.tabs.tabText(i) == title)
+        shown = self.tabs.isVisible() and self.tabs.currentIndex() == index
+        self.show_tab(None if shown else self.tabs.widget(index))
+
+    def show_tab(self, tab):
+        """Open one section (None: close them all)."""
+        if tab is not None:
+            self.tabs.setCurrentWidget(tab)
+            col = self.widget().layout()            # it opens right under its card
+            col.removeWidget(self.tabs)
+            col.insertWidget(col.indexOf(self.sections[self.tabs.tabText(self.tabs.currentIndex())]) + 1, self.tabs)
+        self.tabs.setVisible(tab is not None)
+        for name, section in self.sections.items():
+            section.arrow.setText("▾" if tab is not None and self.tabs.tabText(self.tabs.currentIndex()) == name
+                                  else "▸")
+            section.setProperty("picked", tab is not None and self.tabs.tabText(self.tabs.currentIndex()) == name)
+            look.restyle(section)
+
+    def fill(self):
+        """What each row is now."""
+        from app.library import store, sync
+        from app.ui import reports_folder
+        try:
+            self.library.refresh()
+        except Exception:
+            pass
+        data = Path(self.library.data_dir())
+        saved = reports_folder.saved_folder(self.window_)
+        self.values["Reports folder"].setText(str(saved) if saved else "The folder you pick at the first run")
+        folder = sync.folder_setting(data)
+        self.values["Library folder"].setText(str(folder) if folder else "None chosen yet")
+        self.values["After each run"].setText("Add the results to the library")
+        waiting = len(store.waiting(data / sync.OUTBOX))
+        self.values["Waiting on this PC"].setText(f"{waiting} results not sent yet" if waiting else
+                                                  "Nothing waiting")
+        self.values["Earlier sessions"].setText("Add this PC's older sessions")
+        self.values["Deleted results"].setText("Hidden, never erased")
+        self.values["Devices"].setText("Give a device a name")
+        for name in ("Waiting on this PC", "Earlier sessions"):
+            self.buttons[name].setEnabled(folder is not None)
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        self.fill()
+
+    def open_library(self):
+        """The library's own screen (delete, restore, name a device, readings chart) in a window of its own."""
+        dialog = QDialog(self)
+        dialog.setWindowTitle("Results library")
+        dialog.resize(1200, 760)
+        layout = QVBoxLayout(dialog)
+        layout.addWidget(self.library)
+        self.library.show()
+        self.library.refresh()
+        dialog.exec()
+        self.library.setParent(None)            # kept for Results (it reads the index) once the window closes
+        self.fill()

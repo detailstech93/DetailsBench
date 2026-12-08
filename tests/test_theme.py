@@ -39,6 +39,9 @@ def test_the_header_box_saves_the_choice(qapp, tmp_path, monkeypatch):
     saved = []
     monkeypatch.setattr(theme, "save", lambda mode, data_dir=None: saved.append(mode))
     monkeypatch.setattr(theme, "apply", lambda mode, app=None: "fusion")
+    sheets = []
+    monkeypatch.setattr(main_window.MainWindow, "setStyleSheet", lambda self, sheet: sheets.append(sheet))
     window = main_window.MainWindow.__new__(main_window.MainWindow)
     main_window.MainWindow.set_theme(window, "dark")
+    assert sheets and "QPushButton" in sheets[0]          # the approved look again, in the new mode (plan 4.3)
     assert saved == ["dark"]
