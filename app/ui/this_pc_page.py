@@ -215,7 +215,7 @@ GREY = "color: palette(placeholder-text);"
 class ThisPcPage(QWidget):
     """Owner 2026-12-08 (plan 4.3): calm, no colours. Two equal halves: the PC's full facts at the left, what it
     reads now (every second, paused while tests run) at the right; under both one bar with the last run, the
-    reports and Choose tests."""
+    reports and Start Testing."""
     choose_tests = Signal()
     runs_requested = Signal()
     report_requested = Signal()
@@ -334,9 +334,10 @@ class ThisPcPage(QWidget):
         bar_row.addWidget(self.report_btn)
         bar_row.addWidget(self.runs_btn)
         bar_row.addStretch(1)
-        self.tests_btn = QPushButton("Choose tests  →")
+        self.tests_btn = QPushButton("Start Testing  →")
         self.tests_btn.setMinimumHeight(40)
-        self.tests_btn.setStyleSheet("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; }")
+        from app.ui.tests_page import AMBER_BUTTON
+        self.tests_btn.setStyleSheet(AMBER_BUTTON)          # amber, as the Run button of the other screens
         self.tests_btn.clicked.connect(self.ask_tests)
         bar_row.addWidget(self.tests_btn)
         layout.addWidget(bar)

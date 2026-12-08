@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QWidget
 
 from app.catalog import ASSISTED, AUTOMATIC, INSTALLED, MISSING, TestEntry
 from app.database import Database
@@ -512,7 +512,7 @@ def test_queue_next_shows_while_tests_run_and_hands_the_ticked_tests_to_the_run(
     typed_btn = page.tree.itemWidget(page.items["puget"], 5)
     assert typed_btn.text() == "Run alone..." and not typed_btn.isEnabled()   # you type its score: greyed (2026-10-24)
     page.set_section("games")
-    game_btn = page.tree.itemWidget(page.items["game"], 5)
+    game_btn = page.button_of(page.items["game"])
     assert game_btn.text() == "Queue next" and game_btn.isEnabled()     # its dialog, then in line (2026-10-24)
     page.set_section("tests")
     row = {k: page.tree.itemWidget(page.items[k], 5) for k in ("tool_a", "tool_b")}
@@ -998,3 +998,33 @@ def test_the_rest_check_stops_this_pcs_live_readings(qapp):
                              status_label=None, tests_page=None)
     resting(window, ["a"])(30)
     assert stopped == [1]
+
+
+def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
+    """Owner, plan 4.3: a card per game with its place and dot; the game settings on the Games screen; the run dialog
+    does not ask them again."""
+    from types import SimpleNamespace
+    from app.games import presets
+    from app.ui.run_tests import PresetBox, RunTestsDialog
+    from app.ui.tests_page import GameCard
+    page = TestsPage()
+    game = entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "Game One"})
+    page.set_entries([entry("a"), game])
+    page.set_section("games")
+    card = page.items["steam_750920"]
+    assert isinstance(card, GameCard) and page.tree.isHidden() and not page.games_area.isHidden()
+    page.set_checked("steam_750920")
+    assert page.selected_ids() == ["steam_750920"] and page.run_btn.text() == "Run selected (1)..."
+    page.show_marks({"steam_750920": "queued"}, ["steam_750920"])
+    assert not card.dot.pixmap().isNull() and "1 in the run" in card.dot.toolTip()
+    box = PresetBox([("750920", "Game One")], {"750920": (None, None)},
+                    presets.GamePreset(quality="high"))
+    page.set_game_box(box)
+    assert card.preset.text() == "High"
+    profile = SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0)
+    window = QWidget()
+    window.tests_page = page
+    dialog = RunTestsDialog([game], profile, [], window, [("750920", "Game One")], {"750920": (None, None)})
+    assert dialog.preset_box is None and dialog.choice().game_presets == {"750920": box.presets()["750920"]}
+    page.set_section("tests")
+    assert list(page.items) == ["a"] and not page.tree.isHidden()

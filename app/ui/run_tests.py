@@ -390,7 +390,18 @@ class RunTestsDialog(QDialog):
         self.update_expected()
         layout.addLayout(form)
         self.preset_box = None
-        if games:
+        self.page_box, self.page_games = None, []
+        page_box = getattr(getattr(parent, "tests_page", None), "game_box", None)
+        if games and saved is None and page_box is not None and                 {a for a, _ in games} <= {a for a, _ in page_box.games}:
+            # owner, plan 4.3: the game settings are set on the Games screen; here only what each game gets
+            self.page_box, self.page_games = page_box, list(games)
+            chosen = page_box.presets()
+            lines = [line for a, n in games
+                     for line in presets.summary_lines(a, n, chosen[a], *(page_box.offered.get(a) or (None, None)))]
+            got = QLabel("Game settings (set on the Games screen):\n" + "\n".join(lines))
+            got.setWordWrap(True)
+            layout.addWidget(got)
+        elif games:
             info = getattr(parent, "system_info", None) or {}
             gpu = presets.main_gpu(str(info.get("gpu_name") or "").split(", "))
             self.preset_box = PresetBox(games, offered or {}, initial or presets.GamePreset(), gpu)
@@ -428,6 +439,13 @@ class RunTestsDialog(QDialog):
         self.resize(max(self.sizeHint().width(), body.sizeHint().width() + 40), int(min(want, room)))
 
     def choice(self) -> RunChoice:
+        if self.page_box is not None:
+            chosen = {a: self.page_box.presets()[a] for a, _ in self.page_games}
+            return RunChoice(self.repetitions.value(), self.warmup.value(), self.cooldown.value(),
+                             chosen[self.page_games[0][0]],
+                             self.stress_minutes.currentData() if self.stress_minutes is not None else None,
+                             self.extra_runs_count if self.extra_runs.isChecked() else 0, chosen,
+                             self.shutdown_after.isChecked() and self.shutdown_after.isEnabled())
         return RunChoice(self.repetitions.value(), self.warmup.value(), self.cooldown.value(),
                          self.preset_box.preset() if self.preset_box is not None else None,
                          self.stress_minutes.currentData() if self.stress_minutes is not None else None,

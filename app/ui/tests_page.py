@@ -7,8 +7,9 @@ from dataclasses import dataclass, replace
 from typing import Callable, Dict, List, Optional
 
 from PySide6.QtCore import QSize, QTimer, QUrl, Qt, Signal
-from PySide6.QtGui import QDesktopServices, QFont, QIcon
-from PySide6.QtWidgets import (QCheckBox, QFrame, QHBoxLayout, QHeaderView, QLabel, QProgressBar, QPushButton,
+from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
+from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QProgressBar,
+                               QPushButton, QScrollArea,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from app.catalog import ASSISTED, AUTOMATIC, GROUPS, INSTALLED, MISSING, TYPED_GROUP, TestEntry, counts, minutes_text
@@ -27,6 +28,12 @@ BAR_STYLE = ("QProgressBar { border: 1px solid #3f3f46; border-radius: 5px; text
 
 
 IN_LINE = "Skip (in line "         # an install waiting in line, as the button says it
+
+
+# the one amber button of a screen (owner, plan 4.3): Run on Tests and Games, Start Testing on This PC
+AMBER_BUTTON = ("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; background: #FFA51F; "
+                "color: #111111; border-radius: 6px; } "
+                "QPushButton:disabled { background: palette(button); color: palette(mid); }")
 
 
 @dataclass
@@ -229,14 +236,33 @@ class TestsPage(QWidget):
         self.tree.itemDoubleClicked.connect(self._on_double_click)
         layout.addWidget(self.tree, 1)
 
-        row = QHBoxLayout()
+        # Games (owner, plan 4.3): a card per game, then the game settings on the screen itself
+        self.games_area = QScrollArea()
+        self.games_area.setWidgetResizable(True)
+        self.games_area.setFrameShape(QFrame.NoFrame)
+        games_body = QWidget()
+        games_col = QVBoxLayout(games_body)
+        games_col.setContentsMargins(0, 0, 0, 0)
+        self.cards_box = QWidget()
+        self.cards_grid = QGridLayout(self.cards_box)
+        self.cards_grid.setContentsMargins(0, 0, 0, 0)
+        games_col.addWidget(self.cards_box)
+        self.game_box = None                # PresetBox (app/ui/run_tests.py), set by the window: set_game_box
+        self.game_box_holder = QVBoxLayout()
+        games_col.addLayout(self.game_box_holder)
+        games_col.addStretch(1)
+        self.games_area.setWidget(games_body)
+        self.games_area.setVisible(False)
+        layout.addWidget(self.games_area, 1)
+
+        bottom = QFrame()                   # one bar across the screen, as on This PC (owner, plan 4.3)
+        bottom.setFrameShape(QFrame.StyledPanel)
+        row = QHBoxLayout(bottom)
         self.hint = QLabel("Tick tests, or double-click one, then choose how many times to run them.")
         self.hint.setStyleSheet("color: palette(placeholder-text);")
         self.run_btn = QPushButton("Run selected...")
         self.run_btn.setMinimumHeight(40)
-        self.run_btn.setStyleSheet("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; "
-                                   "background: #FFA51F; color: #111111; border-radius: 6px; } "
-                                   "QPushButton:disabled { background: palette(button); color: palette(mid); }")
+        self.run_btn.setStyleSheet(AMBER_BUTTON)
         self.run_btn.clicked.connect(self.run_selected)
         self.run_plan_btn = QPushButton("Run a saved plan...")
         self.run_plan_btn.setMinimumHeight(40)
@@ -275,7 +301,7 @@ class TestsPage(QWidget):
         row.addWidget(self.ai_models_btn)
         row.addWidget(self.run_plan_btn)
         row.addWidget(self.run_btn)
-        layout.addLayout(row)
+        layout.addWidget(bottom)
 
         # progress while a test runs: green bar, percent, what is running, time, stop
         self.progress_box = QFrame()
@@ -364,8 +390,8 @@ class TestsPage(QWidget):
         games = section == "games"
         self.head.setText("Games" if games else "Tests")
         self.ai_models_btn.setVisible(not games)
-        self.hint.setText("Tick games, or double-click one, then choose the preset and how many times to run them."
-                          if games else "Tick tests, or double-click one, then choose how many times to run them.")
+        self.show_all.setText("Show games this PC cannot run" if games else "Show tests this PC cannot run")
+        self.hint.setText("Tick games and set their settings below, then Run." if games else "Tick tests, or double-click one, then choose how many times to run them.")
         self.fill(set())
         self._summary()
 
@@ -378,6 +404,14 @@ class TestsPage(QWidget):
 
     def fill(self, keep=None):
         keep = set(self.selected_ids()) if keep is None else keep
+        games = self.section == "games"
+        self.tree.setVisible(not games)
+        self.games_area.setVisible(games)
+        if games:
+            self.tree.clear()
+            self._fill_cards(keep)
+            return
+        self._clear_cards()
         self.tree.blockSignals(True)
         self.tree.clear()
         self.items.clear()
@@ -422,6 +456,66 @@ class TestsPage(QWidget):
         self.tree.blockSignals(False)
         self.show_marks(self.marks)
         self._sync_run_buttons()            # new rows (the other section) say Queue next too while a run goes on
+
+    def _clear_cards(self):
+        while self.cards_grid.count():
+            w = self.cards_grid.takeAt(0).widget()
+            if w is not None:
+                w.hide()
+                w.deleteLater()
+
+    def _fill_cards(self, keep):
+        self._clear_cards()
+        self.items.clear()
+        for n, e in enumerate(self.visible_entries()):
+            card = GameCard(e, self._action_button(e), self.update_run_button, self.request_run)
+            if (e.can_run() and not e.waits_for_typed_score()) or self.can_install(e):
+                card.setCheckState(0, Qt.Checked if e.id in keep else Qt.Unchecked)
+            else:
+                card.box.setEnabled(False)
+            card.set_preset(self.preset_text(e))
+            self.items[e.id] = card
+            self.cards_grid.addWidget(card, n // 5, n % 5)
+        for col in range(5):
+            self.cards_grid.setColumnStretch(col, 1)
+        self.show_marks(self.marks)
+        self._sync_run_buttons()
+
+    def set_game_box(self, box) -> None:
+        """The game settings shown under the cards (a PresetBox for the installed games); a run of games takes
+        them, so the run dialog does not ask again."""
+        if self.game_box is not None:
+            self.game_box.hide()
+            self.game_box.deleteLater()
+        self.game_box = box
+        if box is not None:
+            self.game_box_holder.addWidget(box)
+            for combo in box.combos.values():
+                combo.currentIndexChanged.connect(lambda *_: self.refresh_presets())
+            box.same.toggled.connect(lambda *_: self.refresh_presets())
+        self.refresh_presets()
+
+    def preset_text(self, e: TestEntry) -> str:
+        if self.game_box is None:
+            return ""
+        from app.ui.run_tests import game_of
+        g = game_of(e)
+        mine = self.game_box.presets().get(g[0]) if g else None
+        if mine is None:
+            return ""
+        from app.games import presets
+        bits = [presets.LABELS.get(v, v) for v in (mine.quality, mine.resolution) if v and v != presets.KEEP]
+        return " · ".join(bits) or "the game's own settings"
+
+    def refresh_presets(self):
+        for test_id, item in self.items.items():
+            e = self.entry(test_id)
+            if isinstance(item, GameCard) and e is not None:
+                item.set_preset(self.preset_text(e))
+
+    def button_of(self, item):
+        """The row's action button (Run / Install / Queue next / Skip...), of a list row or a game card."""
+        return item.button if isinstance(item, GameCard) else self.tree.itemWidget(item, 5)
 
     def _action_button(self, e: TestEntry) -> Optional[QPushButton]:
         if e.can_run():
@@ -547,7 +641,7 @@ class TestsPage(QWidget):
                 place.setdefault(other, n)
         self.in_line = set(place)
         for test_id, item in self.items.items():
-            button = self.tree.itemWidget(item, 5)
+            button = self.button_of(item)
             if not isinstance(button, QPushButton) or not (button.text() == "Install"
                                                            or button.text().startswith(IN_LINE)):
                 continue
@@ -674,7 +768,7 @@ class TestsPage(QWidget):
         self.rescan_btn.setEnabled(not busy and not self.scanning)
         line = busy and self.can_queue()            # an install that takes more downloads in line
         for test_id, item in self.items.items():
-            button = self.tree.itemWidget(item, 5)
+            button = self.button_of(item)
             if isinstance(button, QPushButton) and not busy and (button.text().startswith(IN_LINE)
                                                                  or button.text() == "Installing..."):
                 button.setText("Install")
@@ -683,12 +777,13 @@ class TestsPage(QWidget):
                 button.setEnabled(not busy or (line and entry is not None and self.can_queue(entry)))
         self.taking = busy and self.can_add()       # what the list was set up for (refresh_progress follows it)
         self.tree.setEnabled(not busy or line or self.taking)      # its Queue next buttons must be clickable
+        self.cards_box.setEnabled(not busy or line or self.taking)
         self._sync_run_buttons()
 
     def _sync_run_buttons(self):
         self.update_run_button()
         for test_id, item in self.items.items():
-            button = self.tree.itemWidget(item, 5)
+            button = self.button_of(item)
             if not isinstance(button, QPushButton) or not button.property("run_text"):
                 continue
             entry = self.entry(test_id)
@@ -717,7 +812,7 @@ class TestsPage(QWidget):
         for test_id, item in self.items.items():
             mark = self.marks.get(test_id)
             blinks = mark in ("running", "installing")
-            button = self.tree.itemWidget(item, 5)
+            button = self.button_of(item)
             if isinstance(button, QPushButton) and self.busy:      # its program is downloading: no second Install
                 if mark == "installing" and button.text() == "Install":
                     button.setText("Installing...")
@@ -732,7 +827,8 @@ class TestsPage(QWidget):
             if mark:
                 item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
             if blinks and test_id != self.scrolled_to:
-                self.tree.scrollToItem(item)       # follow the run once per test; the owner can still scroll away
+                if isinstance(item, QTreeWidgetItem):
+                    self.tree.scrollToItem(item)   # follow the run once per test; the owner can still scroll away
                 self.scrolled_to = test_id
 
     def refresh_progress(self):
@@ -773,6 +869,68 @@ class TestsPage(QWidget):
             self.request_run([e])
         elif e.compatible and e.state == MISSING and e.official_url:
             self.open_url(e.official_url)
+
+
+class GameCard(QFrame):
+    """One game on the Games screen (owner, plan 4.3): its place and dot, a tick, its state, its name, the settings
+    it gets and its button. Answers like a list row (flags, checkState, setIcon...), so the run line, the dots and
+    Queue next work on it unchanged."""
+
+    def __init__(self, e: TestEntry, button: Optional[QPushButton], changed: Callable[[], None],
+                 run: Callable[[list], None]):
+        super().__init__()
+        self.setFrameShape(QFrame.StyledPanel)
+        self.entry_id, self.button, self._run, self._e = e.id, button, run, e
+        box = QVBoxLayout(self)
+        top = QHBoxLayout()
+        self.dot = QLabel()
+        self.dot.setFixedSize(38, 16)
+        self.box = QCheckBox()
+        self.box.toggled.connect(lambda *_: changed())
+        self.state = QLabel(state_text(e))
+        self.state.setStyleSheet("color: palette(placeholder-text);")
+        top.addWidget(self.dot)
+        top.addWidget(self.box)
+        top.addWidget(self.state, 1)
+        box.addLayout(top)
+        name = QLabel(e.name)
+        name.setStyleSheet("font-weight: bold;")
+        name.setWordWrap(True)
+        name.setToolTip(e.state_reason or "")
+        box.addWidget(name)
+        self.preset = QLabel("")
+        self.preset.setStyleSheet("color: palette(placeholder-text);")
+        box.addWidget(self.preset)
+        box.addStretch(1)
+        if button is not None:
+            box.addWidget(button, 0, Qt.AlignLeft)
+
+    # ---- the list-row answers the screen uses ----------------------------------------------------------------
+    def flags(self):
+        return Qt.ItemIsEnabled | (Qt.ItemIsUserCheckable if self.box.isEnabled() else Qt.NoItemFlags)
+
+    def checkState(self, _col=0):
+        return Qt.Checked if self.box.isChecked() else Qt.Unchecked
+
+    def setCheckState(self, _col, state):
+        self.box.setChecked(state == Qt.Checked)
+
+    def setIcon(self, _col, icon: QIcon):
+        self.dot.setPixmap(icon.pixmap(38, 16) if not icon.isNull() else QPixmap())
+
+    def setToolTip(self, _col, text: str):
+        self.dot.setToolTip(text)
+
+    def data(self, _col, _role):
+        return self.entry_id
+
+    def set_preset(self, text: str):
+        self.preset.setText(text)
+        self.preset.setVisible(bool(text))
+
+    def mouseDoubleClickEvent(self, event):
+        if self._e.can_run():
+            self._run([self._e])
 
 
 MARK_COLOR = {"running": "#2e7d32", "installing": "#1e88e5", "ok": "#2e7d32", "failed": "#c62828", "skipped": "#9e9e9e",
