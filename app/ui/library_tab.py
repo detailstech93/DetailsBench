@@ -1,4 +1,4 @@
-"""Advanced > Results library: where this PC's results go (this PC, a NAS share or a synced cloud folder), and the
+"""Results > Devices, compare and rank (its settings: Advanced > Library settings): where this PC's results go (this PC, a NAS share or a synced cloud folder), and the
 library itself by part (phase 4): devices, processors, graphics cards, memory, storage; each part's results with
 their driver, accuracy and the PC they ran on; delete with a reason and restore; a name for an unnamed device.
 Phase 5: two or more parts side by side (Compare), saved as an HTML report; one part on Windows vs Linux or across
@@ -52,6 +52,11 @@ class LibraryTab(QWidget):
         self.names = {}
         self._fitted = False
         layout = QVBoxLayout(self)
+        outer = layout
+        # the library's settings in one block: the window shows it under Advanced (owner, plan 4.3)
+        self.settings_box = QWidget()
+        layout = QVBoxLayout(self.settings_box)
+        layout.setContentsMargins(0, 0, 0, 0)
         intro = QLabel("Every PC you test can add its results to one results library: a folder on this PC, on the "
                        "NAS, or in a synced cloud folder (Google Drive, OneDrive). Each finished test is one small "
                        "file, written once. Results first wait on this PC, so nothing is lost when the folder is "
@@ -84,6 +89,8 @@ class LibraryTab(QWidget):
         self.status = QLabel()
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
+        outer.addWidget(self.settings_box)
+        layout = outer
 
         filters = QHBoxLayout()
         filters.addWidget(QLabel("Show:"))

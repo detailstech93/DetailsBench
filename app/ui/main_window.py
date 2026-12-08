@@ -400,7 +400,8 @@ class MainWindow(QMainWindow):
         header_layout.addSpacing(20)
         # Navigation: This PC (start) -> Tests -> Advanced (every earlier tab)
         self.nav_buttons: Dict[str, QPushButton] = {}
-        for key, text in (("this_pc", "This PC"), ("tests", "Tests"), ("games", "Games"), ("advanced", "Advanced")):
+        for key, text in (("this_pc", "This PC"), ("tests", "Tests"), ("games", "Games"), ("results", "Results"),
+                          ("advanced", "Advanced")):
             b = QPushButton(text)
             b.setCheckable(True)
             b.clicked.connect(lambda checked=False, k=key: self.show_page(k))
@@ -467,7 +468,16 @@ class MainWindow(QMainWindow):
         # 8. Results library (hardware library, phase 3): its folder and what waits to be sent
         from app.ui.library_tab import LibraryTab
         self.results_library_tab = LibraryTab(lambda: self.frame_panel.data_dir, window=self)
-        self.tabs.addTab(self.results_library_tab, "Results library")
+        # Results (owner, plan 4.3): My runs and the library's devices, compare and rank; its settings under Advanced
+        from app.ui.results_page import ResultsPage
+        self.results_page = ResultsPage(self.results_library_tab, lambda: self.db)
+        self.results_page.report_requested.connect(self.open_run_report)
+        self.results_page.folder_requested.connect(self.open_reports_folder)
+        self.library_settings_tab = self._create_library_settings_tab()
+        self.tabs.insertTab(0, self.library_settings_tab, "Library settings")
+        self.tabs.setCurrentIndex(0)
+        self.tabs.currentChanged.connect(lambda _: self.tabs.currentWidget() is self.library_settings_tab
+                                         and self.results_library_tab.refresh())
         self.tabs.addTab(self.run_tab, "Tools")       # what only Advanced has: PresentMon, any program, plans, tools
         self.tabs.addTab(self.updates_tab, "Updates")                     # the last tab (owner, 2026-10-25)
         
@@ -476,7 +486,7 @@ class MainWindow(QMainWindow):
         self.this_pc_page = ThisPcPage(self.system_info, busy=self._tests_running)
         self.this_pc_page.choose_tests.connect(lambda: self.show_page("tests"))
         self.this_pc_page.report_requested.connect(lambda: self.open_reports_folder())
-        self.this_pc_page.runs_requested.connect(lambda: self.show_tab(self.history_tab))
+        self.this_pc_page.runs_requested.connect(lambda: self.show_page("results"))
         self.tests_page = TestsPage()
         self.tests_page.rescan_requested.connect(self.start_scan)
         self.tests_page.run_requested.connect(self.run_tests)
@@ -489,8 +499,6 @@ class MainWindow(QMainWindow):
         self.last_report_path = None           # the last report written from the Tests screen (remote page)
         self.remote = RemoteControl(self)
         self.tests_page.remote_requested.connect(self.edit_remote_start)
-        self.tests_page.reports_folder_requested.connect(self.choose_reports_folder)
-        self.tests_page.open_reports_requested.connect(self.open_reports_folder)
         from app import elevation
         import sys
         self.tests_page.show_admin(sys.platform, elevation.is_elevated())
@@ -530,8 +538,8 @@ class MainWindow(QMainWindow):
         self.pages = QStackedWidget()
         # Tests and Games are one screen showing one section each (shared progress bar, Stop and Skip)
         self.page_widgets = {"this_pc": self.this_pc_page, "tests": self.tests_page, "games": self.tests_page,
-                             "advanced": self.tabs, "about": self.about_page}
-        for widget in (self.this_pc_page, self.tests_page, self.tabs, self.about_page):
+                             "results": self.results_page, "advanced": self.tabs, "about": self.about_page}
+        for widget in (self.this_pc_page, self.tests_page, self.results_page, self.tabs, self.about_page):
             self.pages.addWidget(widget)
         main_layout.addWidget(self.pages, 1)
         self.show_page("this_pc")
@@ -701,6 +709,38 @@ class MainWindow(QMainWindow):
         """Pick the folder every report goes to (app/ui/reports_folder.py)."""
         from app.ui import reports_folder
         reports_folder.choose(self, always=True)
+
+    def _create_library_settings_tab(self) -> QWidget:
+        """Advanced > Library settings (owner, plan 4.3): the reports folder (asked at the first run) and the results
+        library's folder, sending and earlier sessions."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        row = QHBoxLayout()
+        row.addWidget(QLabel("Reports folder: every report is saved there (asked the first time a test runs)."), 1)
+        self.reports_folder_btn = QPushButton("Change...")
+        self.reports_folder_btn.clicked.connect(self.choose_reports_folder)
+        row.addWidget(self.reports_folder_btn)
+        layout.addLayout(row)
+        line = QFrame()
+        line.setFixedHeight(1)
+        line.setStyleSheet("background: palette(mid);")
+        layout.addWidget(line)
+        layout.addWidget(self.results_library_tab.settings_box)     # moved here from the library itself
+        layout.addStretch(1)
+        return tab
+
+    def open_run_report(self, session_id: int):
+        """A run from Results > My runs: its report written again (the same files) and opened."""
+        from app.ui import reports_folder
+        from app.ui.run_tests import open_report, write_report
+        folder = reports_folder.folder(self) or reports_folder.choose(self)
+        if folder is None:
+            return
+        try:
+            open_report(write_report(self.db, session_id, folder))
+        except Exception as e:
+            logger.exception("Could not open the run's report")
+            QMessageBox.warning(self, "Open report", f"The report could not be written: {e}")
 
     def open_reports_folder(self):
         """Open the folder the reports are saved in (app/ui/reports_folder.py)."""

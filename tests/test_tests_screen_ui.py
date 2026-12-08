@@ -5,7 +5,7 @@ import sys
 from unittest.mock import patch
 
 import pytest
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, Qt
 from PySide6.QtWidgets import QApplication, QWidget
 
 from app.catalog import ASSISTED, AUTOMATIC, INSTALLED, MISSING, TestEntry
@@ -63,6 +63,8 @@ def test_this_pc_page_shows_cards_and_copies(qapp):
     assert page.value_labels[("Processor", "CPU")].text() == "Test CPU 9000"
     assert "not certain" in page.value_labels[("Graphics", "GPU")].text()
     assert "Test CPU 9000" in page.copy_specs() and QApplication.clipboard().text().startswith("Processor")
+    page.deleteLater()                        # freed now, not at Python's exit (a crash there otherwise)
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
 def test_tests_page_marks_selection_links_and_run(qapp):
@@ -1028,3 +1030,25 @@ def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
     assert dialog.preset_box is None and dialog.choice().game_presets == {"750920": box.presets()["750920"]}
     page.set_section("tests")
     assert list(page.items) == ["a"] and not page.tree.isHidden()
+    for w in (dialog, window, page):          # freed now, not at Python's exit (a crash there otherwise)
+        w.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_results_lists_this_pcs_runs_with_their_trust_words(qapp, monkeypatch):
+    """Owner, plan 4.3: Results > My runs: each run, newest first, its tests and trust words, Open report."""
+    from app.ui import results_page
+    real = results_page.my_runs
+    monkeypatch.setattr(results_page, "my_runs", lambda db: [
+        {"id": 7, "when": "2026-12-03 20:01", "tests": [("7-Zip", "120,000 MIPS", "trusted"),
+                                                       ("Cinebench", "2,100 pts", "care")]}])
+    page = results_page.ResultsPage(QWidget(), lambda: object())
+    asked = []
+    page.report_requested.connect(asked.append)
+    page.refresh()
+    top = page.tree.topLevelItem(0)
+    assert (top.text(0), top.text(1), top.text(2)) == ("2 tests", "2026-12-03 20:01", "1 Trusted · 1 Use with care")
+    assert top.child(1).text(2) == "Use with care"
+    page.tree.itemWidget(top, 3).click()
+    assert asked == [7]
+    assert real(None) == []                                # no database: no runs, no error

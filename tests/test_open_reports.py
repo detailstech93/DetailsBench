@@ -42,10 +42,14 @@ def test_on_wsl_the_folder_opens_in_windows_explorer(tmp_path, monkeypatch):
     assert reports_folder.show(tmp_path, platform="linux") and sent == [(tmp_path, "linux")]
 
 
-def test_the_button_is_on_the_tests_screen(qapp):
+def test_the_button_is_on_the_results_screen(qapp):
+    """Owner, plan 4.3: Open reports left the Tests screen; Results has it in its bottom bar."""
+    from PySide6.QtWidgets import QWidget
+    from app.ui.results_page import ResultsPage
     from app.ui.tests_page import TestsPage
-    page = TestsPage()
+    assert not hasattr(TestsPage(), "open_reports_btn")
+    page = ResultsPage(QWidget(), lambda: None)
     got = []
-    page.open_reports_requested.connect(lambda: got.append(1))
-    page.open_reports_btn.click()
-    assert got == [1] and page.open_reports_btn.text() == "Open reports"
+    page.folder_requested.connect(lambda: got.append(1))
+    page.folder_btn.click()
+    assert got == [1] and page.folder_btn.text() == "Open reports folder"
