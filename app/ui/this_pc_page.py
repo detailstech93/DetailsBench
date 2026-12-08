@@ -253,18 +253,24 @@ class ThisPcPage(QWidget):
         hw_head.addWidget(self.copy_btn)
         hw_box.addLayout(hw_head)
         inner = QWidget()
-        self.grid = QGridLayout(inner)
-        self.grid.setContentsMargins(0, 0, 6, 0)
-        self.grid.setColumnStretch(1, 1)
-        self.grid.setHorizontalSpacing(16)
-        self.grid.setVerticalSpacing(5)
-        scroll = QScrollArea()                              # a long list scrolls; the halves stay equal
+        sides = QHBoxLayout(inner)                          # two columns of parts, each its own rows
+        sides.setContentsMargins(0, 0, 6, 0)
+        sides.setSpacing(28)
+        self.grids = []
+        for _ in range(2):
+            g = QGridLayout()
+            g.setColumnStretch(1, 1)
+            g.setHorizontalSpacing(16)
+            g.setVerticalSpacing(5)
+            sides.addLayout(g, 1)
+            self.grids.append(g)
+        scroll = QScrollArea()                              # scrolls only on a small window
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.NoFrame)
         scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
         scroll.setWidget(inner)
         hw_box.addWidget(scroll, 1)
-        cols.addWidget(hw_card, 1)
+        cols.addWidget(hw_card, 2)                          # owner: the parts take two thirds, no scrolling
 
         now_card, now_box = _card("Now · read every second")
         self.live_grid = QGridLayout()
@@ -297,7 +303,7 @@ class ThisPcPage(QWidget):
         self.live_note.setWordWrap(True)
         now_box.addWidget(self.live_note)
         plug_row = QHBoxLayout()
-        self.sensors_btn = QPushButton("Start sensors...")
+        self.sensors_btn = QPushButton("Check device...")
         self.sensors_btn.setToolTip("Start LibreHardwareMonitor for CPU temperature, clock and power and the "
                                     "drive temperature (asks first; Windows asks for administrator rights).")
         self.sensors_btn.clicked.connect(self.start_sensors)
@@ -364,26 +370,38 @@ class ThisPcPage(QWidget):
         return spec_cards(self.system_info, self.profile)
 
     def refresh(self):
-        while self.grid.count():
-            item = self.grid.takeAt(0)
-            if item.widget():
-                item.widget().hide()            # not drawn under the new rows until it is deleted
-                item.widget().deleteLater()
+        for grid in self.grids:
+            while grid.count():
+                item = grid.takeAt(0)
+                if item.widget():
+                    item.widget().hide()        # not drawn under the new rows until it is deleted
+                    item.widget().deleteLater()
+            for r in range(grid.rowCount()):
+                grid.setRowStretch(r, 0)        # the last refresh's stretch row
         self.value_labels.clear()
+        cards = [(t, [r for r in rows if r[1]]) for t, rows in self.cards()]   # only what was read; Copy specs
+        cards = [(t, rows) for t, rows in cards if rows]                         # still lists the rest
+        half, done, split = sum(len(r) + 1 for _, r in cards) / 2, 0, len(cards)
+        for n, (_, rows) in enumerate(cards):     # the first parts fill the left column up to about half
+            if done and done + (len(rows) + 1) / 2 > half:
+                split = n
+                break
+            done += len(rows) + 1
+        for grid, part in zip(self.grids, (cards[:split], cards[split:])):
+            grid.setRowStretch(self._fill(grid, part), 1)
+
+    def _fill(self, grid, cards) -> int:
         row = 0
-        for title, rows in self.cards():
-            rows = [r for r in rows if r[1]]    # only what was read; Copy specs still lists the rest
-            if not rows:
-                continue
+        for title, rows in cards:
             if row:
                 line = QFrame()
                 line.setFixedHeight(1)
                 line.setStyleSheet("background: palette(mid);")
-                self.grid.addWidget(line, row, 0, 1, 2)
+                grid.addWidget(line, row, 0, 1, 2)
                 row += 1
             t = QLabel(title)
             t.setStyleSheet("font-weight: bold;")
-            self.grid.addWidget(t, row, 0, 1, 2)
+            grid.addWidget(t, row, 0, 1, 2)
             row += 1
             for name, text, status in rows:
                 key = QLabel(name)
@@ -398,10 +416,10 @@ class ThisPcPage(QWidget):
                 if isinstance(f, dict) and f.get("source"):
                     value.setToolTip(f"source: {f['source']}")
                 self.value_labels[(title, name)] = value
-                self.grid.addWidget(key, row, 0)
-                self.grid.addWidget(value, row, 1)
+                grid.addWidget(key, row, 0)
+                grid.addWidget(value, row, 1)
                 row += 1
-        self.grid.setRowStretch(row, 1)
+        return row
 
     # ---- live readings: only while this screen shows and no test runs ------------------------------------------
     def showEvent(self, event):
@@ -436,7 +454,7 @@ class ThisPcPage(QWidget):
                 return
             unavailable = getattr(self.sampler.result, "unavailable", {})
             self.live_note.setText("CPU temperature, clock and power and the drive temperature come from "
-                                   "LibreHardwareMonitor (sensors), which is not running."
+                                   "LibreHardwareMonitor, which is not running: Check device starts it."
                                    if "LibreHardwareMonitor" in unavailable else "")
             self.sensors_btn.setVisible("LibreHardwareMonitor" in unavailable
                                         and not (self.lhm and (self.lhm.busy() or self.lhm.declined)))
