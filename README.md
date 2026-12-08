@@ -25,21 +25,21 @@ different computers can be compared, and each session ends with an HTML report.
 - **Tests**: every test this PC can run, grouped as CPU, GPU, Storage, AI, Web and Stress. Each row says whether
   it is installed, how it runs (automatic, assisted or manual), whether it was verified on a real run and how long
   it takes on this PC (from its own past runs).
-- **Games**: a card per game with its settings and its last result on this PC.
 - **One-click install**: a missing test gets an Install button. It downloads only from the official source
   (winget, the vendor's site or GitHub release with a pinned size and SHA-256, or your Linux distribution's
   package manager) and tells you what it will download first.
 - **Run all tests**: installs what is missing (after one question), then runs everything in one session with
   warm-up runs, measured runs, a pause between runs, an emergency stop and resume after a crash.
-- **Results you can trust**: a rest check before each run, warm-up runs left out, driver time (interrupts) and
-  other programs watched during the run, and one plain verdict per result: Trusted, Use with care, Run again or
-  No result.
+- **Results you can trust**: a rest check before each run (with the power the PC uses at rest), warm-up runs left
+  out, driver time (interrupts) and other programs watched during the run, and one plain verdict per result:
+  Trusted, Use with care, Run again or No result.
 - **Reports**: one HTML report per test, one per session, one for a games line and one per stress test, with a
   chart per run. Export and backup of the database.
 - **Results**: this PC's runs (a click on a result shows each run's value in plain words), every device in the
   results library, compare two to four devices, and rank every device on one test.
-- **Games**: frame capture with PresentMon (Windows) or MangoHud (Linux), forced graphics settings and built-in
-  benchmarks (Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2, Shadow of the Tomb Raider), measured whole, with the game's own number next to the app's.
+- **Games**: a card per game with its settings and its last result on this PC. The built-in benchmarks of
+  Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2 and Shadow of the Tomb Raider are measured whole,
+  with the game's own number next to the app's; frame capture with PresentMon (Windows) or MangoHud (Linux).
 - **Remote mode**: an on/off switch on the Tests screen. When it is on, a phone or another computer on the same
   local network opens the address the app shows, types its one-time code, sees every test, starts them, follows
   each test and run with its scores and the time left, stops them and reads the report right there. Off by
@@ -85,8 +85,8 @@ Also WSL2 on Windows 11. Not tried yet: other Linux distributions and separate A
 ### Requirements
 
 - Windows 10/11 (x64 or ARM64) or Linux (x64 or ARM64: Debian/Ubuntu, Fedora, Arch, openSUSE; the app has not
-  been tested on every Linux distribution yet). On ARM64 fewer tests run: many benchmark programs have no ARM build (the Tests screen says
-  which).
+  been tested on every Linux distribution yet). On ARM64 fewer tests run: many benchmark programs have no ARM
+  build (the Tests screen says which).
 - Python 3.10 or newer (the Windows and Linux installers below install it when it is missing).
 
 ### Install and run
@@ -155,93 +155,101 @@ must stay under the same license, with its source. The benchmark programs the ap
 
 ## العربية
 
-**DetailsBench** تطبيق سطح مكتب (Python و PySide6 و SQLite) بيلاقي اختبارات الأداء للكمبيوتر، بيثبّتها،
-بيشغّلها وبيسجّل نتائجها: المعالج، كرت الشاشة، الألعاب، التخزين، الذكاء الاصطناعي والويب. كل نتيجة بتنحفظ مع
-مواصفات الجهاز، لهيك فيك تقارن بين أجهزة مختلفة، وكل جلسة بتخلص بتقرير HTML.
+**DetailsBench** تطبيقٌ لسطح المكتب (Python و PySide6 و SQLite) يبحث عن اختبارات أداء الحاسوب، ويثبّتها، ويشغّلها،
+ويسجّل نتائجها: المعالج، وبطاقة الرسوميات، والألعاب، والتخزين، والذكاء الاصطناعي، والويب. تُحفظ كل نتيجة مع
+مواصفات الجهاز، فتمكن المقارنة بين أجهزة مختلفة، وتنتهي كل جلسة بتقرير HTML.
 
-> **نسخة تجريبية (Beta).** الاختبارات المكتوب جنبها "not verified yet" ما تم اختبارها لسا على تشغيل حقيقي. الأجهزة يلي
-> اشتغل عليها التطبيق بقسم [جرّبناه على](#tried-on-ar). إذا شي فشل معك، اكبس
-> **Report a problem** بالتطبيق: بيحفظ ملف zip (بدون معلوماتك الشخصية) وبيفتح issue على GitHub لتبعتو.
+> **نسخة تجريبية (Beta).** الاختبارات الموسومة بعبارة "not verified yet" لم تُختبر بعد في تشغيل حقيقي. انظر قسم
+> [جُرِّب على](#tried-on-ar) لمعرفة الأجهزة التي عمل عليها التطبيق. إذا فشل شيء، فاضغط **Report a problem** في
+> التطبيق: يحفظ ملف zip (بعد حذف البيانات الشخصية) ويفتح بلاغًا (issue) على GitHub لإرساله.
 
-### شو بيعمل
+### ماذا يفعل
 
-- **هذا الجهاز**: كل القطع (المعالج والذاكرة وكرت الشاشة والأقراص والشاشة واللوحة الأم) مع قراءات مباشرة، وخطة
-  الطاقة وآخر تشغيل، بشاشة وحدة (مع زر نسخ المواصفات).
-- **الاختبارات**: كل اختبار بيقدر هالجهاز يشغّله، مقسّمة: معالج، كرت شاشة، تخزين، ذكاء اصطناعي، ويب واختبارات ضغط. كل
-  سطر بيقلك إذا الاختبار مثبّت، كيف بيشتغل (تلقائي، بمساعدة أو يدوي)، إذا تم اختبارو على تشغيل حقيقي، وقديش بياخد وقت
-  عهالجهاز (من تشغيلاته القديمة).
-- **الألعاب**: كرت لكل لعبة فيه إعداداتها وآخر نتيجة إلها عهالجهاز.
-- **تثبيت بكبسة وحدة**: الاختبار الناقص إلو زر Install. بينزّل بس من المصدر الرسمي (winget، موقع الشركة أو GitHub
-  مع حجم و SHA-256 مثبّتين، أو مدير الحزم بلينكس) وبيقلك شو رح ينزّل قبل ما يبلّش.
-- **تشغيل كل الاختبارات**: بيثبّت الناقص (بعد سؤال واحد) وبعدين بيشغّل الكل بجلسة وحدة، مع تشغيلات تحمية، تشغيلات قياس (اختبار)،
-  استراحة بين التشغيلات، زر إيقاف طوارئ، ومتابعة بعد أي انهيار.
-- **نتائج فيك تثق فيها**: فحص راحة الجهاز قبل كل تشغيل، تشغيلات التحمية ما بتنحسب، مراقبة وقت الدرايفر (المقاطعات)
-  والبرامج التانية أثناء التشغيل، وكلمة وحدة واضحة لكل نتيجة: Trusted أو Use with care أو Run again أو No result.
-- **التقارير**: تقرير HTML لكل اختبار، ولكل جلسة، ولسلسلة الألعاب، ولكل اختبار ضغط، مع رسم بياني لكل تشغيل. مع تصدير
-  ونسخ احتياطي لقاعدة البيانات.
-- **النتائج**: تشغيلات هالجهاز (كبسة على أي نتيجة بتوريك قيمة كل تشغيل بكلام بسيط)، كل الأجهزة بمكتبة النتائج،
-  مقارنة من جهازين لأربعة، وترتيب كل الأجهزة على اختبار واحد.
-- **الألعاب**: قياس الفريمات بـ PresentMon (ويندوز) أو MangoHud (لينكس)، فرض إعدادات الغرافيك، والبنشمارك
-  المدمج بالألعاب (Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2, Shadow of the Tomb Raider)، بينقاس كامل ورقم اللعبة نفسها جنب رقم التطبيق.
-- **وضع التحكم عن بعد**: زر تشغيل/إطفاء بشاشة الاختبارات. لما يكون شغّال، الموبايل أو أي كمبيوتر تاني عنفس الشبكة
-  المحلية بيفتح العنوان يلي بيعرضه التطبيق، بيكتب الكود المؤقت، وبيشوف كل الاختبارات، بيشغّلها، بيتابع كل اختبار وتشغيل مع النتائج والوقت الباقي، بيوقفها وبيقرأ التقرير عنده. مطفي بشكل افتراضي، وما بيستعمل إنترنت.
-- **مجلد التقارير**: التطبيق بيسألك مرة وحدة أول مرة وين بدك تنحفظ التقارير، وكل التقارير بتنحفظ فيه.
-- **الحساسات**: الحرارة والترددات والاستهلاك أثناء التشغيل إذا القطع بتعطيها.
-- **اختبارات الضغط**: المعالج، كرت الشاشة، الاثنين سوا، الرام، القرص والجهاز كامل، مع الثبات والحرارة والترددات مع الوقت.
-- **نفس الظروف**: خطة الطاقة، Game Mode، جدولة كرت الشاشة، Memory integrity وإعدادات درايفر كرت الشاشة بتنحفظ مع كل
-  نتيجة، والمقارنة بتنبّهك إذا نتيجتين انعملوا بظروف مختلفة.
-- **متقدم**: إعدادات مكتبة النتائج، التصدير والنسخ الاحتياطي، قياس الفريمات لأي لعبة (PresentMon) والتحديثات.
+- **هذا الجهاز (This PC)**: جميع القطع (المعالج، والذاكرة، وبطاقة الرسوميات، والأقراص، والشاشة، واللوحة الأم) مع
+  قراءات حيّة، وخطة الطاقة، وآخر تشغيل، في شاشة واحدة (مع زر نسخ المواصفات).
+- **الاختبارات (Tests)**: كل اختبار يستطيع هذا الجهاز تشغيله، مقسّمًا إلى: المعالج، وبطاقة الرسوميات، والتخزين،
+  والذكاء الاصطناعي، والويب، واختبارات الإجهاد. يبيّن كل سطر ما إذا كان الاختبار مثبّتًا، وطريقة تشغيله (تلقائي، أو
+  بمساعدة، أو يدوي)، وما إذا جُرِّب في تشغيل حقيقي، والمدة التي يستغرقها على هذا الجهاز (من تشغيلاته السابقة).
+- **التثبيت بنقرة واحدة**: يظهر زر Install للاختبار غير المثبّت. لا يُنزَّل شيء إلا من المصدر الرسمي (winget، أو
+  موقع الشركة المطوّرة، أو إصدار GitHub مع حجم وبصمة SHA-256 محدّدين، أو مدير الحزم في توزيعة لينكس)، ويُعرض عليك
+  ما سيُنزَّل قبل البدء.
+- **تشغيل جميع الاختبارات**: يثبّت الناقص (بعد سؤال واحد)، ثم يشغّل كل شيء في جلسة واحدة، مع تشغيلات إحماء،
+  وتشغيلات قياس، واستراحة بين التشغيلات، وزر إيقاف طارئ، واستئناف بعد أي انهيار.
+- **نتائج موثوقة**: فحص لهدوء الجهاز قبل كل تشغيل (مع الطاقة التي يستهلكها وهو في حالة الراحة)، واستبعاد تشغيلات
+  الإحماء، ومراقبة وقت التعريفات (المقاطعات) والبرامج الأخرى أثناء التشغيل، وحكم واضح واحد لكل نتيجة: Trusted، أو
+  Use with care، أو Run again، أو No result.
+- **التقارير**: تقرير HTML لكل اختبار، وآخر لكل جلسة، وآخر لسلسلة الألعاب، وآخر لكل اختبار إجهاد، مع رسم بياني
+  لكل تشغيل. مع تصدير قاعدة البيانات ونسخها احتياطيًا.
+- **النتائج (Results)**: تشغيلات هذا الجهاز (النقر على أي نتيجة يعرض قيمة كل تشغيل بعبارات بسيطة)، وجميع الأجهزة
+  في مكتبة النتائج، ومقارنة جهازين إلى أربعة أجهزة، وترتيب جميع الأجهزة في اختبار واحد.
+- **الألعاب (Games)**: بطاقة لكل لعبة فيها إعداداتها وآخر نتيجة لها على هذا الجهاز. يُقاس الاختبار المدمج في
+  Borderlands 3 و Cyberpunk 2077 و Far Cry 6 و Red Dead Redemption 2 و Shadow of the Tomb Raider كاملًا، ويُعرض رقم
+  اللعبة نفسها بجانب رقم التطبيق؛ مع التقاط الإطارات بأداة PresentMon (ويندوز) أو MangoHud (لينكس).
+- **التحكم عن بُعد**: مفتاح تشغيل وإيقاف في شاشة الاختبارات. عند تشغيله، يفتح الهاتف أو أي حاسوب آخر على الشبكة
+  المحلية نفسها العنوان الذي يعرضه التطبيق، ويكتب الرمز المؤقت، فيرى جميع الاختبارات ويشغّلها، ويتابع كل اختبار
+  وكل تشغيل مع نتائجه والوقت المتبقي، ويوقفها ويقرأ التقرير مباشرة. هذا الوضع متوقف افتراضيًا، ولا يستخدم الإنترنت.
+- **مجلد التقارير**: يسألك التطبيق مرة واحدة في المرة الأولى عن مكان حفظ التقارير، ثم تُحفظ جميعها فيه.
+- **المستشعرات**: درجات الحرارة، والترددات، والطاقة أثناء التشغيل، إذا كانت القطع توفّرها.
+- **اختبارات الإجهاد**: المعالج، وبطاقة الرسوميات، والاثنان معًا، والذاكرة، والقرص، والجهاز كاملًا، مع الثبات
+  والحرارة والترددات على مدار الوقت.
+- **الظروف نفسها**: تُسجَّل مع كل نتيجة خطة الطاقة، و Game Mode في ويندوز، وجدولة بطاقة الرسوميات، و Memory
+  integrity، وإعدادات تعريف بطاقة الرسوميات؛ وتنبّهك المقارنة إذا أُجريت نتيجتان في ظروف مختلفة.
+- **متقدم (Advanced)**: إعدادات مكتبة النتائج، والتصدير والنسخ الاحتياطي، وقياس معدل الإطارات لأي لعبة (PresentMon)،
+  والتحديثات.
 
 ### الاختبارات
 
-| القسم | الاختبارات |
+| الفئة | الاختبارات |
 |---|---|
-| المعالج | 7-Zip (سطر الأوامر و File Manager)، Cinebench 2026 (كل الأنوية ونواة وحدة)، Geekbench 6 و 7، y-cruncher (Pi 1B و 2.5B)، Blender (CPU)، V-Ray (CPU)، PassMark CPU والذاكرة، HandBrake (x264 و x265)، PugetBench (Photoshop و Premiere Pro) |
-| كرت الشاشة | Blender (GPU)، V-Ray (GPU و RTX)، PassMark 2D و 3D، Geekbench 6 و 7 (OpenCL و Vulkan، و CUDA بـ 7)، GravityMark (Vulkan و OpenGL و Direct3D 12)، vkmark، glmark2 |
-| الألعاب | البنشمارك المدمج بـ Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2, Shadow of the Tomb Raider، بينقاس كامل ورقم اللعبة نفسها جنب رقم التطبيق؛ وباقي ألعاب Steam مع قياس الفريمات |
-| التخزين | DiskSpd (ويندوز)، fio |
-| الذكاء الاصطناعي | MLPerf Client (Phi-4 mini، Llama 3.1 8B، Phi-4 reasoning، Qwen3 8B)، و llama-benchy مع LM Studio (Qwen3.5 4B، Gemma 4 12B، Qwen3.8 27B، وأي موديل بتضيفه انت) |
-| الويب | Speedometer 3.1، JetStream 3.0 |
-| اختبارات الضغط | المعالج، كرت الشاشة، الاثنين سوا، الرام، القرص (كتابة وقراءة وتحقق)، الجهاز كامل |
+| المعالج | 7-Zip (سطر الأوامر و File Manager)، و Cinebench 2026 (جميع الأنوية ونواة واحدة)، و Geekbench 6 و 7، و y-cruncher (Pi 1B و 2.5B)، و Blender (CPU)، و V-Ray (CPU)، و PassMark CPU والذاكرة، و HandBrake (x264 و x265)، و PugetBench (Photoshop و Premiere Pro) |
+| بطاقة الرسوميات | Blender (GPU)، و V-Ray (GPU و RTX)، و PassMark 2D و 3D، و Geekbench 6 و 7 (OpenCL و Vulkan، و CUDA في الإصدار 7)، و GravityMark (Vulkan و OpenGL و Direct3D 12)، و vkmark، و glmark2 |
+| الألعاب | الاختبار المدمج في Borderlands 3 و Cyberpunk 2077 و Far Cry 6 و Red Dead Redemption 2 و Shadow of the Tomb Raider، يُقاس كاملًا مع رقم اللعبة نفسها بجانب رقم التطبيق؛ وبقية ألعاب Steam مع التقاط الإطارات |
+| التخزين | DiskSpd (ويندوز)، و fio |
+| الذكاء الاصطناعي | MLPerf Client (Phi-4 mini، و Llama 3.1 8B، و Phi-4 reasoning، و Qwen3 8B)، و llama-benchy مع LM Studio (Qwen3.5 4B، و Gemma 4 12B، و Qwen3.8 27B، وأي نموذج تضيفه) |
+| الويب | Speedometer 3.1، و JetStream 3.0 |
+| اختبارات الإجهاد | المعالج، وبطاقة الرسوميات، والاثنان معًا، والذاكرة (RAM)، والقرص (كتابة وقراءة وتحقق)، والجهاز كاملًا |
 
-في اختبارات بتشتغل عالويندوز بس؛ شاشة الاختبارات بتخبّي يلي ما بيشتغل عهالجهاز وبتقلك ليش
+بعض الاختبارات تعمل على ويندوز فقط؛ تُخفي شاشة الاختبارات ما لا يستطيع هذا الجهاز تشغيله وتبيّن السبب
 (**Show tests this PC cannot run**).
 
 <a id="tried-on-ar"></a>
 
-### جرّبناه على
+### جُرِّب على
 
-تشغيلات حقيقية للتطبيق لهلق:
+تشغيلات حقيقية للتطبيق حتى الآن:
 
-| الجهاز | المعالج | كرت الشاشة | الأنظمة |
+| الجهاز | المعالج | بطاقة الرسوميات | الأنظمة |
 |---|---|---|---|
-| لابتوب | Intel Core Ultra 9 275HX | NVIDIA GeForce RTX 5090 Laptop | ويندوز 11 |
+| حاسوب محمول | Intel Core Ultra 9 275HX | NVIDIA GeForce RTX 5090 Laptop | ويندوز 11 |
 | GMKtec NucBox K10 | Intel Core i9-13900HK | Intel Iris Xe | ويندوز 11 |
-| GEEKOM A5 | AMD Ryzen 7 7730U | AMD Radeon (مدمج) | ويندوز 11، Fedora 45 (KDE) |
-| Star Labs StarLite (12.5"، 2 في 1) | Intel Core 3 N350 | Intel (مدمج) | Fedora 44 Workstation |
-| جهاز ويندوز على ARM | Qualcomm Snapdragon 8cx Gen 3 | Adreno (مدمج) | ويندوز 11 على ARM |
+| GEEKOM A5 | AMD Ryzen 7 7730U | AMD Radeon (مدمجة) | ويندوز 11، و Fedora 45 (KDE) |
+| Star Labs StarLite (12.5 إنش، 2 في 1) | Intel Core 3 N350 | Intel (مدمجة) | Fedora 44 Workstation |
+| حاسوب ويندوز على ARM | Qualcomm Snapdragon 8cx Gen 3 | Adreno (مدمجة) | ويندوز 11 على ARM |
 | Radxa Dragon Q8B | Qualcomm SC8280XP | Adreno 690 | Ubuntu 26.04 على ARM (Armbian) |
 
-وكمان WSL2 على ويندوز 11. ما جرّبناه لسا: توزيعات لينكس تانية وكروت شاشة AMD المنفصلة.
+وكذلك WSL2 على ويندوز 11. لم يُجرَّب بعد: توزيعات لينكس الأخرى، وبطاقات رسوميات AMD المنفصلة.
 
 ### المتطلبات
 
-- ويندوز 10/11 (x64 أو ARM64) أو لينكس (x64 أو ARM64: Debian/Ubuntu و Fedora و Arch و openSUSE؛ لم يتم اختبار الأداة
-  على كل توزيعات لينكس بعد). عـ ARM64 في اختبارات أقل: كتير برامج اختبار ما إلها نسخة ARM (شاشة الاختبارات بتقلك أيّا).
-- Python 3.10 أو أحدث (أدوات التثبيت تحت بتثبّته إذا مو موجود).
+- ويندوز 10 أو 11 (x64 أو ARM64)، أو لينكس (x64 أو ARM64: Debian/Ubuntu و Fedora و Arch و openSUSE؛ لم يُجرَّب
+  التطبيق على جميع توزيعات لينكس بعد). على ARM64 تعمل اختبارات أقل، لأن كثيرًا من برامج الاختبار لا تملك إصدارًا
+  لمعمارية ARM (تبيّن شاشة الاختبارات أيّها).
+- Python 3.10 أو أحدث (تثبّته أدوات التثبيت أدناه إن لم يكن موجودًا).
 
 ### التثبيت والتشغيل
 
-عالويندوز ملف واحد: نزّل `DetailsBench-Setup.bat` من آخر إصدار وكبس عليه دبل كليك. بيثبّت Git و Python إذا مو
-موجودين (عن طريق winget من مصادرهم الرسمية، وبيسألك مرة وحدة قبل)، بينزّل التطبيق عـ `%USERPROFILE%\DetailsBench`،
-بيثبّت مكتباته بـ `.venv` تبعه، بيضيفه لقائمة ابدأ وسطح المكتب وبيفتحه. نفس الملف بيحدّثه بعدين.
+على ويندوز بملف واحد: نزّل `DetailsBench-Setup.bat` من آخر إصدار وانقر عليه نقرًا مزدوجًا. يثبّت Git و Python إن لم
+يكونا موجودين (عبر winget ومن مصادرهما الرسمية، ويسألك مرة واحدة قبل ذلك)، وينزّل التطبيق إلى
+`%USERPROFILE%\DetailsBench`، ويثبّت مكتباته في بيئة `.venv` الخاصة به، ويضيفه إلى قائمة ابدأ وسطح المكتب، ثم يشغّله.
+والملف نفسه يحدّثه لاحقًا.
 
-أوامر التثبيت نفسها يلي بالقسم الإنكليزي فوق ([Install and run](#install-and-run)): بتنسخ المشروع، بتعمل بيئة
-`.venv`، بتثبّت `requirements.txt`، وبتشغّل `scripts/main.py`. عالويندوز فيك بعدها تكبس دبل كليك على `run.bat`.
+أوامر التثبيت اليدوي هي نفسها الموجودة في القسم الإنجليزي أعلاه ([Install and run](#install-and-run)): نسخ المشروع،
+وإنشاء بيئة `.venv`، وتثبيت `requirements.txt`، وتشغيل `scripts/main.py`. وعلى ويندوز يمكنك بعدها النقر نقرًا
+مزدوجًا على `run.bat`.
 
-عاللينكس في أمر واحد بيعمل كل شي (Debian/Ubuntu و Fedora و Arch و openSUSE، وكمان WSL2 عويندوز 11): بيثبّت
-مكتبات النظام (بيطلب الباسورد مرة وحدة)، بينزّل التطبيق عـ `~/detailsbench`، بيثبّت مكتباته بـ `.venv` تبعه،
-بيضيفه لقائمة البرامج وبيفتحه. نفس الأمر بيحدّثه بعدين:
+على لينكس يكفي أمر واحد (Debian/Ubuntu و Fedora و Arch و openSUSE، وكذلك WSL2 على ويندوز 11): يثبّت حزم النظام
+اللازمة (ويطلب كلمة المرور مرة واحدة)، وينزّل التطبيق إلى `~/detailsbench`، ويثبّت مكتباته في بيئة `.venv` الخاصة
+به، ويضيفه إلى قائمة التطبيقات، ثم يشغّله. والأمر نفسه يحدّثه لاحقًا:
 
 <div dir="ltr">
 
@@ -253,23 +261,24 @@ curl -fsSL https://raw.githubusercontent.com/detailstech93/DetailsBench/master/i
 
 ### الأمان
 
-- التنزيل بس من المصادر الرسمية، وبينعرض عليك وبتوافق قبل أي تنزيل.
-- ما بيغيّر إعدادات النظام أبداً؛ البرنامج يلي بدو صلاحيات مدير بيطلبها عن طريق ويندوز (UAC) أو pkexec.
-- التشغيل الفاشل ما بينحسب نتيجة أبداً. وما في شي بينرفع عالإنترنت، إلا Geekbench: نسخته المجانية دايماً بترفع
-  كل نتيجة عـ Geekbench Browser، والتطبيق بيقلك هالشي قبل ما يشغّله.
-- تغييرات قاعدة البيانات بس إضافات: قواعد البيانات القديمة بتضل تشتغل.
+- لا يُنزَّل شيء إلا من المصادر الرسمية، ويُعرض عليك دائمًا وتوافق عليه أولًا.
+- لا يغيّر إعدادات النظام أبدًا؛ والبرنامج الذي يحتاج إلى صلاحيات المسؤول يطلبها عبر ويندوز (UAC) أو pkexec.
+- التشغيل الفاشل لا يُحسب نتيجة أبدًا. ولا يُرفع شيء إلى الإنترنت، باستثناء Geekbench: نسخته المجانية ترفع كل
+  نتيجة إلى Geekbench Browser دائمًا، ويخبرك التطبيق بذلك قبل تشغيله.
+- تغييرات قاعدة البيانات إضافات فقط: تبقى قواعد البيانات القديمة صالحة للعمل.
 
-### توثيق أكتر (بالإنكليزي)
+### مزيد من التوثيق (بالإنجليزية)
 
-- [كل التفاصيل التقنية](docs/DETAILS.md)
-- [دليل التجربة عاللينكس](docs/LINUX_TEST_GUIDE.md)
-- [البنشماركات الاحترافية](docs/PRO_BENCHMARKS.md)
-- [شو بيصير لما شي يفشل](docs/FAILURE_CASES.md)
+- [التفاصيل التقنية كاملة](docs/DETAILS.md)
+- [دليل التجربة على لينكس](docs/LINUX_TEST_GUIDE.md)
+- [الاختبارات الاحترافية](docs/PRO_BENCHMARKS.md)
+- [ماذا يحدث عند فشل شيء](docs/FAILURE_CASES.md)
 - [النسخة المجمّعة](packaging/README.md)
 
-### الرخصة
+### الترخيص
 
-GNU General Public License v3.0 ([LICENSE](LICENSE)): فيك تستعمله وتعدّل عليه وتشاركه بحرية؛ وأي نسخة معدّلة
-بتشاركها لازم تضل بنفس الرخصة ومع الكود تبعها. برامج الاختبار يلي بيثبّتها التطبيق إلها رخصها الخاصة.
+GNU General Public License v3.0 ([LICENSE](LICENSE)): يمكنك استخدامه وتعديله ومشاركته بحرية؛ وأي نسخة معدّلة
+تشاركها يجب أن تبقى تحت الترخيص نفسه ومع شيفرتها المصدرية. وبرامج الاختبار التي يثبّتها التطبيق لها تراخيصها
+الخاصة.
 
 </div>
