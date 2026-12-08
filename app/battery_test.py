@@ -1,7 +1,8 @@
 """Battery test (plan 3.3, owner 2026-12-08): how long a laptop lasts on its battery.
 
 Method (researched 2026-12-03, vault "Review - status and ideas (2026-12-03)"):
-- Microsoft's battery-life rules: start at 95 % or more on the battery, run a fixed workload, stop at 75 % and
+- Microsoft's battery-life rules: start at 95 % or more on the battery (a quick run unplugged above 95 % works
+  the same, its count starts when the battery reaches 95 %), run a fixed workload, stop at 75 % and
   work out the full time from the energy used; at least 3 runs with a spread (CV) under 5 % to trust the number.
   The full run until the laptop shuts down is done once (as reviewers do) and says so.
 - The work (MobileMark / the "developer day" idea): a fixed round of work every ROUND_SECONDS, idle in between, so
@@ -171,6 +172,11 @@ def summarize(lines: List[dict]) -> Optional[dict]:
         return None
     end = next((x for x in lines if x.get("kind") == "end"), None)
     mode = start.get("mode")
+    if mode == QUICK:
+        # owner 2026-12-08: unplugged at 100 %, the count starts at 95 %, so every quick run spans 95 -> 75
+        samples = [x for x in samples if x["percent"] <= START_AT]
+        if len(samples) < 2:
+            return None
     first, last = samples[0], samples[-1]
     hours = (last["t"] - first["t"]) / 3600.0
     used_pct = first["percent"] - last["percent"]
@@ -192,7 +198,7 @@ def summarize(lines: List[dict]) -> Optional[dict]:
         life = full_wh / watts if full_wh and watts else hours * 100.0 / used_pct
     else:
         life = hours
-    rounds = [x["seconds"] for x in lines if x.get("kind") == "round"]
+    rounds = [x["seconds"] for x in lines if x.get("kind") == "round" and x.get("t", 0) >= first["t"]]
     design = start.get("design_mwh")
     return {"mode": mode, "started": start.get("started"), "done": done, "why": why, "hours": life,
             "measured_hours": hours, "used_percent": used_pct, "used_wh": used_wh, "watts": watts,

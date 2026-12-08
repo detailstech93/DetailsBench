@@ -49,8 +49,8 @@ class BatteryDialog(QDialog):
         self.quick.setChecked(True)
         group = QButtonGroup(self)
         for i, (button, note) in enumerate((
-                (self.quick, "The full time is worked out from the energy used (Microsoft's way). "
-                             "Run it 3 times for a trusted result."),
+                (self.quick, "Unplug at 100 % if you like: the count starts at 95 %. The full time is worked "
+                             "out from the energy used (Microsoft's way). Run it 3 times for a trusted result."),
                 (self.full, "One run. Every reading is saved at once: after the restart the result is here."))):
             group.addButton(button)
             layout.addWidget(button)
@@ -138,6 +138,8 @@ class BatteryDialog(QDialog):
                  bt.hours_text(s["seconds"] / 3600.0), f"{s['rounds']} rounds"]
         if s.get("watts"):
             parts.append(f"{s['watts']:.1f} W now")
+        if self.test.mode == bt.QUICK and s.get("percent") is not None and s["percent"] > bt.START_AT:
+            parts.append(f"waiting for {bt.START_AT:.0f} %: the count starts there")
         self.state.setText(" · ".join(parts))
 
     def stop(self):

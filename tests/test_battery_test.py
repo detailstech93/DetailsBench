@@ -115,3 +115,10 @@ def test_dialog_runs_a_quick_test_and_lists_it(tmp_path):
     box.tick()
     assert "Ended: reached 75 %" in box.state.text() and box.list.count() == 1
     assert "quick" in box.list.item(0).text() and "1 of 3 quick runs" in box.trust.text()
+
+
+def test_quick_from_100_counts_from_95(tmp_path):
+    make(tmp_path, bt.QUICK, drain(start=100.0)).run()
+    r, = bt.results(tmp_path)
+    assert r["done"] and r["used_percent"] == 20.0          # 95 -> 75, not 100 -> 75
+    assert abs(r["drain_per_hour"] - 60) < 0.01
