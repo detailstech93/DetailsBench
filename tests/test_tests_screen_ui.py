@@ -133,7 +133,7 @@ def test_window_starts_on_this_pc_and_runs_tests_with_chosen_count_then_opens_re
         qapp.processEvents()
         page.refresh_progress()
         assert not page.busy and page.progress_bar.value() == 100
-        assert "Report opened" in page.progress_label.text()
+        assert "done" in page.progress_label.text() and "Report opened" not in page.progress_label.text()
         runs = w.db.get_runs(panel.last_session_id, include_test=True)
         assert [r["status"] for r in runs] == ["completed", "completed"] and runs[0]["score"] == 42
         assert len(opened) == 1 and opened[0].parent == tmp_path / "reports"

@@ -1258,7 +1258,9 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
             result["final"] = (done, total, f"{first} The report could not be written: {e}")
             window.status_label.setText(f"Session #{session_id} done; the report could not be written: {e}")
             return None
-        result["final"] = (done, total, f"{first} Report opened: {path.name}{run_again_note(window.db, session_id)}")
+        # owner 2026-12-08: short lines; Open report beside it opens the report, its file name is not needed here
+        note = run_again_note(window.db, session_id).strip()
+        result["final"] = (done, total, first + (f"\n{note}" if note else ""))
         window.last_report_path = path
         window.status_label.setText(f"Session #{session_id} done. Report: {path}")
         window.tests_page.offer_report(lambda: opener(path))

@@ -266,6 +266,7 @@ class TestsPage(QWidget):
         box.setContentsMargins(16, 8, 12, 8)
         self.progress_label = QLabel("")
         self.progress_label.setStyleSheet("font-weight: bold;")
+        self.progress_label.setWordWrap(True)          # owner 2026-12-08: the end text on its own short lines
         self.progress_bar = QProgressBar()
         self.progress_bar.setFormat("%p%")
         self.progress_bar.setTextVisible(False)
@@ -918,7 +919,10 @@ class TestsPage(QWidget):
             return
         self.timer.stop()
         self.progress_bar.setRange(0, 100)
-        self.progress_bar.setValue(100 if state.total and state.done >= state.total else self.progress_bar.value())
+        # owner 2026-12-08: a run that ended by itself is 100 % (extra runs for uneven scores came after the count)
+        ended = (state.total and state.done >= state.total) or (state.text and "stopped" not in state.text.lower())
+        self.progress_bar.setValue(100 if ended else self.progress_bar.value())
+        self.percent_label.setText(f"{self.progress_bar.value()} %")
         self.progress_label.setText(state.text or "Finished.")
         self.stop_btn.setEnabled(False)
         self.stop_btn.setText("Stop")
