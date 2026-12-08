@@ -9,8 +9,7 @@ from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel
 
 from app.ui import look
 
-SECTIONS = (("Session History", "Every session as stored: runs, statistics, exports (HTML, JSON, CSV), database "
-                                "backup. For experts."),
+SECTIONS = (("Session History", "Export a session (HTML, JSON, CSV) or back up the database."),
             ("Tools", "PresentMon frame capture, run any program, saved plans, other tools."),
             ("Updates", "This app's version, check for a newer one, what changed."))
 

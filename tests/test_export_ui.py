@@ -81,7 +81,10 @@ def test_html_report_asks_before_opening(window):
 
 def test_backup_button(window):
     w, older, newer, tmp = window
-    w.backup_now()
+    with patch.object(QFileDialog, "getExistingDirectory", return_value=str(tmp / "backups")):
+        w.backup_now()                      # owner 2026-12-08: it asks where the backup goes
+    with patch.object(QFileDialog, "getExistingDirectory", return_value=""):
+        w.backup_now()                      # cancelled: nothing written
     backups = list((tmp / "backups").glob("benchmark_manager_*.db"))
     assert len(backups) == 1
     assert "integrity ok" in w.export_note.text() and "sessions 2" in w.export_note.text()

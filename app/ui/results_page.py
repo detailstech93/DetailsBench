@@ -106,9 +106,15 @@ class ResultDialog(QDialog):
 
     def __init__(self, title: str, results: List[dict], parent=None):
         super().__init__(parent)
+        # owner 2026-12-08: no Close button: a click outside closes it, the screen behind is dimmed
+        self.setWindowFlags(Qt.Popup | Qt.FramelessWindowHint)
+        self.setAttribute(Qt.WA_NoMouseReplay)      # the click that closes it opens nothing behind (owner)
+        self.setObjectName("popup")
         self.setWindowTitle(title)
-        self.resize(760, min(720, 200 + 190 * len(results)))
+        self.resize(760, min(720, 140 + 190 * len(results)))
+        self.shade = None
         outer = QVBoxLayout(self)
+        outer.setContentsMargins(20, 16, 20, 20)
         head = QLabel(title)
         head.setWordWrap(True)
         head.setStyleSheet("font-weight: bold; font-size: 17px;")
@@ -157,9 +163,24 @@ class ResultDialog(QDialog):
         col.addStretch(1)
         area.setWidget(body)
         outer.addWidget(area, 1)
-        close = QPushButton("Close")
-        close.clicked.connect(self.accept)
-        outer.addWidget(close, 0, Qt.AlignRight)
+
+    def showEvent(self, event):
+        top = self.parent().window() if self.parent() is not None else None
+        if top is not None:
+            self.shade = QWidget(top)           # the screen behind, dimmed while the window is open
+            self.shade.setStyleSheet("background: rgba(0, 0, 0, 150);")
+            self.shade.setGeometry(top.rect())
+            self.shade.show()
+            centre = top.mapToGlobal(top.rect().center())
+            self.move(centre.x() - self.width() // 2, centre.y() - self.height() // 2)
+        super().showEvent(event)
+
+    def hideEvent(self, event):
+        if self.shade is not None:
+            self.shade.hide()
+            self.shade.deleteLater()
+            self.shade = None
+        super().hideEvent(event)
 
 
 def counts(tests: List[dict]) -> List[tuple]:
@@ -502,6 +523,7 @@ class ResultsPage(QWidget):
         for n, part in enumerate(shown):
             card = look.mark(QFrame(), "card", picked=part["key"] == self.opened)
             card.setCursor(Qt.PointingHandCursor)
+            card.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # five equal columns, any name
             box = QVBoxLayout(card)
             box.setContentsMargins(12, 8, 12, 8)
             box.setSpacing(1)
@@ -558,6 +580,8 @@ class ResultsPage(QWidget):
             rows.addWidget(title, n, 0)
             value = QLabel(newest["result"])
             value.setStyleSheet("font-family: Consolas, monospace;")
+            value.setWordWrap(True)             # a long note (imported device notes) wraps, the name keeps its room
+            value.setMaximumWidth(460)
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             rows.addWidget(value, n, 1)
             rows.addWidget(_label(newest["date"][:10], "sub"), n, 2)

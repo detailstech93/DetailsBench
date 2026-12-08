@@ -500,7 +500,7 @@ class MainWindow(QMainWindow):
         self.this_pc_page = ThisPcPage(self.system_info, busy=self._tests_running)
         self.this_pc_page.choose_tests.connect(lambda: self.show_page("tests"))
         self.this_pc_page.report_requested.connect(lambda: self.open_reports_folder())
-        self.this_pc_page.runs_requested.connect(lambda: self.show_page("results"))
+        self.this_pc_page.runs_requested.connect(self.show_my_runs)
         self.tests_page = TestsPage()
         self.tests_page.rescan_requested.connect(self.start_scan)
         self.tests_page.run_requested.connect(self.run_tests)
@@ -661,6 +661,11 @@ class MainWindow(QMainWindow):
         self.pages.setCurrentWidget(self.page_widgets[key])
         for k, b in self.nav_buttons.items():
             b.setChecked(k == key)
+
+    def show_my_runs(self):
+        """This PC's "All my runs": always Results > My runs, whatever view was open there (owner 2026-12-08)."""
+        self.results_page.show_view(0, fill=False)
+        self.show_page("results")
 
     def show_tab(self, tab: QWidget):
         """Open one of the earlier tabs (under Advanced)."""
@@ -1388,6 +1393,14 @@ class MainWindow(QMainWindow):
         self.export_note.setWordWrap(True)
         self.export_note.setTextInteractionFlags(Qt.TextSelectableByMouse)
         layout.addWidget(self.export_note)
+        # owner 2026-12-08: only exports and the backup here (Results shows the runs); the tables stay filled, hidden
+        stats_label = layout.itemAt(layout.indexOf(self.stats_table) - 1).widget()
+        for w in (self.search_text, self.search_benchmark, self.search_from, self.search_to, self.search_btn,
+                  self.search_error, self.history_table, stats_label, self.stats_table, self.show_test_data_cb):
+            w.setVisible(False)
+        pick = QLabel("Choose a session, then export it or back up the whole database.")
+        pick.setProperty("look", "sub")
+        layout.insertWidget(0, pick)
 
         return tab
 
@@ -1432,8 +1445,15 @@ class MainWindow(QMainWindow):
         from app.backup import backup_database
         if not self.db:
             return
+        from app.backup import default_backup_dir
+        # owner 2026-12-08: ask where the backup goes (it starts in the usual backups folder)
+        from pathlib import Path
+        start = default_backup_dir(Path(self.db.db_path))
+        chosen = QFileDialog.getExistingDirectory(self, "Back up the database to", str(start))
+        if not chosen:
+            return
         try:
-            info = backup_database(self.db.db_path)
+            info = backup_database(self.db.db_path, Path(chosen))
         except Exception as e:
             self.export_note.setText(f"Backup failed: {e}")
             return
