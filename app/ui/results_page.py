@@ -115,7 +115,7 @@ class ResultDialog(QDialog):
         self.setWindowTitle(title)
         self.panel = look.mark(QFrame(), "card")
         self.panel.setObjectName("popup")
-        self.panel.setFixedSize(760, min(720, 110 + 180 * len(results)))
+        self.panel.setFixedWidth(820)
         self.panel.mousePressEvent = lambda _e: None     # a click inside keeps it open
         centre = QVBoxLayout(self)
         centre.addWidget(self.panel, 0, Qt.AlignCenter)
@@ -123,7 +123,7 @@ class ResultDialog(QDialog):
         outer.setContentsMargins(20, 16, 20, 20)
         head = QLabel(title)
         head.setWordWrap(True)
-        head.setStyleSheet("font-weight: bold; font-size: 17px;")
+        head.setStyleSheet("font-weight: bold; font-size: 20px;")
         outer.addWidget(head)
         if len(results) > 1:
             outer.addWidget(_label(f"{len(results)} results, newest first.", "sub"))
@@ -143,7 +143,7 @@ class ResultDialog(QDialog):
             if r.get("word"):
                 top.addWidget(_label(r["word"], "", tone=TONE.get(r.get("level"), "")))
             box.addLayout(top)
-            value = QLabel(f'<span style="font-size:26px; font-weight:bold; font-family:Consolas,monospace">'
+            value = QLabel(f'<span style="font-size:32px; font-weight:bold; font-family:Consolas,monospace">'
                            f'{r["value"]}</span> <span style="color:{MUTED}">{r.get("unit") or ""}</span>')
             box.addWidget(value)
             words = plain_words(r.get("scores") or [], r.get("cv"))
@@ -159,7 +159,7 @@ class ResultDialog(QDialog):
                 t.setContentsMargins(10, 6, 10, 6)
                 t.addWidget(_label(f"Run {n}", "sub"))
                 num = QLabel(_number(v))
-                num.setStyleSheet("font-family: Consolas, monospace; font-weight: bold; font-size: 18px;")
+                num.setStyleSheet("font-family: Consolas, monospace; font-weight: bold; font-size: 22px;")
                 t.addWidget(num)
                 tiles.addWidget(tile)
             tiles.addStretch(1)
@@ -168,7 +168,8 @@ class ResultDialog(QDialog):
             self.cards.append(words)
         col.addStretch(1)
         area.setWidget(body)
-        outer.addWidget(area, 1)
+        area.setFixedHeight(min(body.sizeHint().height(), 600))     # as tall as the cards, no empty space under them
+        outer.addWidget(area)
 
     def showEvent(self, event):
         top = self.parent().window() if self.parent() is not None else None
