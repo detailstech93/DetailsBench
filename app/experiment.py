@@ -89,3 +89,39 @@ def resolve(plan: dict, entries) -> Tuple[list, List[str]]:
         e = by_id.get(tid)
         (found if e is not None and e.can_run() else missing).append(e if e is not None and e.can_run() else tid)
     return found, missing
+
+
+def recent(data_dir, limit: int = 20) -> List[Tuple[Path, dict]]:
+    """The newest plans that can be read, newest first, one of each (the same tests and numbers saved again on
+    every run are shown once)."""
+    out, seen = [], set()
+    for path in sorted(folder(data_dir).glob("plan_*.json"), reverse=True):     # plan_<date>_<time>: name = age
+        plan, _ = load(path)
+        if plan is None:
+            continue
+        key = json.dumps({k: v for k, v in plan.items() if k != "created"}, sort_keys=True, default=str)
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append((path, plan))
+        if len(out) >= limit:
+            break
+    return out
+
+
+def describe(plan: dict, names: Optional[dict] = None) -> str:
+    """'8 Dec 14:59 · y-cruncher Pi 1B, Blender and 2 more · 3 runs, 1 warm-up'."""
+    names = names or {}
+    tests = [names.get(t, t) for t in plan["tests"]]
+    shown = ", ".join(tests) if len(tests) <= 3 else f"{', '.join(tests[:2])} and {len(tests) - 2} more"
+    try:
+        when = datetime.fromisoformat(plan.get("created") or "")
+        when = f"{when.day} {when:%b %H:%M}"
+    except ValueError:
+        when = ""
+    runs = f"{plan['repetitions']} run{'s' if plan['repetitions'] != 1 else ''}"
+    if plan.get("warmup_runs"):
+        runs += f", {plan['warmup_runs']} warm-up"
+    if plan.get("stress_minutes"):
+        runs += f", {plan['stress_minutes']} min stress"
+    return " · ".join(x for x in (when, shown, runs) if x)

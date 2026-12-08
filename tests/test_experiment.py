@@ -93,3 +93,32 @@ def test_saved_plan_fills_the_dialog_and_a_run_saves_its_plan(qapp, tmp_path):
         assert [e.id for e in runs[0][0]] == ["a"] and runs[0][1]["repetitions"] == 2
     finally:
         w.close()
+
+
+def test_recent_plans_newest_first_once_each_and_named(tmp_path):
+    from datetime import datetime
+    experiment.save(tmp_path, ["a"], RunChoice(3, 1, 0), now=datetime(2026, 12, 1, 9, 0))
+    experiment.save(tmp_path, ["a", "b"], RunChoice(3, 1, 0), now=datetime(2026, 12, 2, 9, 0))
+    experiment.save(tmp_path, ["a"], RunChoice(3, 1, 0), now=datetime(2026, 12, 3, 9, 0))   # same as the first
+    (tmp_path / "plans" / "plan_20261204_090000.json").write_text("not a plan", encoding="utf-8")
+    plans = experiment.recent(tmp_path)
+    assert [p.name for p, _ in plans] == ["plan_20261203_090000.json", "plan_20261202_090000.json"]
+    text = experiment.describe(plans[1][1], {"a": "Alpha", "b": "Beta"})
+    assert "Alpha, Beta" in text and "3 runs, 1 warm-up" in text
+    many = dict(plans[0][1], tests=["a", "b", "c", "d"])
+    assert "a, b and 2 more" in experiment.describe(many)
+
+
+def test_plans_dialog_picks_a_plan(tmp_path, monkeypatch):
+    from datetime import datetime
+    from PySide6.QtWidgets import QApplication
+    from app.ui.plans_dialog import PlansDialog
+    QApplication.instance() or QApplication([])
+    experiment.save(tmp_path, ["a"], RunChoice(2, 0, 0), now=datetime(2026, 12, 1, 9, 0))
+    box = PlansDialog(None, tmp_path, {"a": "Alpha"})
+    assert box.list.count() == 1 and "Alpha" in box.list.item(0).text()
+    box.run()
+    assert box.path.name == "plan_20261201_090000.json"
+    monkeypatch.setattr(experiment, "folder", lambda data_dir: tmp_path / "none")   # conftest points it here
+    empty = PlansDialog(None, tmp_path)
+    assert empty.list.count() == 0 and not empty.run_btn.isEnabled()

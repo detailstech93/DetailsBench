@@ -771,12 +771,11 @@ class MainWindow(QMainWindow):
         from app import experiment
         from app.ui.run_tests import start_tests
         if path is None:
-            from PySide6.QtWidgets import QFileDialog
-            folder = experiment.folder(self.frame_panel.data_dir)
-            start = folder / experiment.LAST if (folder / experiment.LAST).exists() else folder
-            path, _ = QFileDialog.getOpenFileName(self, "Run a saved plan", str(start), "Plan files (*.json)")
-            if not path:
+            from app.ui.plans_dialog import PlansDialog
+            box = PlansDialog(self, self.frame_panel.data_dir, {e.id: e.name for e in self.tests_page.entries})
+            if not box.exec() or box.path is None:
                 return False
+            path = box.path
         plan, why = experiment.load(path)
         if plan is None:
             QMessageBox.warning(self, "Run a saved plan", f"This plan cannot be run: {why}")
