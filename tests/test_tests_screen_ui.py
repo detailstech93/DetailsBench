@@ -51,16 +51,16 @@ def test_spec_cards_from_the_profile_and_before_it_is_ready():
     assert r[("Platform", "This app runs as")] == ("x64 (emulated)", "detected")
     early = rows(spec_cards({"cpu_brand": "quick name", "ram_size_gb": 32}, None))
     assert early[("Processor", "CPU")] == ("quick name", "detected")
-    assert early[("Memory", "RAM (GB)")] == ("32", "detected")
+    assert early[("Memory", "Installed")] == ("32 GB", "detected")
     text = specs_text(spec_cards({}, PROFILE))
     assert "GPU: GPU A, GPU B (not certain)" in text and "Vulkan: not available" in text
 
 
 def test_this_pc_page_shows_cards_and_copies(qapp):
     page = ThisPcPage({"cpu_brand": "quick name"})
-    assert page.value_labels[("Processor", "CPU")].text() == "CPU: quick name"
+    assert page.value_labels[("Processor", "CPU")].text() == "quick name"
     page.set_profile(PROFILE)
-    assert page.value_labels[("Processor", "CPU")].text() == "CPU: Test CPU 9000"
+    assert page.value_labels[("Processor", "CPU")].text() == "Test CPU 9000"
     assert "not certain" in page.value_labels[("Graphics", "GPU")].text()
     assert "Test CPU 9000" in page.copy_specs() and QApplication.clipboard().text().startswith("Processor")
 
@@ -946,6 +946,7 @@ def test_this_pc_gives_the_parts_in_full():
     assert r["Drives"][0][1] == "FORESEE XP2300F002T · NVMe · 2 TB · holds the app's data (drive tests run here)"
     cards = dict(spec_cards({}, {**PROFILE, "hardware": HW}))
     assert ("Cores / threads", "24 / 24", "detected") in cards["Processor"] and "Drives" in cards
+    assert "GPU" not in [name for name, _, _ in cards["Graphics"]]       # the cards name themselves
     assert hardware_rows(None) == {} and "Drives" not in dict(spec_cards({}, PROFILE))
 
 
@@ -957,6 +958,12 @@ def test_this_pc_reads_live_every_second_but_never_while_tests_run(qapp):
     assert texts["CPU load"] == ("2 %", "") and texts["CPU clock"] == ("1.42 GHz", "")
     assert texts["RAM in use"] == ("15.1 GB", "of 95.4 GB") and texts["Whole PC"] == ("61 W", "smart plug")
     assert texts["GPU power"] == ("—", "not read on this PC")
+    from types import SimpleNamespace
+    from app.ui.this_pc_page import missing_notes
+    notes = missing_notes(SimpleNamespace(available={"psutil": ""}, unavailable={"LibreHardwareMonitor": "off"}))
+    assert notes["CPU temperature"] == "sensors off"
+    assert notes["Whole PC"] == "no smart plug set up"
+    assert dict((l, n) for l, _, n in live_texts({}, notes))["CPU power"] == "sensors off"
 
     class Fake:
         def __init__(self):
@@ -978,7 +985,7 @@ def test_this_pc_reads_live_every_second_but_never_while_tests_run(qapp):
     busy[0] = True
     page.tick()
     assert made[0].stopped and page.sampler is None and "Paused" in page.live_note.text()
-    page.set_last_run(("2026-12-03 13:23", 6))
+    page.set_last_run(("2026-12-03T13:23", 6))
     assert page.last_label.text() == "6 tests · 2026-12-03 13:23"
 
 

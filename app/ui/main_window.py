@@ -48,6 +48,7 @@ class BenchmarkWorker(QThread):
     scan_error = Signal(str)
     progress = Signal(str)
     profile_ready = Signal(object)   # EnvironmentProfile
+    hardware_ready = Signal(object)  # the same profile once its parts are read (This PC shows them)
     discovery_ready = Signal(object) # DiscoveryResult
 
     def __init__(self, benchmark_manager: BenchmarkManager):
@@ -76,6 +77,7 @@ class BenchmarkWorker(QThread):
                 self.progress.emit("Reading the PC's parts...")
                 from app.environment import hardware
                 profile.hardware = hardware.capture()
+                self.hardware_ready.emit(profile)
             self.progress.emit("Scanning system capabilities and benchmarks...")
             benchmarks = self.benchmark_manager.scan(profile)
             self.scan_finished.emit(benchmarks)
@@ -1401,6 +1403,7 @@ class MainWindow(QMainWindow):
         self._scan_worker.scan_finished.connect(self._on_scan_finished)
         self._scan_worker.scan_error.connect(self._on_scan_error)
         self._scan_worker.profile_ready.connect(self._on_profile_ready)
+        self._scan_worker.hardware_ready.connect(self._on_hardware_ready)   # a slot: queued to the GUI thread
         self._scan_worker.discovery_ready.connect(self._on_discovery_ready)
         
         self._scan_worker.start()
@@ -1432,6 +1435,10 @@ class MainWindow(QMainWindow):
             self._steam_worker.wait(5000)
         event.accept()
     
+    @Slot(object)
+    def _on_hardware_ready(self, profile: EnvironmentProfile):
+        self.this_pc_page.set_profile(profile.to_dict())
+
     @Slot(object)
     def _on_profile_ready(self, profile: EnvironmentProfile):
         """Store and show the profile, and save it as an environment snapshot."""

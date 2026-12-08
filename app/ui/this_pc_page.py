@@ -5,8 +5,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QTimer, Qt, Signal
 from PySide6.QtGui import QFont, QGuiApplication
-from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout,
-                               QWidget)
+from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+                               QSizePolicy, QVBoxLayout, QWidget)
 
 from app.environment.profile import DETECTED, UNVERIFIED
 
@@ -101,6 +101,7 @@ def spec_cards(system_info: dict, profile: Optional[dict]) -> List[Tuple[str, Li
     cores = si.get("core_count") or hw_cpu.get("cores")
     threads = si.get("thread_count") or hw_cpu.get("threads")
     ram = pick("ram_gb", si.get("ram_size_gb"))
+    ram = (f"{ram[0]} GB" if ram[0] else None, ram[1])
     gpu = pick("gpu", si.get("gpu_name"))
     os_name = pick("os_name", si.get("operating_system"))
     version, build = _field(profile, "os_version"), _field(profile, "os_build")
@@ -116,10 +117,11 @@ def spec_cards(system_info: dict, profile: Optional[dict]) -> List[Tuple[str, Li
         ("Processor", [("CPU", *cpu),
                        ("Cores / threads", f"{cores} / {threads}" if cores and threads else None,
                         DETECTED if cores and threads else "unavailable")]),
-        ("Graphics", [("GPU", *gpu)] + extra.get("Graphics", []) + [
+        # the cards' own rows name them: then the short GPU list is not repeated
+        ("Graphics", (extra.get("Graphics") or [("GPU", *gpu)]) + [
                       ("DirectX", *_field(profile, "directx")), ("Vulkan", *_field(profile, "vulkan")),
                       ("OpenGL", *_field(profile, "opengl"))]),
-        ("Memory", [("RAM (GB)", *ram)] + extra.get("Memory", [])),
+        ("Memory", [("Installed", *ram)] + extra.get("Memory", [])),
         ("Drives", extra.get("Drives", [])),
         ("Operating system", [("OS", *os_name), ("Version", *version), ("Build", *build),
                               ("Virtual machine", *_field(profile, "is_virtual_machine"))]),
@@ -150,13 +152,26 @@ LIVE = (("CPU load", ("cpu_load",), "%", None), ("CPU temperature", ("cpu_temper
         ("Other programs", ("cpu_other",), "%", "of the CPU"), ("Whole PC", ("plug_power",), "W", "smart plug"))
 
 
-def live_texts(reading: dict) -> List[Tuple[str, str, str]]:
+LHM_TILES = ("CPU temperature", "CPU clock", "CPU power", "Drive temperature")   # Windows: from LibreHardwareMonitor
+
+
+def missing_notes(result) -> Dict[str, str]:
+    """Why a tile has no value, from the sampler's sources: {label: note}."""
+    notes = {}
+    if "LibreHardwareMonitor" in result.unavailable:
+        notes.update({label: "sensors off" for label in LHM_TILES})
+    if not any("smart plug" in name for name in (*result.available, *result.unavailable)):
+        notes["Whole PC"] = "no smart plug set up"
+    return notes
+
+
+def live_texts(reading: dict, missing: Optional[Dict[str, str]] = None) -> List[Tuple[str, str, str]]:
     """[(label, value, note)] of the live tiles from one sample {key: (value, unit)}; "—" when not read here."""
     out = []
     for label, keys, unit, extra in LIVE:
         key = next((k for k in keys if k in reading), None)
         if key is None:
-            out.append((label, "—", "not read on this PC"))
+            out.append((label, "—", (missing or {}).get(label, "not read on this PC")))
             continue
         value, read_unit = reading[key]
         if read_unit == "MHz":
@@ -194,9 +209,13 @@ def _card(title: str):
     return card, box
 
 
+GREY = "color: palette(placeholder-text);"
+
+
 class ThisPcPage(QWidget):
-    """Owner 2026-12-08 (plan 4.3): calm, no colours; the PC's full facts at the left, what it reads now (every
-    second, paused while tests run), the smart plug and the last run at the right."""
+    """Owner 2026-12-08 (plan 4.3): calm, no colours. Two equal halves: the PC's full facts at the left, what it
+    reads now (every second, paused while tests run) at the right; under both one bar with the last run, the
+    reports and Choose tests."""
     choose_tests = Signal()
     runs_requested = Signal()
     report_requested = Signal()
@@ -209,6 +228,7 @@ class ThisPcPage(QWidget):
         self.sampler_factory = sampler_factory
         self.busy = busy or (lambda: False)
         self.sampler = None
+        self.lhm = None
 
         layout = QVBoxLayout(self)
         head = QLabel("This PC")
@@ -218,77 +238,102 @@ class ThisPcPage(QWidget):
         head.setFont(font)
         layout.addWidget(head)
         self.note = QLabel("Reading the system... values marked \"not certain\" could not be confirmed.")
-        self.note.setStyleSheet("color: palette(placeholder-text);")
+        self.note.setStyleSheet(GREY)
         layout.addWidget(self.note)
 
         cols = QHBoxLayout()
         hw_card, hw_box = _card("Hardware")
-        self.grid = QGridLayout()
-        self.grid.setColumnStretch(1, 1)
-        self.grid.setVerticalSpacing(4)
-        hw_box.addLayout(self.grid)
-        hw_box.addStretch(1)
-        copy_row = QHBoxLayout()
         self.copy_btn = QPushButton("Copy specs")
         self.copy_btn.clicked.connect(self.copy_specs)
-        copy_row.addWidget(self.copy_btn)
-        copy_row.addStretch(1)
-        hw_box.addLayout(copy_row)
-        cols.addWidget(hw_card, 3)
+        hw_box.itemAt(0).widget().setParent(None)           # the title goes in one row with Copy specs
+        hw_head = QHBoxLayout()
+        title = QLabel("HARDWARE")
+        title.setStyleSheet(GREY + " font-weight: bold; letter-spacing: 1px;")
+        hw_head.addWidget(title, 1)
+        hw_head.addWidget(self.copy_btn)
+        hw_box.addLayout(hw_head)
+        inner = QWidget()
+        self.grid = QGridLayout(inner)
+        self.grid.setContentsMargins(0, 0, 6, 0)
+        self.grid.setColumnStretch(1, 1)
+        self.grid.setHorizontalSpacing(16)
+        self.grid.setVerticalSpacing(5)
+        scroll = QScrollArea()                              # a long list scrolls; the halves stay equal
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setStyleSheet("QScrollArea, QScrollArea > QWidget > QWidget { background: transparent; }")
+        scroll.setWidget(inner)
+        hw_box.addWidget(scroll, 1)
+        cols.addWidget(hw_card, 1)
 
-        right = QVBoxLayout()
         now_card, now_box = _card("Now · read every second")
         self.live_grid = QGridLayout()
         self.live_labels: Dict[str, QLabel] = {}
+        self.live_notes: Dict[str, QLabel] = {}
         for i, (label, *_rest) in enumerate(LIVE):
             tile = QFrame()
             tile.setFrameShape(QFrame.StyledPanel)
+            tile.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)   # tiles grow with the half
             t = QVBoxLayout(tile)
             name = QLabel(label)
-            name.setStyleSheet("color: palette(placeholder-text);")
+            name.setStyleSheet(GREY)
             value = QLabel("—")
             value.setStyleSheet("font-size: 18px; font-family: 'IBM Plex Mono', Consolas, monospace;")
+            note = QLabel("")
+            note.setStyleSheet(GREY)
+            note.setWordWrap(True)
             t.addWidget(name)
+            t.addStretch(1)
             t.addWidget(value)
+            t.addWidget(note)
             self.live_labels[label] = value
+            self.live_notes[label] = note
             self.live_grid.addWidget(tile, i // 3, i % 3)
-        now_box.addLayout(self.live_grid)
+        for r in range((len(LIVE) + 2) // 3):
+            self.live_grid.setRowStretch(r, 1)
+        now_box.addLayout(self.live_grid, 1)
         self.live_note = QLabel("")
-        self.live_note.setStyleSheet("color: palette(placeholder-text);")
+        self.live_note.setStyleSheet(GREY)
+        self.live_note.setWordWrap(True)
         now_box.addWidget(self.live_note)
         plug_row = QHBoxLayout()
-        plug_row.addWidget(QLabel("Whole PC power from a smart plug, through Home Assistant"), 1)
+        self.sensors_btn = QPushButton("Start sensors...")
+        self.sensors_btn.setToolTip("Start LibreHardwareMonitor for CPU temperature, clock and power and the "
+                                    "drive temperature (asks first; Windows asks for administrator rights).")
+        self.sensors_btn.clicked.connect(self.start_sensors)
+        self.sensors_btn.hide()
+        plug_row.addWidget(self.sensors_btn)
+        plug_row.addStretch(1)
         self.plug_btn = QPushButton("Smart plug...")
         self.plug_btn.setToolTip("Read this PC's power from a smart plug through Home Assistant, with every test.")
         self.plug_btn.clicked.connect(self.choose_plug)
         plug_row.addWidget(self.plug_btn)
         now_box.addLayout(plug_row)
-        right.addWidget(now_card)
+        cols.addWidget(now_card, 1)
+        layout.addLayout(cols, 1)
 
-        run_card, run_box = _card("Last run")
+        bar = QFrame()
+        bar.setFrameShape(QFrame.StyledPanel)
+        bar_row = QHBoxLayout(bar)
+        last_head = QLabel("LAST RUN")
+        last_head.setStyleSheet(GREY + " font-weight: bold; letter-spacing: 1px;")
+        bar_row.addWidget(last_head)
         self.last_label = QLabel("No run on this PC yet.")
-        run_box.addWidget(self.last_label)
-        run_row = QHBoxLayout()
+        bar_row.addWidget(self.last_label)
         self.report_btn = QPushButton("Open reports")
         self.report_btn.clicked.connect(self.ask_report)
         self.runs_btn = QPushButton("All my runs")
         self.runs_btn.clicked.connect(self.ask_runs)
-        run_row.addWidget(self.report_btn)
-        run_row.addWidget(self.runs_btn)
-        run_row.addStretch(1)
-        run_box.addLayout(run_row)
-        right.addWidget(run_card)
-        tests_row = QHBoxLayout()
+        bar_row.addSpacing(12)
+        bar_row.addWidget(self.report_btn)
+        bar_row.addWidget(self.runs_btn)
+        bar_row.addStretch(1)
         self.tests_btn = QPushButton("Choose tests  →")
         self.tests_btn.setMinimumHeight(40)
         self.tests_btn.setStyleSheet("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; }")
         self.tests_btn.clicked.connect(self.ask_tests)
-        tests_row.addWidget(self.tests_btn)
-        tests_row.addStretch(1)
-        right.addLayout(tests_row)
-        right.addStretch(1)
-        cols.addLayout(right, 2)
-        layout.addLayout(cols, 1)
+        bar_row.addWidget(self.tests_btn)
+        layout.addWidget(bar)
 
         self.timer = QTimer(self)
         self.timer.setInterval(1000)
@@ -313,7 +358,7 @@ class ThisPcPage(QWidget):
     def set_last_run(self, run: Optional[Tuple[str, int]]):
         if run:
             when, tests = run
-            self.last_label.setText(f"{tests} test{'s' if tests != 1 else ''} · {when}")
+            self.last_label.setText(f"{tests} test{'s' if tests != 1 else ''} · {when.replace('T', ' ')}")
 
     def cards(self):
         return spec_cards(self.system_info, self.profile)
@@ -327,23 +372,36 @@ class ThisPcPage(QWidget):
         self.value_labels.clear()
         row = 0
         for title, rows in self.cards():
+            rows = [r for r in rows if r[1]]    # only what was read; Copy specs still lists the rest
+            if not rows:
+                continue
+            if row:
+                line = QFrame()
+                line.setFixedHeight(1)
+                line.setStyleSheet("background: palette(mid);")
+                self.grid.addWidget(line, row, 0, 1, 2)
+                row += 1
             t = QLabel(title)
-            t.setStyleSheet("font-weight: bold; padding-top: 6px;")
+            t.setStyleSheet("font-weight: bold;")
             self.grid.addWidget(t, row, 0, 1, 2)
             row += 1
             for name, text, status in rows:
-                value = QLabel(f"{name}: {text or NOT_AVAILABLE}" + ("  (not certain)" if status == UNVERIFIED
-                                                                      and text else ""))
+                key = QLabel(name)
+                key.setStyleSheet(GREY)
+                key.setAlignment(Qt.AlignLeft | Qt.AlignTop)
+                value = QLabel(text + ("  (not certain)" if status == UNVERIFIED else ""))
                 value.setWordWrap(True)
                 value.setTextInteractionFlags(Qt.TextSelectableByMouse)
-                if not (status == DETECTED and text):       # no colours (owner): grey, not orange
-                    value.setStyleSheet("color: palette(placeholder-text);")
+                if status != DETECTED:              # no colours (owner): grey, not orange
+                    value.setStyleSheet(GREY)
                 f = (self.profile or {}).get({"CPU": "cpu", "GPU": "gpu"}.get(name, ""))
                 if isinstance(f, dict) and f.get("source"):
                     value.setToolTip(f"source: {f['source']}")
                 self.value_labels[(title, name)] = value
-                self.grid.addWidget(value, row, 0, 1, 2)
+                self.grid.addWidget(key, row, 0)
+                self.grid.addWidget(value, row, 1)
                 row += 1
+        self.grid.setRowStretch(row, 1)
 
     # ---- live readings: only while this screen shows and no test runs ------------------------------------------
     def showEvent(self, event):
@@ -365,6 +423,7 @@ class ThisPcPage(QWidget):
         if self.busy():
             self.stop_live()                    # never an extra reader while a test runs
             self.live_note.setText("Paused while tests run.")
+            self.sensors_btn.hide()
             return
         if self.sampler is None:
             factory = self.sampler_factory
@@ -375,19 +434,35 @@ class ThisPcPage(QWidget):
             except Exception as e:
                 self.live_note.setText(f"Not read: {e}")
                 return
-            self.live_note.setText("")
+            unavailable = getattr(self.sampler.result, "unavailable", {})
+            self.live_note.setText("CPU temperature, clock and power and the drive temperature come from "
+                                   "LibreHardwareMonitor (sensors), which is not running."
+                                   if "LibreHardwareMonitor" in unavailable else "")
+            self.sensors_btn.setVisible("LibreHardwareMonitor" in unavailable
+                                        and not (self.lhm and (self.lhm.busy() or self.lhm.declined)))
         samples = self.sampler.result.samples
         if samples:
             reading = samples[-1][1]
             del samples[:-1]                    # only the newest is shown: the list never grows
-            for label, value, note in live_texts(reading):
+            result = self.sampler.result
+            missing = missing_notes(result) if hasattr(result, "unavailable") else {}
+            for label, value, note in live_texts(reading, missing):
                 self.live_labels[label].setText(value)
-                self.live_labels[label].setToolTip(note)
+                self.live_notes[label].setText(note)
+
+    def start_sensors(self):
+        """The same LibreHardwareMonitor check a run makes (asks, then starts it through UAC); then read again."""
+        from app.ui.lhm_setup import LhmPreflight
+        if self.lhm is None:
+            self.lhm = LhmPreflight(self.live_note.setText, self)
+        self.sensors_btn.hide()
+        self.lhm.ensure(self.stop_live)         # the next tick starts a sampler that finds it
 
     def choose_plug(self) -> None:
         from app.paths import get_data_dir
         from app.ui.plug_dialog import PlugDialog
         PlugDialog(get_data_dir(), self).exec()
+        self.stop_live()                        # a plug just set up is read from the next second
 
     def copy_specs(self) -> str:
         text = specs_text(self.cards())
