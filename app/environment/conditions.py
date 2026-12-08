@@ -465,6 +465,70 @@ def driver_item(driver: dict) -> dict:
                  ok, advice)
 
 
+# plan 3.1 (owner 2026-12-08): the power the PC uses at rest, read in the same seconds as the rest check, recorded only
+POWER_PARTS = (("plug_power", "whole PC"), ("battery_power", "battery"), ("cpu_package_power", "CPU"),
+               ("gpu0_power", "GPU"))
+
+
+def power_sources(platform: str = sys.platform) -> list:
+    """The readers that give watts: the smart plug, the battery while on it, CPU package and GPU power."""
+    from app.telemetry import sources as ts
+    from app.telemetry.battery import BatterySource
+    found = ts._plug_sources() + [BatterySource(platform)]
+    if platform == "win32":
+        found.append(ts.LhmSource(settings=ts._provisioned_lhm_settings))
+    elif platform.startswith("linux"):
+        found += [ts.RaplSource(), ts.AmdGpuSource()]
+    found.append(ts.NvidiaSmiSource())
+    return found
+
+
+class PowerWatch:
+    """Reads the power sources once a second in its own thread while the rest check measures; `stop()` gives the
+    middle watts of each part read at least 3 times: {"plug_power": 18.2, "cpu_package_power": 4.1, ...}."""
+
+    def __init__(self, sources: list, interval: float = 1.0):
+        import threading
+        self.sources, self.interval, self.reads = [], interval, {}
+        for source in sources:
+            try:
+                if source.available()[0]:
+                    self.sources.append(source)
+            except Exception:
+                pass
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="power-at-rest", daemon=True)
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            for source in self.sources:
+                try:
+                    reading = source.read()
+                except Exception:
+                    continue
+                for key, _label in POWER_PARTS:
+                    if key in reading and reading[key][0] is not None:
+                        self.reads.setdefault(key, []).append(float(reading[key][0]))
+            self._stop.wait(self.interval)
+
+    def start(self) -> "PowerWatch":
+        if self.sources:
+            self._thread.start()
+        return self
+
+    def stop(self) -> Dict[str, float]:
+        self._stop.set()
+        if self._thread.is_alive():
+            self._thread.join(timeout=5)
+        return {k: round(statistics.median(v), 1) for k, v in self.reads.items() if len(v) >= 3}
+
+
+def power_item(power: Dict[str, float]) -> dict:
+    """The "Power at rest" row: what the PC used while it rested, recorded only (every PC uses its own)."""
+    return _item("Power at rest", " · ".join(f"{label} {power[key]:.1f} W" for key, label in POWER_PARTS
+                                             if key in power), True)
+
+
 def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = None) -> dict:
     """The "Other programs at rest" row: a problem above REST_LIMIT, with the programs and what to do. A busy
     WmiPrvSE is named with who starts programs (`starts`, Starts.summary)."""
@@ -662,6 +726,12 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
             started = Starts()
         except Exception:
             logging.getLogger(__name__).exception("Could not watch programs starting")
+    watch = None
+    if idle is other_rest:                  # the real check only: tests give their own idle and read no hardware
+        try:
+            watch = PowerWatch(power_sources()).start()
+        except Exception:
+            logging.getLogger(__name__).exception("Could not read power at rest")
     seconds = time.monotonic()
     driver: dict = {}
     if idle is other_rest:
@@ -681,4 +751,8 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
     if driver:
         out["driver_cpu_idle"], out["driver_core_idle"] = driver["whole"], driver["core"]
         out["items"].append(driver_item(driver))
+    power = watch.stop() if watch else {}
+    if power:
+        out["power_at_rest"] = power
+        out["items"].append(power_item(power))
     return out

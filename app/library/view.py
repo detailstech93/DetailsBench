@@ -83,6 +83,10 @@ def ran_with(pkg: Mapping) -> List[str]:
         out.append(f"driver time {run['driver_cpu_idle']:.2f}% CPU at rest (busiest core {run.get('driver_core_idle') or 0:.1f}%)")
     elif isinstance(run.get("other_cpu_idle"), (int, float)):     # the rest was checked, without driver time
         out.append("driver time at rest not measured (before v0.1.24)")
+    power = run.get("power_at_rest") or {}
+    if power:
+        from app.environment.conditions import POWER_PARTS
+        out.append("at rest " + ", ".join(f"{label} {power[k]:.1f} W" for k, label in POWER_PARTS if k in power))
     f = run.get("features") or {}
     if "game_mode" in f:
         word = {True: "on", False: "off", None: "unknown"}
