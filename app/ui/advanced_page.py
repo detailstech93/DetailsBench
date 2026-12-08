@@ -100,6 +100,22 @@ class AdvancedPage(QScrollArea):
         box.addWidget(library.status)          # what the last send or add did
         col.addWidget(card)
 
+        # owner 2026-12-08: the AI models are set once, so here and not on the Tests screen
+        ai = look.mark(QFrame(), "card")
+        row = QHBoxLayout(ai)
+        row.setContentsMargins(18, 14, 18, 14)
+        words = QVBoxLayout()
+        name = QLabel("AI models")
+        name.setStyleSheet("font-weight: bold; font-size: 15px;")
+        words.addWidget(name)
+        self.ai_text = look.mark(QLabel(""), "sub")
+        words.addWidget(self.ai_text)
+        row.addLayout(words, 1)
+        change = look.mark(QPushButton("Change..."), "link")
+        change.clicked.connect(lambda: self._do(window.edit_ai_models))
+        row.addWidget(change, 0, Qt.AlignRight)
+        col.addWidget(ai)
+
         self.sections = {}
         for name, sub in SECTIONS:
             section = Section(name, sub, self.toggle)
@@ -163,6 +179,13 @@ class AdvancedPage(QScrollArea):
         self.values["Devices"].setText("Give a device a name")
         for name in ("Waiting on this PC", "Earlier sessions"):
             self.buttons[name].setEnabled(folder is not None)
+        try:
+            from app.ai import model_set
+            total, own = len(model_set.all_models(data)), len(model_set.custom_models(data))
+            self.ai_text.setText(f"The models measured as their own AI tests: {total - own} built in, "
+                                 f"{own} of yours.")
+        except Exception:
+            self.ai_text.setText("The models measured as their own AI tests.")
 
     def showEvent(self, event):
         super().showEvent(event)

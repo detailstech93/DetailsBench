@@ -23,34 +23,51 @@ class AiModelsDialog(QDialog):
         self.setWindowTitle("AI models (llama-benchy, fixed settings)")
         self.data_dir = data_dir
         self.changed = False
+        self.resize(640, 480)
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(
-            f"Each model is its own test, always loaded the same way: context {model_set.CONTEXT}, every layer on "
-            f"the graphics card, one request at a time, prompt {model_set.PP} / {model_set.TG} generated tokens, "
-            f"{model_set.RUNS} runs. The three built-in models stay; add your own or remove them again. Earlier "
-            "results are never deleted."))
+        layout.setSpacing(8)
+        # owner 2026-12-08: moved to Advanced and made simpler: what it is in one line, the list, one way to add
+        head = QLabel("AI models")
+        head.setStyleSheet("font-weight: bold; font-size: 16px;")
+        layout.addWidget(head)
+        intro = QLabel("Each model here is its own AI test on the Tests screen, run the same way every time, so its "
+                       "results compare between PCs. A model you download in LM Studio is not added by itself: "
+                       "add it here.")
+        intro.setWordWrap(True)
+        intro.setProperty("look", "sub")
+        layout.addWidget(intro)
         self.list = QListWidget()
-        layout.addWidget(self.list)
-        self.remove_btn = QPushButton("Remove selected")
+        self.list.currentItemChanged.connect(lambda *_: self._can_remove())
+        layout.addWidget(self.list, 1)
+        self.remove_btn = QPushButton("Remove")
+        self.remove_btn.setProperty("look", "outline")
         self.remove_btn.clicked.connect(self.remove)
-        layout.addWidget(self.remove_btn)
-        layout.addWidget(QLabel("Add a model: pick one LM Studio has on disk, or type key@quantization "
-                                "(e.g. qwen/qwen3.5-9b@Q4_K_M); a model not on disk gets an Install button."))
+        row = QHBoxLayout()
+        row.addStretch(1)
+        row.addWidget(self.remove_btn)
+        layout.addLayout(row)
+        add_head = QLabel("Add a model")
+        add_head.setStyleSheet("font-weight: bold;")
+        layout.addWidget(add_head)
         row = QHBoxLayout()
         self.choice = QComboBox()
         self.choice.setEditable(True)
         try:
-            found = on_disk() if on_disk else model_set.on_disk(model_set.list_models(model_set.lmstudio.lms_path()))
+            self.found = on_disk() if on_disk else model_set.on_disk(
+                model_set.list_models(model_set.lmstudio.lms_path()))
         except Exception:
-            found = []
-        for key, quant, title, size in found:
-            self.choice.addItem(f"{key}@{quant}  ({title}{', ' + size if size else ''})", (key, quant, title, size))
-        self.choice.setCurrentIndex(-1)
+            self.found = []
         row.addWidget(self.choice, 1)
         self.add_btn = QPushButton("Add")
+        self.add_btn.setProperty("look", "amber")
         self.add_btn.clicked.connect(self.add)
         row.addWidget(self.add_btn)
         layout.addLayout(row)
+        hint = QLabel("Pick one LM Studio has on this PC. One that is not here yet: type its key and quantization, "
+                      "e.g. qwen/qwen3.5-9b@Q4_K_M; its test then gets an Install button.")
+        hint.setWordWrap(True)
+        hint.setProperty("look", "sub")
+        layout.addWidget(hint)
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         buttons.rejected.connect(self.reject)
         buttons.accepted.connect(self.accept)
@@ -60,11 +77,27 @@ class AiModelsDialog(QDialog):
     def refresh(self):
         self.list.clear()
         own = model_set.custom_models(self.data_dir)
+        present = set()
         for test_id, (title, key, quant, size) in model_set.all_models(self.data_dir).items():
             mine = test_id in own and test_id not in model_set.MODELS
-            item = QListWidgetItem(f"{title}: {key} {quant}, {size}" + ("" if mine else "  (built in)"))
+            present.add((key, quant))
+            item = QListWidgetItem(" · ".join(x for x in (title or key, quant, size) if x)
+                                   + ("" if mine else "   (built in)"))
             item.setData(Qt.UserRole, test_id if mine else None)
             self.list.addItem(item)
+        self.choice.clear()
+        for key, quant, title, size in self.found:
+            if (key, quant) not in present:            # only what is not a test yet
+                self.choice.addItem(" · ".join(x for x in (title or key, quant, size) if x), (key, quant, title, size))
+        self.choice.setCurrentIndex(-1)
+        self.choice.lineEdit().setPlaceholderText(
+            "Choose a model LM Studio has on this PC" if self.choice.count() else
+            "LM Studio has no other model on this PC: type a key@quantization")
+        self._can_remove()
+
+    def _can_remove(self):
+        item = self.list.currentItem()
+        self.remove_btn.setEnabled(bool(item and item.data(Qt.UserRole)))
 
     def selected_key(self) -> Tuple[str, str, str, str]:
         data = self.choice.currentData() if self.choice.currentIndex() >= 0 and \

@@ -363,8 +363,10 @@ class TestsPage(QWidget):
         self.tools_box = QWidget()          # the Tests row's own buttons (not on the Games bar)
         tl = QHBoxLayout(self.tools_box)
         tl.setContentsMargins(0, 0, 0, 0)
-        for b in (self.admin_btn, self.remote_btn, self.ai_models_btn, self.run_plan_btn):
+        for b in (self.admin_btn, self.remote_btn, self.run_plan_btn):
             tl.addWidget(b)
+        self.ai_models_btn.setParent(self.tools_box)
+        self.ai_models_btn.setVisible(False)    # owner 2026-12-08: the AI models are set under Advanced now
         row.addWidget(self.tools_box)
         row.addWidget(self.games_info)
         row.addStretch(1)

@@ -514,11 +514,26 @@ class RunTestsDialog(QDialog):
         for box in (self.repetitions, self.warmup, self.cooldown, self.stress_minutes):
             if box is not None:
                 box.setFixedWidth(140)                  # owner 2026-12-08: short numbers, not full-width bars
-        width = 780
-        want = body.layout().totalHeightForWidth(width - 40) if body.layout().hasHeightForWidth()             else body.sizeHint().height()
-        want += 90
-        self.scroll.setMinimumHeight(int(min(want, room) - 90))
-        self.resize(width, int(min(want, room)))
+        self._room, self._body = room, body
+        self.resize(780, int(min(body.sizeHint().height() + 90, room)))
+
+    def showEvent(self, event):
+        """Owner 2026-12-08: no scrollbar when it fits: the height is measured at the width it really has, with the
+        long lines wrapped (before it shows, the wrapped lines are not known and it came out too short)."""
+        super().showEvent(event)
+        body, view = self._body, self.scroll.viewport()
+        layout = body.layout()
+        need = layout.totalHeightForWidth(view.width()) if layout.hasHeightForWidth() else -1
+        need = max(need, body.sizeHint().height())
+        extra = self.height() - view.height()           # the buttons and the margins around the scroll area
+        self.resize(self.width(), int(min(need + extra + 4, self._room)))
+        QTimer.singleShot(0, self._grow)
+
+    def _grow(self):
+        """Still a scrollbar once laid out (a bigger font, a wrapped line the measure missed): taller by what scrolls."""
+        hidden = self.scroll.verticalScrollBar().maximum()
+        if hidden > 0:
+            self.resize(self.width(), int(min(self.height() + hidden + 4, self._room)))
 
     def choice(self) -> RunChoice:
         if self.page_box is not None:
