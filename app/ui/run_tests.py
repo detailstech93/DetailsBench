@@ -17,7 +17,7 @@ import webbrowser
 from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout,
                                QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSpinBox,
                                QVBoxLayout, QWidget)
@@ -395,15 +395,21 @@ class RunTestsDialog(QDialog):
         self.scroll = QScrollArea()
         self.scroll.setWidgetResizable(True)
         self.scroll.setFrameShape(QScrollArea.NoFrame)
+        self.scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)     # owner 2026-12-08: long lines wrap instead
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
         names = "\n".join(f"  • {e.name}" for e in entries)
-        layout.addWidget(QLabel(f"{len(entries)} test(s):\n{names}"))
+        head = QLabel(f"<b>{len(entries)} test{'s' if len(entries) != 1 else ''}</b>")
+        head.setProperty("look", "h2")
+        layout.addWidget(head)
+        layout.addWidget(QLabel(names.replace("  • ", "• ")))
+        layout.addSpacing(6)
         if saved is not None:
             layout.addWidget(QLabel(f"Numbers from the saved plan ({saved.get('created') or 'no date'}); you can "
                                     "still change them."))
         form = QFormLayout()
+        form.setVerticalSpacing(10)
         self.repetitions = QSpinBox()
         self.repetitions.setRange(1, 50)
         self.repetitions.setValue(max(1, int(profile.repetitions)))
@@ -420,19 +426,25 @@ class RunTestsDialog(QDialog):
         from app.automation.runner import CV_LIMIT_PERCENT
         from app.ui.automation_panel import EXTRA_RUNS
         self.extra_runs = QCheckBox(f"Up to {EXTRA_RUNS} more runs when the scores vary more than "
-                                    f"{CV_LIMIT_PERCENT:g}% (needs 3 runs or more)")
+                                    f"{CV_LIMIT_PERCENT:g}%")
         self.extra_runs.setChecked(True if saved is None else saved.get("extra_runs", 0) > 0)
         self.extra_runs_count = EXTRA_RUNS
         form.addRow("Uneven scores:", self.extra_runs)
-        form.addRow("", QLabel("A run that fails is stored as failed and run once more by itself."))
+        failed = QLabel("Needs 3 runs or more. A run that fails is stored as failed and run once more by itself.")
+        failed.setProperty("look", "sub")
+        failed.setWordWrap(True)
+        form.addRow("", failed)
         from app.ui import shutdown_after
-        self.shutdown_after = QCheckBox("Shut down the computer when the run ends (only once every result and "
-                                        "report is saved; 60 s to cancel)")
+        self.shutdown_after = QCheckBox("Shut down the computer when the run ends")
         not_offered = shutdown_after.why_not_offered()
         if not_offered:
             self.shutdown_after.setEnabled(False)
             self.shutdown_after.setToolTip(not_offered.capitalize() + ".")
         form.addRow("When it ends:", self.shutdown_after)
+        after = QLabel("Only once every result and report is saved; 60 s to cancel.")
+        after.setProperty("look", "sub")
+        after.setWordWrap(True)
+        form.addRow("", after)
         self.stress_minutes = None
         if any(e.id.startswith("stress_") for e in entries):
             from app.stress.workload import MINUTE_CHOICES, stress_minutes
@@ -446,6 +458,7 @@ class RunTestsDialog(QDialog):
             form.addRow("Stress test length (each run):", self.stress_minutes)
         self.entries = entries
         self.expected = QLabel()
+        self.expected.setWordWrap(True)
         form.addRow("Time:", self.expected)
         for box in (self.repetitions, self.warmup, self.cooldown):
             box.valueChanged.connect(self.update_expected)
@@ -498,9 +511,14 @@ class RunTestsDialog(QDialog):
         """As tall as the content, but never taller than the screen (then the content scrolls)."""
         screen = (self.parent().screen() if self.parent() is not None else None) or QApplication.primaryScreen()
         room = screen.availableGeometry().height() * 0.85 if screen is not None else 800
-        want = body.sizeHint().height() + 80
-        self.scroll.setMinimumHeight(int(min(want, room) - 80))
-        self.resize(max(self.sizeHint().width(), body.sizeHint().width() + 40), int(min(want, room)))
+        for box in (self.repetitions, self.warmup, self.cooldown, self.stress_minutes):
+            if box is not None:
+                box.setFixedWidth(140)                  # owner 2026-12-08: short numbers, not full-width bars
+        width = 780
+        want = body.layout().totalHeightForWidth(width - 40) if body.layout().hasHeightForWidth()             else body.sizeHint().height()
+        want += 90
+        self.scroll.setMinimumHeight(int(min(want, room) - 90))
+        self.resize(width, int(min(want, room)))
 
     def choice(self) -> RunChoice:
         if self.page_box is not None:
