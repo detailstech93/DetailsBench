@@ -9,38 +9,42 @@ PAGE = r"""<!doctype html>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>DetailsBench: remote</title>
 <style>
-:root { --bg:#f3f5f8; --card:#fff; --text:#1d2330; --muted:#667085; --line:#d9dee7; --accent:#2e7d32;
-        --accent-soft:#e8f5e9; --stop:#c62828; --warn:#b26a00; --warn-soft:#fff4e0; --run:#1565c0; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg:#111418; --card:#1b2027; --text:#e7ebf0; --muted:#98a2b3; --line:#2f3640; --accent:#4caf50;
-          --accent-soft:#1d3320; --stop:#ef5350; --warn:#ffb74d; --warn-soft:#33270f; --run:#64b5f6; }
+/* the PC's look (plan 4.5 = 4.3's design, app/ui/look.py): Details Tech tokens, dark first, light by the phone's setting */
+:root { --bg:#0F1114; --card:#1A1D22; --text:#F2F0EB; --muted:#9BA1A9; --line:#2A2F36; --field:#22262C;
+        --amber:#FFA51F; --steel:#7FA7C9; --accent:#5BB974; --accent-soft:#1d3320; --stop:#E5484D; --warn:#FFA51F;
+        --warn-soft:#33270f; --run:#FFA51F; }
+@media (prefers-color-scheme: light) {
+  :root { --bg:#F3F4F6; --card:#FFFFFF; --text:#1F2328; --muted:#6E7781; --line:#D8DCE1; --field:#F6F8FA;
+          --steel:#3E6E99; --accent:#2E7D32; --accent-soft:#e8f5e9; --stop:#C62828; --warn:#b26a00; --warn-soft:#fff4e0; }
 }
 * { box-sizing: border-box; }
-body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 system-ui, sans-serif; }
+body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "IBM Plex Sans", "Segoe UI", system-ui, sans-serif; }
+.mono, #barText, #elapsed, #left, .ptest .count { font-family:"IBM Plex Mono", Consolas, monospace; }
 main { max-width:760px; margin:0 auto; padding:16px; }
 header { display:flex; align-items:center; justify-content:space-between; gap:8px; margin:4px 0 14px; }
-h1 { font-size:20px; margin:0; }
-h2 { font-size:16px; margin:0 0 10px; }
-section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:12px; }
+h1 { font-size:22px; margin:0; font-weight:600; }
+h1::after { content:''; display:block; width:28px; height:3px; background:var(--amber); margin-top:4px; border-radius:2px; }
+h2 { font-size:13px; margin:0 0 10px; color:var(--muted); font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px; }
 .muted { color:var(--muted); font-size:13px; }
 .hidden { display:none !important; }
 .shutdown { color:var(--stop); font-weight:600; font-size:1.1em; }
 .winq { border:2px solid var(--stop); border-radius:12px; padding:12px; margin:12px 0; }
 input[type=text], input[type=number], select { font:inherit; padding:8px; border:1px solid var(--line);
-  border-radius:8px; background:var(--bg); color:var(--text); width:100%; }
-button, .btn { font:inherit; padding:9px 14px; border-radius:8px; border:1px solid var(--line); background:var(--bg);
+  border-radius:6px; background:var(--field); color:var(--text); width:100%; }
+button, .btn { font:inherit; padding:9px 14px; border-radius:6px; border:1px solid var(--line); background:var(--field);
   color:var(--text); cursor:pointer; text-decoration:none; display:inline-block; }
-button.go { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+button.go { background:var(--amber); border-color:var(--amber); color:#111111; font-weight:600; }
 button.stop { background:var(--stop); border-color:var(--stop); color:#fff; font-weight:600; }
 button:disabled { opacity:.45; cursor:default; }
 .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .grid { display:grid; grid-template-columns:repeat(3, 1fr); gap:8px; }
 .grid label { font-size:13px; color:var(--muted); }
-.pill { font-size:12px; font-weight:700; padding:3px 10px; border-radius:20px; color:#fff; background:var(--muted); }
-.pill.on { background:var(--run); }
+.pill { font-size:12px; font-weight:600; padding:2px 10px; border-radius:10px; color:var(--muted); border:1px solid var(--line); }
+.pill.on { color:#111111; background:var(--amber); border-color:var(--amber); }
 .big { font-size:18px; font-weight:600; overflow-wrap:anywhere; }
 .bar { position:relative; height:22px; background:var(--line); border-radius:11px; overflow:hidden; margin:10px 0 6px; }
-.bar div { height:100%; width:0; background:var(--accent); transition:width .6s; }
+.bar div { height:100%; width:0; background:var(--amber); transition:width .6s; }
 .bar span { position:absolute; inset:0; text-align:center; font-size:12px; font-weight:700; line-height:22px;
   color:#fff; text-shadow:0 0 3px #000, 0 0 2px #000; }
 .times { display:flex; gap:16px; flex-wrap:wrap; }
@@ -58,7 +62,7 @@ button:disabled { opacity:.45; cursor:default; }
 .ptest .act { margin:0 0 0 8px; padding:3px 10px; font-size:13px; }
 .ptest .scores { grid-column:2 / 4; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
 .ptest .count { font-size:13px; color:var(--muted); white-space:nowrap; }
-.tabs button.on { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+.tabs button.on { background:var(--amber); border-color:var(--amber); color:#111111; font-weight:600; }
 .tabs button { flex:1; }
 #gameBox .grid { grid-template-columns:repeat(2, 1fr); }
 .group { margin-top:12px; font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:.04em;
@@ -80,7 +84,8 @@ details summary { cursor:pointer; font-weight:600; }
 .error { color:var(--stop); }
 .ok { color:var(--accent); }
 iframe { width:100%; height:70vh; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
-a { color:var(--accent); }
+a { color:var(--steel); }
+input[type=checkbox] { accent-color:var(--amber); }
 .sticky { position:sticky; bottom:0; background:var(--card); padding-top:10px; }
 .act { margin-top:6px; padding:7px 14px; font-size:14px; }
 #ask { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center;
@@ -807,3 +812,15 @@ if (code) { $("code").value = code; connect(); }
 </body>
 </html>
 """
+
+
+def _with_fonts(page: str) -> str:
+    """IBM Plex inside the page, as in the reports: nothing is loaded from anywhere (owner: same look as the PC)."""
+    try:
+        from app.test_report import _fonts
+        return page.replace("<style>", "<style>" + _fonts(), 1)
+    except Exception:           # the page works with the system's fonts
+        return page
+
+
+PAGE = _with_fonts(PAGE)

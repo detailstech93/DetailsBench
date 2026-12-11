@@ -54,8 +54,8 @@ LIMITS = {"repetitions": (1, 50), "warmup_runs": (0, 10), "cooldown_seconds": (0
 MAX_TESTS = 100
 COOKIE = "pcbm"
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
-               "img-src data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
-REPORT_POLICY = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'; "
+               "img-src data:; font-src data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+REPORT_POLICY = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'; "
                  "base-uri 'none'; form-action 'none'")      # a report has no script; the page may show it inside
 
 
