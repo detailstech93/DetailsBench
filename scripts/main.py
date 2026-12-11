@@ -15,6 +15,9 @@ if sys.platform.startswith("linux"):
     _libs = library_path_with_ours(os.environ.get("LD_LIBRARY_PATH"))
     if _libs:
         os.environ["LD_LIBRARY_PATH"] = _libs
+    # KDE's "Always allow" for input is kept by program name: run as "detailsbench", not "python" (app/linux_name.py)
+    from app.linux_name import own_name
+    own_name(sys.argv)
 
 # the administrator helper of a run of tests (app/frames/admin_helper.py): no window, no database
 if len(sys.argv) > 1 and sys.argv[1] == "--admin-helper":
