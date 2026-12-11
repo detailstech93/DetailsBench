@@ -6,6 +6,16 @@ import os
 # Add the project root to Python path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# Linux: programs a distrobox install put in ~/.local/bin and the libraries it copied (app/install/distrobox.py),
+# for this app and every program it starts, also when the desktop's menu started it with a short PATH
+if sys.platform.startswith("linux"):
+    from app.install.distrobox import BIN_DIR, library_path_with_ours
+    if str(BIN_DIR) not in os.environ.get("PATH", "").split(os.pathsep):
+        os.environ["PATH"] = os.pathsep.join([str(BIN_DIR), os.environ.get("PATH", "")])
+    _libs = library_path_with_ours(os.environ.get("LD_LIBRARY_PATH"))
+    if _libs:
+        os.environ["LD_LIBRARY_PATH"] = _libs
+
 # the administrator helper of a run of tests (app/frames/admin_helper.py): no window, no database
 if len(sys.argv) > 1 and sys.argv[1] == "--admin-helper":
     from app.frames.admin_helper import helper_main

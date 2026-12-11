@@ -94,6 +94,9 @@ def linux_commands(family: str, package, which: Callable[[str], Optional[str]] =
     """(argv list to run in order, None) or ([], why not). apt-get refreshes its package list first. `package`: one
     name, or a list installed in one call (one password for the whole install line, owner 2026-11-19)."""
     packages = [package] if isinstance(package, str) else list(package)
+    from app.install import distrobox
+    if family == "fedora" and distrobox.immutable():        # Bazzite, Silverblue...: dnf cannot install on the system
+        return distrobox.commands(packages, which)
     package = " ".join(packages)
     from app.frames.linux_install import PACKAGE_MANAGERS
     manager = next((m for m, f in PACKAGE_MANAGERS if f == family), None)

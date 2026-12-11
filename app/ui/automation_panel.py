@@ -375,6 +375,14 @@ class AutomationPanel(QGroupBox):
                 self._own_helper = why is None
                 if why:
                     self.status_label.setText(f"No administrator helper ({why}); each test that needs it will ask.")
+        if self.telemetry_box.isChecked():
+            # Linux: CPU package power needs root since the CVE-2020-8694 fix: one password for the whole run
+            from app.telemetry import rapl_helper
+            if rapl_helper.current() is None and rapl_helper.needed():
+                self.status_label.setText("Asking once for your password to read the CPU's power during this run...")
+                why = rapl_helper.begin()
+                if why:
+                    self.status_label.setText(f"CPU package power is not recorded in this run ({why}).")
         self.worker = AutomationWorker(self.db, sid, plan, self.output_root, cooldown,
                                        self.screenshot_box.isChecked(),
                                        telemetry_sources.new_sampler if self.telemetry_box.isChecked() else None,
@@ -659,6 +667,8 @@ class AutomationPanel(QGroupBox):
             self.worker.wait(wait_ms)
         from app.frames import admin_helper
         admin_helper.end()
+        from app.telemetry import rapl_helper
+        rapl_helper.end()
 
     def _set_running(self, running: bool):
         self.run_btn.setEnabled(not running)
@@ -722,6 +732,8 @@ class AutomationPanel(QGroupBox):
         if getattr(self, "_own_helper", False):
             admin_helper.end()              # the helper this run started ends with it (a line's own one stays)
         self._own_helper = False
+        from app.telemetry import rapl_helper
+        rapl_helper.end()                   # the CPU power reader ends with the run (Linux)
         self.plan_ended_at = time.monotonic()
         self._set_running(False)
         self.last_summary = summary

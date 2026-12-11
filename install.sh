@@ -8,7 +8,9 @@
 # What it does (nothing else):
 #   1. installs the system packages the app needs (git, Python, the Qt window libraries) with the distribution's
 #      package manager: apt (Debian/Ubuntu), dnf (Fedora), pacman (Arch), zypper (openSUSE). It asks for your
-#      password once (sudo).
+#      password once (sudo). On a read-only system (Bazzite, Fedora Silverblue/Kinoite, Aurora, Bluefin: rpm-ostree)
+#      nothing is installed on the system: it already has Python and the window libraries; git comes from Homebrew
+#      when it is missing, and the tests that need a package are installed later in a distrobox by the app.
 #   2. downloads the app into ~/detailsbench (PCBM_DIR=... for another folder), or updates it there.
 #   3. makes its own Python environment (.venv in that folder) and installs the Python libraries in it.
 #   4. adds "DetailsBench" to the applications menu and the command detailsbench, then starts it
@@ -53,8 +55,23 @@ main() {
             opensuse*|suse|sles) family=zypper; break ;;
         esac
     done
-    say "System: ${id:-unknown} ($(uname -m)); package manager: ${family:-none found}"
+    if [ -e /run/ostree-booted ]; then
+        say "System: ${id:-unknown} ($(uname -m)), read-only (rpm-ostree): nothing is installed on the system"
+        family=ostree
+        if ! command -v git >/dev/null; then
+            local brew
+            brew="$(command -v brew || true)"
+            [ -n "$brew" ] || [ ! -x /home/linuxbrew/.linuxbrew/bin/brew ] || brew=/home/linuxbrew/.linuxbrew/bin/brew
+            [ -n "$brew" ] || fail "git is missing and Homebrew was not found: install git (brew install git), then run this again."
+            say "Installing git with Homebrew (no password)"
+            "$brew" install git
+            export PATH="$(dirname "$brew"):$PATH"
+        fi
+    else
+        say "System: ${id:-unknown} ($(uname -m)); package manager: ${family:-none found}"
+    fi
     case "$family" in
+        ostree) ;;
         apt)
             sudo apt-get update
             sudo apt-get install -y git python3 python3-venv python3-pip \
@@ -104,6 +121,7 @@ main() {
     mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
     cat > "$HOME/.local/bin/detailsbench" <<EOF
 #!/usr/bin/env bash
+export PATH="\$HOME/.local/bin:\$PATH:/home/linuxbrew/.linuxbrew/bin"     # distrobox starters; Homebrew git (Bazzite)
 exec "$dir/.venv/bin/python" "$dir/scripts/main.py" "\$@"
 EOF
     chmod +x "$HOME/.local/bin/detailsbench"

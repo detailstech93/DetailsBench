@@ -359,8 +359,10 @@ class RaplSource:
     name = "RAPL"
 
     def __init__(self, root: str = RAPL_ROOT, clock: Callable = time.monotonic,
-                 listdir: Callable[[str], list] = os.listdir, read_text: Optional[Callable[[str], str]] = None):
+                 listdir: Callable[[str], list] = os.listdir, read_text: Optional[Callable[[str], str]] = None,
+                 use_helper: bool = True):
         self.root = root
+        self.use_helper = use_helper            # the run's root reader when the counters are root-only (rapl_helper)
         self.clock = clock
         self.listdir = listdir
         self.read_text = read_text or _read_text
@@ -395,6 +397,11 @@ class RaplSource:
             for zone in zones:
                 self._counter(zone, "energy_uj")
         except PermissionError:
+            from app.telemetry import rapl_helper
+            helper = rapl_helper.current() if self.use_helper else None
+            if helper is not None:
+                self.read_text = helper.read_text   # the password given once for this run
+                return self.available()
             return False, ("RAPL energy counters are readable by root only on this kernel (CVE-2020-8694 fix); "
                            "CPU package power is not recorded")
         except (OSError, ValueError) as e:

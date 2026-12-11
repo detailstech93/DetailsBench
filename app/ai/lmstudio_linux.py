@@ -26,6 +26,9 @@ TIMEOUT = 1800                  # it downloads about 1 GB (the full build with i
 
 
 def libatomic_missing(run: Callable = subprocess.run) -> bool:
+    from app.install.distrobox import LIB_DIR
+    if any(LIB_DIR.glob("libatomic.so.1*")):
+        return False                # copied from the distrobox on a read-only system (app/install/distrobox.py)
     try:
         done = run(["ldconfig", "-p"], capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.SubprocessError):

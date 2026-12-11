@@ -27,7 +27,7 @@ INSTALL_ARGS = {
 
 FAMILY_IDS = {
     "debian": {"debian", "ubuntu", "linuxmint", "pop", "raspbian", "elementary", "zorin", "kali"},
-    "fedora": {"fedora", "rhel", "centos", "rocky", "almalinux", "nobara"},
+    "fedora": {"fedora", "rhel", "centos", "rocky", "almalinux", "nobara", "bazzite", "aurora", "bluefin"},
     "arch": {"arch", "manjaro", "endeavouros", "cachyos", "garuda", "steamos"},
     "suse": {"opensuse", "opensuse-leap", "opensuse-tumbleweed", "suse", "sles"},
 }

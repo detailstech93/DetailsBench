@@ -361,15 +361,47 @@ def kde_input_item(env=None, rc: Optional[Path] = None, name: Optional[str] = No
                  "you start; asked during a game it would wait for someone at the PC")
 
 
+BC250_DEVICE = "0x13fe"           # AMD BC-250 (Cyan Skillfish) graphics, PCI 1002:13fe
+BC250_SERVICES = ("cyan-skillfish-governor-smu", "cyan-skillfish-governor", "oberon-governor")
+
+
+def bc250_item(root: str = "/sys/class/drm", run=subprocess.run) -> Optional[dict]:
+    """AMD BC-250 only (owner 2026-12-11): without a GPU governor its graphics stay at 1500 MHz, with one they follow
+    the load up to 2000 MHz (stock limits). The governor is a community program (filippor's COPR / AUR / .deb,
+    elektricm.github.io/amd-bc250-docs): the app checks it and says how, it does not install it (third-party, root,
+    a reboot on Bazzite)."""
+    found = False
+    for dev in Path(root).glob("card*/device"):
+        try:
+            if (dev / "vendor").read_text().strip() == "0x1002" and (dev / "device").read_text().strip() == BC250_DEVICE:
+                found = True
+                break
+        except OSError:
+            continue
+    if not found:
+        return None
+    for service in BC250_SERVICES:
+        try:
+            if run(["systemctl", "is-active", "--quiet", service], timeout=10).returncode == 0:
+                return _item("BC-250 GPU governor", f"{service} running: the GPU clock follows the load", True)
+        except (OSError, subprocess.SubprocessError):
+            break
+    return _item("BC-250 GPU governor", "not running: the graphics stay at 1500 MHz", False,
+                 "graphics and game scores are lower than this board gives: install cyan-skillfish-governor-smu "
+                 "(Bazzite: the filippor/bazzite COPR, rpm-ostree install, reboot, then systemctl enable --now "
+                 "cyan-skillfish-governor-smu), or run as it is if you test it at 1500 MHz on purpose")
+
+
 def check(platform: str = sys.platform, battery=None, plan=None, sample=None, temps=None,
-          kde=kde_input_item) -> List[dict]:
+          kde=kde_input_item, bc250=bc250_item) -> List[dict]:
     """The items that could be read, in order: power, power plan, background load, start temperature, KDE's input
     permission (Linux)."""
     items = [battery_item(battery),
              windows_plan_item(plan) if platform == "win32" else
              linux_plan_item(plan) if platform.startswith("linux") else None,
              load_item(sample), temperature_item(temps),
-             kde() if platform.startswith("linux") else None]
+             kde() if platform.startswith("linux") else None,
+             bc250() if platform.startswith("linux") else None]
     return [i for i in items if i]
 
 

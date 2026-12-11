@@ -72,7 +72,8 @@ LINUX_WARNING = ("PassMark's Linux program in its autorun mode only writes the r
 # Red Hat: ncurses-compat-libs). Ubuntu 24.04 and newer have no libncurses5 package: the FAQ installs PassMark's
 # listed .deb files by hand there, which the app does not do.
 NCURSES5_PACKAGES = {"debian": "libncurses5", "fedora": "ncurses-compat-libs"}
-LIB_DIRS = ("/lib", "/lib64", "/usr/lib", "/usr/lib64", "/usr/local/lib")
+LIB_DIRS = ("/lib", "/lib64", "/usr/lib", "/usr/lib64", "/usr/local/lib",
+            str(Path.home() / ".local" / "lib" / "detailsbench"))      # copied from the distrobox (Bazzite)
 FAQ_URL = "https://passmark.com/support/pt_linux_faq.php"
 
 

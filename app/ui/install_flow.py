@@ -20,6 +20,7 @@ finishes first, it is never cut off) and empties the line; Skip ends the downloa
 
 import logging
 import threading
+import os
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
@@ -120,6 +121,15 @@ LINUX_NOTE = ("\n\nThe PC asks for your password during the install, in the syst
 def linux_question(name: str, plan: dict, commands) -> str:
     """The question before a Linux install (the distribution's package manager, or Chrome's checked .deb)."""
     shown = "\n".join(" ".join(c) for c in commands)
+    if any("distrobox" in os.path.basename(c[0]) for c in commands if c):
+        box = (f"This system is read-only (rpm-ostree: Bazzite, Silverblue...), so {name} goes into the app's own "
+               f"distrobox: a Fedora container that shares your home folder, screen and graphics card and runs at "
+               f"full speed. From Fedora's own servers, no password. The first time, the container itself is "
+               f"downloaded (a few hundred MB).")
+        if plan.get("fetch") == "chrome":
+            from app.install.chrome_linux import question
+            return question(Path(plan["package"])) + "\n\n" + box
+        return f"Install {name}?\n\n{box}"
     if plan.get("fetch") == "chrome":
         from app.install.chrome_linux import question
         return question(Path(plan["package"])) + f"\n\nCommands:\n{shown}"
@@ -240,7 +250,9 @@ class InstallFlow(QObject):
         if not self._ask("Install", linux_question(entry.name, plan, commands)):
             return False
         what = plan.get("label") or plan["package"]
-        self._show(f"Installing {what} (enter your password in the system prompt)...")
+        boxed = any("distrobox" in os.path.basename(c[0]) for c in commands if c)
+        self._show(f"Installing {what} in the distrobox (the first time takes a few minutes)..." if boxed else
+                   f"Installing {what} (enter your password in the system prompt)...")
 
         def work():
             from app.install import chrome_linux
