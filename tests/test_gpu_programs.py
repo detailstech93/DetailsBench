@@ -39,7 +39,7 @@ def test_the_test_and_windows_own_programs_are_kept_apart():
                             counters=lambda: NS(read=lambda: next(reads)))
     assert src.available() == (True, "other programs' share of RTX")
     assert src.read() == {"gpu_other": (8.5, "%"), "gpu_windows": (1.6, "%"), "gpu_other_msedge.exe": (7.5, "%")}
-    assert GpuProgramsSource(FakeOther(), platform_name="linux").available()[0] is False
+    assert GpuProgramsSource(FakeOther(), platform_name="linux", clients=lambda: {}).available()[0] is False
 
 
 def _run(index, gpu, named=None):

@@ -913,3 +913,17 @@ def test_a_phone_start_is_answered_at_once_and_starts_right_after(tmp_path, qapp
     assert ok and "measures itself at rest for 30 s" in text and not seen
     QCoreApplication.processEvents()
     assert seen == [1]
+
+
+def test_kde_without_input_permission_stops_games_from_the_phone(tmp_path, monkeypatch):
+    """Plan "KDE input from the phone" steps 1-2 (owner 2026-12-11, B9): said on the page and before a game start."""
+    from app.ui import remote_control as rc
+    assert rc.kde_line(lambda: ("python3", False)) == rc.KDE_NOT_ALLOWED
+    assert rc.kde_line(lambda: ("python3", True)) == "" and rc.kde_line(lambda: None) == ""
+    monkeypatch.setattr(rc, "kde_line", lambda state=None: rc.KDE_NOT_ALLOWED)
+    game = _entry("cyberpunk", ref=SimpleNamespace(script={"steam_app": 1091500}), group="game")
+    ok, text = rc.remote_start(_window(tmp_path, [game]), ["cyberpunk"], 1, 0, 0, launch=lambda *a, **k: True)
+    assert not ok and text == rc.KDE_NOT_ALLOWED
+    ok, _ = rc.remote_start(_window(tmp_path, [_entry("sevenzip_benchmark")]), ["sevenzip_benchmark"], 1, 0, 0,
+                            launch=lambda *a, **k: True)
+    assert ok                                   # tests without keys and clicks still start

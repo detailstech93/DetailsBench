@@ -336,10 +336,8 @@ def _ask_input() -> None:
         desktop.mouse_move(0, 0)
 
 
-def kde_input_item(env=None, rc: Optional[Path] = None, name: Optional[str] = None, ask=_ask_input) -> Optional[dict]:
-    """KDE on Wayland asks once whether the app may send keys and clicks ("python is asking to control input
-    devices"). Asked mid run, the game waits for someone at the PC (Fedora 2026-11-19); so it is asked here, at the
-    run's question, while the owner is there."""
+def kde_input_state(env=None, rc: Optional[Path] = None, name: Optional[str] = None) -> Optional[Tuple[str, bool]]:
+    """(the app's program name, always allowed?) on KDE Wayland; None elsewhere. Read only (kwinrc)."""
     import os
     env = os.environ if env is None else env
     from app.simulation.x11_desktop import is_wayland
@@ -350,7 +348,18 @@ def kde_input_item(env=None, rc: Optional[Path] = None, name: Optional[str] = No
     if name is None:
         import psutil
         name = psutil.Process().name()
-    if name in kwin_allowed(rc):
+    return name, name in kwin_allowed(rc)
+
+
+def kde_input_item(env=None, rc: Optional[Path] = None, name: Optional[str] = None, ask=_ask_input) -> Optional[dict]:
+    """KDE on Wayland asks once whether the app may send keys and clicks ("python is asking to control input
+    devices"). Asked mid run, the game waits for someone at the PC (Fedora 2026-11-19); so it is asked here, at the
+    run's question, while the owner is there."""
+    found = kde_input_state(env, rc, name)
+    if found is None:
+        return None
+    name, allowed = found
+    if allowed:
         return _item("KDE input permission", f"{name} is always allowed", True)
     try:
         ask()

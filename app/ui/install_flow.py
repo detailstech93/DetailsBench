@@ -226,6 +226,12 @@ class InstallFlow(QObject):
         if plan["kind"] == "linux":
             return self._linux(entry, plan)
         if plan["kind"] == "steam":
+            if not confirmed:                   # at the PC: KDE's input question once, so the phone can start games later
+                try:
+                    from app.environment import conditions
+                    conditions.kde_input_item()
+                except Exception:
+                    pass
             url = winget.steam_install_url(plan["app_id"])
             if not self._ask("Install", f"Open Steam's install dialog for {entry.name}?\n\n"
                              f"Steam shows the size and the folder there and installs it from Steam's servers "

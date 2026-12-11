@@ -13,6 +13,7 @@ and what it started, PresentMon and the sensor readers.
 
 import re
 import sys
+import time
 from typing import Callable, Dict, Optional, Tuple
 
 from app.telemetry.other_programs import NAMED_PERCENT, OURS
@@ -20,6 +21,8 @@ from app.telemetry.other_programs import NAMED_PERCENT, OURS
 ENGINE = {"engine": r"\GPU Engine(*)\Utilization Percentage"}
 INSTANCE = re.compile(r"pid_(\d+)_luid_0x([0-9a-f]+)_0x([0-9a-f]+)_.*engtype_(.+)$", re.I)
 WINDOWS_GPU = ("dwm.exe", "system", "csrss.exe")
+# Linux (step 4): the desktop's own compositor, kept apart under the same key as Windows' share (gpu_windows)
+LINUX_DESKTOP = ("kwin_wayland", "kwin_x11", "gnome-shell", "xwayland", "xorg", "gamescope", "gamescope-wl")
 
 
 def per_program(values: Dict[str, float], luid: Tuple[int, int]) -> Dict[int, float]:
@@ -41,15 +44,34 @@ class GpuProgramsSource:
     name = "GPU other programs"
 
     def __init__(self, other, platform_name: str = sys.platform, adapters: Optional[Callable] = None,
-                 counters: Optional[Callable] = None):
+                 counters: Optional[Callable] = None, clients: Optional[Callable] = None, clock=time.monotonic):
         self.other = other                     # the OtherProgramsSource: its test programs and program names
         self.platform_name = platform_name
         self._adapters_fn, self._counters_fn = adapters, counters
         self._counters, self.luid = None, None
+        self._clients, self._clock, self._last = clients, clock, None      # Linux: fdinfo reads
+
+    def _linux_available(self):
+        from app.telemetry import gpu_linux
+        self._clients = self._clients or gpu_linux.read_clients
+        found = self._clients()
+        if not any(c["engines"] or c["cycles"] for _, c in found.values()):
+            return False, "the graphics driver gives no per-program numbers (fdinfo); NVIDIA's driver gives none"
+        self._last = (self._clock(), found)
+        return True, "other programs' share of the graphics card (fdinfo)"
+
+    def _linux_shares(self) -> Dict[int, float]:
+        from app.telemetry import gpu_linux
+        now, found = self._clock(), self._clients()
+        cards = gpu_linux.busy(self._last[1], found, now - self._last[0]) if self._last else {}
+        self._last = (now, found)
+        return max(cards.values(), key=lambda c: sum(c.values())) if cards else {}     # the busiest card: the test's
 
     def available(self):
+        if self.platform_name.startswith("linux"):
+            return self._linux_available()
         if self.platform_name != "win32":
-            return False, "per-program GPU use is read on Windows only"
+            return False, "per-program GPU use is read on Windows and Linux only"
         try:
             from app.telemetry import gpu_memory as gm
             cards = [a for a in (self._adapters_fn or gm.dxgi_adapters)() if a.vendor_id != gm.MICROSOFT_VENDOR]
@@ -69,7 +91,10 @@ class GpuProgramsSource:
         return {pid: name for pid, (name, _) in times.items()}
 
     def read(self):
-        shares = per_program(self._counters.read().get("engine") or {}, self.luid)
+        if self.platform_name.startswith("linux"):
+            shares = self._linux_shares()
+        else:
+            shares = per_program(self._counters.read().get("engine") or {}, self.luid)
         if not shares:
             return {"gpu_other": (0.0, "%"), "gpu_windows": (0.0, "%")}
         test, names = getattr(self.other, "_test", None) or self.other._test_pids(), self._names()
@@ -80,7 +105,7 @@ class GpuProgramsSource:
             low = name.lower()
             if pid in test or low.startswith(OURS):
                 continue
-            if low in WINDOWS_GPU:
+            if low in WINDOWS_GPU or low in LINUX_DESKTOP:
                 windows += share
                 continue
             other += share
@@ -122,15 +147,26 @@ class ModelMemorySource:
     name = "AI model program memory"
 
     def __init__(self, platform_name: str = sys.platform, adapters: Optional[Callable] = None,
-                 counters: Optional[Callable] = None, psutil_module=None, own_pid: Optional[int] = None):
+                 counters: Optional[Callable] = None, psutil_module=None, own_pid: Optional[int] = None,
+                 clients: Optional[Callable] = None):
         self.platform_name = platform_name
         self._adapters_fn, self._counters_fn = adapters, counters
         self.ps, self.own_pid = psutil_module, own_pid
         self._counters, self.luid = None, None
+        self._clients = clients                 # Linux: fdinfo reads (step 4); only the card's share, no "shared"
 
     def available(self):
+        if self.platform_name.startswith("linux"):
+            from app.telemetry import gpu_linux
+            self._clients = self._clients or gpu_linux.read_clients
+            if not any(c["memory"] for _, c in self._clients().values()):
+                return False, "the graphics driver gives no per-program memory (fdinfo)"
+            if self.ps is None:
+                import psutil as ps
+                self.ps = ps
+            return True, "the AI model program's memory on the graphics card (fdinfo)"
         if self.platform_name != "win32":
-            return False, "the model program's memory is read on Windows only"
+            return False, "the model program's memory is read on Windows and Linux only"
         try:
             from app.telemetry import gpu_memory as gm
             cards = [a for a in (self._adapters_fn or gm.dxgi_adapters)() if a.vendor_id != gm.MICROSOFT_VENDOR]
@@ -163,6 +199,11 @@ class ModelMemorySource:
         return out
 
     def read(self):
+        if self.platform_name.startswith("linux"):
+            from app.telemetry import gpu_linux
+            per = gpu_linux.memory_by_program(self._clients())
+            held = {pid: b for pid, b in per.items() if pid in self._candidates(set(per)) and b > 0}
+            return {"gpu_model_dedicated": (round(max(held.values()) / 2 ** 30, 2), "GiB")} if held else {}
         values = self._counters.read()
         pids = {int(m.group(1)) for kind in values.values() for inst in kind for m in [PID_LUID.match(inst)] if m}
         found = model_memory(values, self.luid, self._candidates(pids))

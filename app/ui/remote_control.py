@@ -237,6 +237,8 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
         return False, "Games and tests do not run together: start the games from the Games section."
     data_dir = window.frame_panel.data_dir
     games = [g for g in (run_tests.game_of(e) for e in entries) if g]
+    if games and kde_line():                # every listed game is driven with keys and clicks
+        return False, KDE_NOT_ALLOWED
     preset, per_game = None, None
     if games:
         from app.games import presets
@@ -354,6 +356,20 @@ def plan_tests(panel, db, running: bool, line=()) -> List[dict]:
 def _queueable(entry, host) -> bool:
     from app.ui.install_flow import queueable
     return queueable(entry, host)
+
+
+KDE_NOT_ALLOWED = ("KDE has not always allowed the app to control input, so games cannot start from the phone: "
+                   "at the PC, press Install on a game (or start one) and tick 'Always allow'.")
+
+
+def kde_line(state=None) -> str:
+    """Plan "KDE input from the phone" step 1 (owner 2026-12-11, B9): said before a start, as nobody is at the PC."""
+    from app.environment import conditions
+    try:
+        found = (state or conditions.kde_input_state)()
+    except Exception:
+        return ""
+    return KDE_NOT_ALLOWED if found and not found[1] else ""
 
 
 def battery_line(window) -> str:
@@ -527,6 +543,7 @@ class RemoteApi:
     def _state(self) -> dict:
         out = self._state_core()
         out["battery"] = battery_line(self.window)
+        out["kde_input"] = kde_line()
         return out
 
     def _state_core(self) -> dict:

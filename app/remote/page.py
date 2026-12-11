@@ -134,6 +134,7 @@ input[type=checkbox] { accent-color:var(--amber); }
     <div class="bar"><div id="bar"></div><span id="barText"></span></div>
     <div class="times muted"><span id="elapsed"></span><span id="left"></span></div>
     <div id="battery" class="muted"></div>
+    <div id="kdeInput" class="muted"></div>
     <div id="winq" class="winq hidden"><b id="winqTitle">Windows asks at the PC</b><p id="winqText"></p>
       <div class="row" id="winqButtons"></div></div>
     <div id="plan" class="plan hidden"></div>
@@ -713,6 +714,7 @@ function showState(s) {
   $("elapsed").textContent = s.elapsed ? "Time: " + s.elapsed : "";
   $("left").textContent = s.left ? "Left: " + s.left : "";
   $("battery").textContent = s.battery || "";
+  $("kdeInput").textContent = s.kde_input || "";
   showPlan(s.tests);
   showQueueNext(s.can_queue);
   showWindowsQuestion(s.windows_question);
