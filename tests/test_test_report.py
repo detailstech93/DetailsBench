@@ -195,3 +195,16 @@ def test_an_ai_report_has_its_own_numbers_and_settings():
                  "Generated tokens (tg)", "128", "Context depth (tokens)", "Concurrency (requests at once)",
                  "Speculative decoding (MTP)", "MTP off", "Q4_K_M"):
         assert text in page, text
+
+
+def test_all_measurements_lists_each_run():
+    runs = []
+    for i, tg in ((1, 33.4), (2, 37.1)):
+        r = _run(i, tg, kind="ai", name="llama_benchy", unit="tok/s")
+        r["metrics"].update({"tg_tok_s@d0_c1": {"value": tg}, "pp_tok_s@d0_c1": {"value": 900.0 + i}})
+        runs.append(r)
+    ex = _export(runs, kind="ai", name="llama_benchy", mean=35.25)
+    ex["metric_summaries"] = {"llama_benchy": {"tg_tok_s@d0_c1": {"mean": 35.25}, "pp_tok_s@d0_c1": {"mean": 901.5}}}
+    page = render_test_report(ex)
+    assert "Each run · 1 request at once, context depth 0 tokens" in page
+    assert "<td>Run 1</td>" in page and "33.4" in page and "37.1" in page and "Average of the runs" in page

@@ -617,9 +617,34 @@ def _measurements(t: _Test) -> str:
     table = _ai_table((t.export.get("metric_summaries") or {}).get(t.name) or {}) if t.kind == "ai" else ""
     if not table:
         return ""
-    return ('<details><summary>All measurements <span class="r">each context depth and requests at once</span>'
-            '</summary><div class="in">' + table.replace("<h4>All llama-benchy measurements</h4>", "")
-            .replace('class="muted"', 'class="sub"') + "</div></details>")
+    return ('<details><summary>All measurements <span class="r">each run, each context depth and requests at once'
+            '</span></summary><div class="in">' + _ai_each_run(t) + '<p class="grp">Average of the runs</p>'
+            + table.replace("<h4>All llama-benchy measurements</h4>", "").replace('class="muted"', 'class="sub"')
+            + "</div></details>")
+
+
+def _ai_each_run(t: _Test) -> str:
+    """Every measured run's own llama-benchy numbers (owner 2026-12-11: the table showed one row, the average)."""
+    from app.report import AI_COLUMNS, AI_METRIC, _ai_value
+    by: dict = {}
+    for r in t.done:
+        for key, m in (r.get("metrics") or {}).items():
+            found = AI_METRIC.match(str(key))
+            v = m.get("value") if isinstance(m, Mapping) else m
+            if found and not found.group(1) and _num(v):
+                _, name, depth, conc = found.groups()
+                by.setdefault((int(conc), int(depth)), {}).setdefault(r.get("run_index"), {})[name] = float(v)
+    if not by:
+        return ""
+    out = []
+    for (conc, depth), runs in sorted(by.items()):
+        cols = [c for c in AI_COLUMNS if any(c[0] in v for v in runs.values())]
+        head = "".join(f'<th class="n">{esc(label)}</th>' for _, label in cols)
+        rows = "".join(f"<tr><td>Run {esc(i)}</td>" + "".join(f'<td class="n">{_ai_value(n, v.get(n))}</td>' for n, _ in cols)
+                       + "</tr>" for i, v in sorted(runs.items(), key=lambda x: x[0] or 0))
+        title = f"{conc} request{'s' if conc > 1 else ''} at once, context depth {depth:,} tokens"
+        out.append(f'<p class="grp">Each run · {esc(title)}</p><table><tr><th>Run</th>{head}</tr>{rows}</table>')
+    return "".join(out)
 
 
 def _all_readings(t: _Test) -> str:
