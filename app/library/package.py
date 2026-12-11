@@ -236,6 +236,59 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
     return out, left
 
 
+def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = None,
+                    now: Optional[str] = None) -> Tuple[Optional[dict], Optional[str]]:
+    """Plan 3.4: the battery test as a library result of the whole laptop (the system part). Quick: the trusted
+    middle of the last 3 quick runs at one brightness (app/battery_test.trust); full: the newest full run.
+    (package, None) or (None, why not)."""
+    import statistics
+    from app import battery_test as bt
+    from app.library.attribution import attribute
+    if not hw.get("unit_id"):
+        return None, "the laptop's parts could not be read"
+    quick = [r for r in found if r["mode"] == bt.QUICK and r["done"]]
+    full = [r for r in found if r["mode"] == bt.FULL and r["done"]]
+    if quick and (bt.trust(found) or "").startswith("Trusted"):
+        runs = [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:bt.TRUSTED_RUNS]
+        test_id, name = "battery_quick", "Battery life (quick, 95 to 75 %)"
+    elif full:
+        runs, test_id, name = full[:1], "battery_full", "Battery life (full, until it shuts down)"
+    else:
+        return None, "no trusted quick result (3 runs within 5 %) and no finished full run yet"
+    hours = [r["hours"] for r in runs]
+    mean = statistics.mean(hours)
+    cv = 100.0 * statistics.stdev(hours) / mean if len(hours) > 1 else None
+    settings = {"brightness_percent": runs[0].get("brightness"), "round_seconds": bt.ROUND_SECONDS}
+    attr = attribute(test_id, "battery", hw)
+    if not attr["library"]:
+        return None, attr["why_not"]
+    started = runs[0].get("started") or ""
+    session = {"id": "battery-" + started.replace(":", "").replace("-", "").replace("T", "_"), "name": name,
+               "created_at": started}
+    pkg = {
+        "format": FORMAT, "format_version": FORMAT_VERSION, "readable_by": READABLE_BY,
+        "package_id": package_id(hw["unit_id"], session["id"], test_id),
+        "created_at": now or datetime.now().isoformat(timespec="seconds"), "app": app,
+        "pc": {"unit_id": hw["unit_id"], "device": hw.get("device"), "os": hw.get("os"),
+               "system_key": (system_part(hw) or {}).get("part_key")},
+        "session": session,
+        "test": {"id": test_id, "name": name, "group": "battery", "version": "1", "unit": "h", "settings": settings,
+                 "fingerprint": fingerprint_of(test_id, settings)},
+        "attribution": attr,
+        "run": {"battery": {k: runs[0].get(k) for k in ("watts", "drain_per_hour", "wear_percent", "round_seconds",
+                                                        "brightness")}},
+        "result": {"mean": mean, "median": statistics.median(hours), "min": min(hours), "max": max(hours),
+                   "stdev": statistics.stdev(hours) if len(hours) > 1 else None, "cv_percent": cv,
+                   "runs": len(hours), "accuracy": accuracy(len(hours), cv),
+                   "trust": "trusted" if test_id == "battery_quick" else "one run",
+                   "noisy": False, "scores": hours, "measured_at": [r.get("started") for r in runs],
+                   "metrics": {"battery_watts": {"mean": statistics.mean(r["watts"] for r in runs if r.get("watts"))
+                                                 if any(r.get("watts") for r in runs) else None, "unit": "W"}}},
+    }
+    pkg["hash"] = content_hash(pkg)
+    return pkg, None
+
+
 def check(package: Mapping, newest: int = FORMAT_VERSION) -> Optional[str]:
     """None when the package can be read by this app, else why not."""
     if package.get("format") != FORMAT:

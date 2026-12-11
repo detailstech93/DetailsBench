@@ -770,7 +770,11 @@ class MainWindow(QMainWindow):
     def battery_test(self):
         """The battery test window (plan 3.3, app/battery_test.py)."""
         from app.ui.battery_dialog import BatteryDialog
-        BatteryDialog(self, self.frame_panel.data_dir).exec()
+        self.battery_dialog = BatteryDialog(self, self.frame_panel.data_dir)     # the phone reads it (plan 3.4)
+        try:
+            self.battery_dialog.exec()
+        finally:
+            self.battery_dialog = None
 
     def run_saved_plan(self, path=None):
         """Run the same tests with the same numbers as a saved plan (app/experiment.py)."""

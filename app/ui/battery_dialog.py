@@ -1,6 +1,7 @@
 """The battery test window (plan 3.3): pick quick or full, see what is not ready, start, watch, the past results."""
 
 import threading
+from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QTimer
@@ -86,7 +87,22 @@ class BatteryDialog(QDialog):
         self.trust.setWordWrap(True)
         layout.addWidget(self.trust)
         self.list = QListWidget()
+        self.list.itemDoubleClicked.connect(lambda *_: self.open_report())
         layout.addWidget(self.list, 1)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        self.report_btn = QPushButton("Open report")
+        self.report_btn.setProperty("look", "outline")
+        self.report_btn.clicked.connect(self.open_report)
+        row.addWidget(self.report_btn)
+        self.library_btn = QPushButton("Add to library...")
+        self.library_btn.setProperty("look", "outline")
+        self.library_btn.setToolTip("The trusted quick result (3 runs within 5 %) or the newest full run, as a "
+                                    "result of this laptop in the results library. Asks first.")
+        self.library_btn.clicked.connect(self.add_to_library)
+        row.addWidget(self.library_btn)
+        layout.addLayout(row)
+        self.found = []
         self.timer = QTimer(self)
         self.timer.timeout.connect(self.tick)
         self.show_results()
@@ -102,10 +118,64 @@ class BatteryDialog(QDialog):
 
     def show_results(self):
         found = bt.results(self.data_dir, skip=self.test.path if self.running() else None)
+        self.found = found
         self.list.clear()
         for r in found:
             self.list.addItem(result_line(r))
         self.trust.setText(bt.trust(found) or "No quick run yet.")
+        if found:
+            self.list.setCurrentRow(0)
+        self.report_btn.setEnabled(bool(found))
+        self.library_btn.setEnabled(bool(found))
+
+    def report_path(self) -> Optional[Path]:
+        """Write the chosen run's report (plan 3.4) into the reports folder; its path."""
+        row = self.list.currentRow()
+        if not 0 <= row < len(self.found):
+            return None
+        from app import battery_report
+        r = self.found[row]
+        try:
+            from app.ui import reports_folder
+            out = reports_folder.folder(self.parent()) if self.parent() is not None else None
+        except Exception:
+            out = None
+        out = Path(out) if out else bt.folder(self.data_dir)
+        out.mkdir(parents=True, exist_ok=True)
+        path = out / (Path(r["file"]).stem + ".html")
+        path.write_text(battery_report.render(r, bt.read_log(bt.folder(self.data_dir) / r["file"]),
+                                              bt.trust(self.found)), encoding="utf-8")
+        return path
+
+    def add_to_library(self, ask=None, capture=None) -> str:
+        """Plan 3.4: asks every time (owner 2026-11-17: never write to the library without a yes)."""
+        from app.library import package as pk, store, sync
+        ask = ask or (lambda text: QMessageBox.question(self, "Battery test", text) == QMessageBox.Yes)
+        if sync.folder_setting(self.data_dir) is None:
+            return self._say("No results library folder is chosen (Advanced, Library folder).")
+        if capture is None:
+            from app.environment.hardware import capture
+        pkg, why = pk.battery_package(self.found, capture(), {"name": "DetailsBench"})
+        if pkg is None:
+            return self._say(f"Nothing to add: {why}.")
+        text = (f"Add {pkg['test']['name']}: {bt.hours_text(pkg['result']['mean'])} "
+                f"({pkg['result']['runs']} run{'s' if pkg['result']['runs'] > 1 else ''}) to the results library, "
+                f"as a result of {pkg['attribution'].get('part_name') or 'this laptop'}?")
+        if not ask(text):
+            return ""
+        store.to_outbox(Path(self.data_dir) / sync.OUTBOX, [pkg])
+        return self._say(sync.send_waiting(Path(self.data_dir)))
+
+    def _say(self, text: str) -> str:
+        self.state.setText(text)
+        return text
+
+    def open_report(self):
+        path = self.report_path()
+        if path is not None:
+            from PySide6.QtCore import QUrl
+            from PySide6.QtGui import QDesktopServices
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
 
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()

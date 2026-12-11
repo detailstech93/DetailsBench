@@ -1,0 +1,83 @@
+"""The battery test's report (plan 3.4): one run of app/battery_test.py on one page, in the reports' own look
+(app/test_report.py STYLE): how long, how far to trust it, the battery line over time, the facts, the conditions."""
+
+import platform
+from html import escape as esc
+from typing import List, Mapping, Optional
+
+from app import battery_test as bt
+from app.test_report import H, STYLE, W, _fonts
+
+L, R, T, B = 38, 10, 10, 22
+
+
+def _chart(lines: List[Mapping]) -> str:
+    """Battery % over the hours of the run (one line); the quick run's counted part 95 -> 75 % is the plain line."""
+    pts = [(x["t"] / 3600.0, x["percent"]) for x in lines
+           if x.get("kind") == "sample" and isinstance(x.get("percent"), (int, float))]
+    if len(pts) < 2:
+        return ""
+    tmax = pts[-1][0] or 1.0
+    lo, hi = 0.0, 100.0
+
+    def x(h):
+        return L + (W - L - R) * h / tmax
+
+    def y(v):
+        return T + (H - T - B) * (1 - (v - lo) / (hi - lo))
+    out = [f'<svg viewBox="0 0 {W} {H}" role="img" aria-label="Battery over time">']
+    for v in (0, 50, 100):
+        out.append(f'<line x1="{L}" x2="{W - R}" y1="{y(v):.1f}" y2="{y(v):.1f}" class="grid"/>'
+                   f'<text x="{L - 5}" y="{y(v) + 3:.1f}" class="ax" text-anchor="end">{v}</text>')
+    for h in (0, tmax / 2, tmax):
+        out.append(f'<text x="{x(h):.1f}" y="{H - 5}" class="ax" text-anchor="middle">{h:.1f} h</text>')
+    out.append(f'<polyline points="{" ".join(f"{x(h):.1f},{y(v):.1f}" for h, v in pts)}" class="run"/>')
+    out.append("</svg>")
+    return ('<div class="tchart"><div class="thead"><span class="k">Battery</span>'
+            f'<span class="big">{pts[0][1]:.0f} → {pts[-1][1]:.0f} <small>%</small></span></div>'
+            f'<div class="csub">read every {bt.SAMPLE_SECONDS} s</div>{"".join(out)}</div>')
+
+
+def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, pc: Optional[str] = None) -> str:
+    quick = result["mode"] == bt.QUICK
+    if not result["done"]:
+        pill = ("bad", "No result")
+    elif quick:
+        pill = ("ok", "✓ Trusted") if (trust or "").startswith("Trusted") else ("care", "Use with care")
+    else:
+        pill = ("care", "One run")
+    life = bt.hours_text(result["hours"])
+    rows = [("Kind", "Quick: 95 % to 75 %, the whole battery worked out from the energy used" if quick else
+             "Full: until the laptop shut down"),
+            ("Measured", f"{bt.hours_text(result['measured_hours'])}, {result['used_percent']:.0f} % of the battery"
+             + (f", {result['used_wh']:.1f} Wh" if result.get("used_wh") else "")),
+            ("Average power", f"{result['watts']:.1f} W" if result.get("watts") else "not read"),
+            ("Drain", f"{result['drain_per_hour']:.1f} % an hour"),
+            ("Rounds of work", f"{result['rounds']}, one every {bt.ROUND_SECONDS // 60} min"
+             + (f", {result['round_seconds']:.1f} s each (middle)" if result.get("round_seconds") else "")),
+            ("Battery wear", f"{result['wear_percent']:.0f} % (full charge against its design)"
+             if result.get("wear_percent") is not None else "not read"),
+            ("Screen brightness", f"{result['brightness']} % (not measured in nits)"
+             if result.get("brightness") is not None else "not read")]
+    if not result["done"]:
+        rows.insert(0, ("Not a result", result.get("why") or ""))
+    table = "".join(f"<tr><td>{esc(k)}</td><td>{esc(str(v))}</td></tr>" for k, v in rows)
+    when = (result.get("started") or "").replace("T", " ")[:16]
+    where = " · ".join(x for x in (esc(when), esc(pc or platform.node())) if x)
+    body = ('<div class="card"><div class="row"><div><p class="title">Battery life</p>'
+            f'<p class="sub">{"Quick run" if quick else "Full run"}</p></div>'
+            f'<span class="pill {pill[0]}">{pill[1]}</span></div>'
+            + (f'<p class="sub right">{esc(trust)}</p>' if trust and quick else "")
+            + f'<div class="score">{esc(life)}</div>'
+            f'<span class="dir">{"worked out for the whole battery" if quick else "until it shut down"}</span>'
+            f'<p class="sub" style="margin-top:10px">{where}</p></div>'
+            + _chart(lines)
+            + f'<details open><summary>The run</summary><div class="in"><table>{table}</table></div></details>'
+            + '<p class="foot">DetailsBench · battery test · '
+            + ("Microsoft's method: 95 % to 75 %, 3 runs within 5 % to trust it" if quick else "one run")
+            + "</p>")
+    page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>Battery life - {esc(when)}</title><style>{_fonts()}{STYLE}</style></head>"
+            f"<body><main>{body}</main></body></html>")
+    return page.replace("src=", "src&#61;")

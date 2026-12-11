@@ -122,3 +122,70 @@ def test_quick_from_100_counts_from_95(tmp_path):
     r, = bt.results(tmp_path)
     assert r["done"] and r["used_percent"] == 20.0          # 95 -> 75, not 100 -> 75
     assert abs(r["drain_per_hour"] - 60) < 0.01
+
+
+def test_battery_report_page(tmp_path):
+    from app import battery_report
+    make(tmp_path, bt.QUICK, drain(start=100.0)).run()
+    r, = bt.results(tmp_path)
+    page = battery_report.render(r, bt.read_log(bt.folder(tmp_path) / r["file"]), bt.trust([r]), pc="Test laptop")
+    assert "Battery life" in page and bt.hours_text(r["hours"]) in page and "Use with care" in page
+    assert "60.0 % an hour" in page and "brightness" in page.lower() and "<svg" in page
+    assert "<script" not in page and "http" not in page.replace("http://www.w3.org", "") and " src=" not in page
+
+
+def test_dialog_writes_the_report(tmp_path):
+    from PySide6.QtWidgets import QApplication
+    from app.ui.battery_dialog import BatteryDialog
+    QApplication.instance() or QApplication([])
+    make(tmp_path, bt.QUICK, drain()).run()
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()))
+    path = box.report_path()
+    assert path.exists() and "Battery life" in path.read_text(encoding="utf-8")
+
+
+def _quick(hours, b=40):
+    return {"mode": bt.QUICK, "done": True, "hours": hours, "brightness": b, "watts": 9.0, "started":
+            "2026-12-08T09:00:00", "drain_per_hour": 18.0, "wear_percent": 5.0, "round_seconds": 2.0}
+
+
+def test_library_package_needs_trust_and_lines_up_in_compare():
+    from app.library import compare
+    from app.library import package as pk
+    from tests.test_library_store import HW
+    pkg, why = pk.battery_package([_quick(5.0)], HW)
+    assert pkg is None and "trusted" in why
+    pkg, why = pk.battery_package([_quick(5.0), _quick(5.1), _quick(4.95)], HW)
+    assert why is None and pkg["test"]["unit"] == "h" and pkg["attribution"]["part"] == "system"
+    assert pkg["result"]["runs"] == 3 and abs(pkg["result"]["mean"] - 5.0167) < 0.01 and pk.check(pkg) is None
+    other = dict(pkg, attribution=dict(pkg["attribution"], part_key="system:other", part_name="Other laptop"),
+                 result=dict(pkg["result"], mean=7.0))
+    row = next(r for r in compare.compare([pkg, other], [pkg["attribution"]["part_key"], "system:other"])["rows"])
+    assert row["unit"] == "h" and not row["lower_is_better"] and row["best"] == 1
+
+
+def test_add_to_library_asks_first(tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QApplication
+    from app.library import sync
+    from app.ui.battery_dialog import BatteryDialog
+    from tests.test_library_store import HW
+    QApplication.instance() or QApplication([])
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()))
+    box.found = [_quick(5.0), _quick(5.1), _quick(4.95)]
+    monkeypatch.setattr(sync, "folder_setting", lambda d: tmp_path / "lib")
+    sent = []
+    monkeypatch.setattr(sync, "send_waiting", lambda d: sent.append(d) or "1 result(s) added to the library.")
+    assert box.add_to_library(ask=lambda text: False, capture=lambda: HW) == "" and not sent
+    assert box.add_to_library(ask=lambda text: "Battery life" in text, capture=lambda: HW).startswith("1 result")
+    assert list((tmp_path / sync.OUTBOX).rglob("*.json"))
+
+
+def test_phone_line_shows_the_newest_result(tmp_path):
+    from types import SimpleNamespace
+    from app.ui.remote_control import battery_line
+    w = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path), battery_dialog=None)
+    assert battery_line(w) == ""
+    make(tmp_path, bt.QUICK, drain()).run()
+    assert battery_line(w).startswith("Last battery test: ")
+    w.battery_dialog = SimpleNamespace(running=lambda: True, state=SimpleNamespace(text=lambda: "waiting for 95 %"))
+    assert battery_line(w) == "Battery test: waiting for 95 %"

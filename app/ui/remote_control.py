@@ -356,6 +356,20 @@ def _queueable(entry, host) -> bool:
     return queueable(entry, host)
 
 
+def battery_line(window) -> str:
+    """Plan 3.4: the battery test on the phone: live while it runs, else the newest result."""
+    try:
+        from app import battery_test as bt
+        from app.ui.battery_dialog import result_line
+        box = getattr(window, "battery_dialog", None)
+        if box is not None and box.running():
+            return "Battery test: " + box.state.text()
+        found = bt.results(window.frame_panel.data_dir)
+        return ("Last battery test: " + result_line(found[0])) if found else ""
+    except Exception:           # never break the phone page over it
+        return ""
+
+
 class RemoteApi:
     """What the page asks (app/remote/server.py), answered on the Qt thread."""
 
@@ -511,6 +525,11 @@ class RemoteApi:
         return self.main.run(self._state)
 
     def _state(self) -> dict:
+        out = self._state_core()
+        out["battery"] = battery_line(self.window)
+        return out
+
+    def _state_core(self) -> dict:
         w = self.window
         page, panel = w.tests_page, w.automation_panel
         report = getattr(w, "last_report_path", None)

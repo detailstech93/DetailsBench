@@ -212,7 +212,7 @@ TEST_PARTS: Dict[str, dict] = {
     "selftest_python": {"part": None},                              # the app's own check, never filed
 }
 GROUP_PARTS = {"cpu": "cpu", "gpu": "gpu", "storage": "storage", "web": "cpu", "game": "gpu", "ai": "ai",
-               "stress": None, "other": None}
+               "stress": None, "other": None, "battery": "system"}      # the battery test: the whole laptop (3.4)
 
 
 def expected_minutes(test_id: str, platform: Optional[str] = None) -> Optional[float]:
