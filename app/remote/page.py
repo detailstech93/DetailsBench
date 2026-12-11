@@ -81,6 +81,14 @@ dl { display:grid; grid-template-columns:max-content 1fr; gap:4px 12px; margin:8
 dt { color:var(--muted); }
 dd { margin:0; overflow-wrap:anywhere; }
 details summary { cursor:pointer; font-weight:600; }
+.preset { margin-top:12px; border:1px solid var(--line); border-radius:8px; padding:10px 12px; background:var(--field); }
+.preset summary { list-style:none; display:grid; grid-template-columns:1fr auto; gap:2px 10px; align-items:center; }
+.preset summary::-webkit-details-marker { display:none; }
+.preset .ph { font-size:13px; color:var(--muted); font-weight:600; letter-spacing:.08em; text-transform:uppercase; }
+.preset .psum { grid-column:1; font-weight:400; overflow-wrap:anywhere; }
+.preset .pchange { grid-column:2; grid-row:1 / 3; color:var(--amber); font-size:14px; }
+.preset[open] .pchange::after { content:" ▴"; } .preset:not([open]) .pchange::after { content:" ▾"; }
+.preset[open] summary { margin-bottom:10px; }
 .error { color:var(--stop); }
 .ok { color:var(--accent); }
 iframe { width:100%; height:70vh; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
@@ -176,7 +184,9 @@ input[type=checkbox] { accent-color:var(--amber); }
           <option>1</option><option>5</option><option selected>10</option><option>20</option><option>30</option><option>60</option></select></div>
       </div>
       <div id="gameBox" class="hidden">
-        <h2 style="margin-top:12px">Game preset</h2>
+        <!-- folded to one line: the settings took most of the phone's screen (owner 2026-12-11) -->
+        <details id="gPreset" class="preset"><summary><span class="ph">Game preset</span>
+          <span id="gSummary" class="psum"></span><span class="pchange">Change</span></summary>
         <label class="test"><input id="gSame" type="checkbox" checked><span>One preset for every game</span></label>
         <div id="gWhichBox" class="hidden"><label for="gWhich" class="muted">Preset of</label><select id="gWhich"></select></div>
         <div class="grid">
@@ -189,6 +199,7 @@ input[type=checkbox] { accent-color:var(--amber); }
           <div id="gRtBox"><label for="gRt">Ray tracing</label><select id="gRt"></select></div>
         </div>
         <p id="gCard" class="muted"></p>
+        </details>
       </div>
       <p id="note" class="muted"></p>
       <button id="start" class="go" style="width:100%">Start</button>
@@ -330,6 +341,17 @@ function showPreset(p) {
   $("gResBox").classList.toggle("hidden", !L.resolutions.length);
   $("gRtBox").classList.toggle("hidden", !L.ray_tracing.length);
   $("gFgBox").classList.toggle("hidden", mode !== "upscaling_fg");
+  presetSummary();
+}
+function presetSummary() {
+  // the picked settings in one line, read from the visible lists (what Start sends)
+  const shown = (id, box) => !(box && $(box).classList.contains("hidden")) && $(id).selectedIndex >= 0
+    ? $(id).options[$(id).selectedIndex].text.replace(" (recommended)", "") : "";
+  const rt = shown("gRt", "gRtBox");
+  const bits = [shown("gMode"), shown("gUp", "gUpBox"), shown("gUpMode", "gUpModeBox"), shown("gFg", "gFgBox"),
+                shown("gQual", "gQualBox"), shown("gRes", "gResBox"), rt ? "Ray tracing: " + rt : ""];
+  const each = !$("gSame").checked && pickedGames().length > 1 ? "Each game its own · " : "";
+  $("gSummary").textContent = each + bits.filter((b) => b).join(" · ");
 }
 function readPreset() {
   return { mode: $("gMode").value, upscaler: $("gUp").value, frame_gen: $("gFg").value, quality: $("gQual").value,
