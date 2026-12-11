@@ -294,6 +294,24 @@ function fillSelect(sel, pairs, value) {
   for (const [v, t] of pairs) { const o = el("option", t); o.value = v; sel.append(o); }
   sel.value = pairs.some((p) => p[0] === value) ? value : (pairs.length ? pairs[0][0] : "");
 }
+// the choice nearest the wanted one when a game lacks it (owner 2026-12-11: Ultra on SOTTR became Lowest, Upscaling +
+// FG on a game without FG became Raw and hid DLSS): Highest for Ultra, Upscaling for Upscaling + FG, the closest size
+const RANK = { mode: ["raw", "upscaling", "upscaling_fg"], quality: ["lowest", "low", "medium", "high", "highest", "ultra"],
+               ray_tracing: ["off", "low", "medium", "high", "ultra", "on"] };   // On: the game's highest level
+function nearest(pairs, value, kind) {
+  if (pairs.some((p) => p[0] === value)) return value;
+  const rank = (v) => kind === "resolution" ? (/^\d+x\d+$/.test(v) ? v.split("x").reduce((x, y) => x * y) : null)
+    : (RANK[kind].indexOf(v) < 0 ? null : RANK[kind].indexOf(v));
+  const want = rank(value);
+  if (want === null) return value;
+  let best = null;
+  for (const [v] of pairs) {
+    const r = rank(v);
+    if (r !== null && (best === null || Math.abs(r - want) < Math.abs(best[1] - want)
+        || (Math.abs(r - want) === Math.abs(best[1] - want) && r < best[1]))) best = [v, r];
+  }
+  return best ? best[0] : value;
+}
 // the lists of the game(s) the preset is for, as the PC's run dialog shows them (owner, 2026-10-29): one game's
 // own lists, or what any of the picked games has; the common lists when the PC sent none (a run was going)
 function gameLists() {
@@ -324,16 +342,16 @@ function showPreset(p) {
   const modes = G.modes.filter((m) => m[0] === "keep" || (!L.cut || L.upscalers.length)
     && (m[0] !== "upscaling_fg" || G.upscalers.some((u) => upOk(u[0]) && fgOf(u[0]).length))
     && (m[0] !== "upscaling" || G.upscalers.some((u) => upOk(u[0]))));
-  fillSelect($("gMode"), modes, p.mode);
+  fillSelect($("gMode"), modes, nearest(modes, p.mode, "mode"));
   const mode = $("gMode").value;
   const ups = G.upscalers.filter((u) => upOk(u[0]) && (mode !== "upscaling_fg" || fgOf(u[0]).length));
   const best = (ups.find((u) => u[1].endsWith("(recommended)")) || ups[0] || [""])[0];
   fillSelect($("gUp"), ups, ups.some((u) => u[0] === p.upscaler) ? p.upscaler : best);
   fillSelect($("gFg"), fgOf($("gUp").value), p.frame_gen);
   fillSelect($("gUpMode"), L.upscaler_modes, p.upscaler_mode || "keep");
-  fillSelect($("gQual"), L.qualities, p.quality);
-  fillSelect($("gRes"), L.resolutions, p.resolution);
-  fillSelect($("gRt"), L.ray_tracing, p.ray_tracing);
+  fillSelect($("gQual"), L.qualities, nearest(L.qualities, p.quality, "quality"));
+  fillSelect($("gRes"), L.resolutions, nearest(L.resolutions, p.resolution, "resolution"));
+  fillSelect($("gRt"), L.ray_tracing, nearest(L.ray_tracing, p.ray_tracing, "ray_tracing"));
   const upscaling = mode === "upscaling" || mode === "upscaling_fg";
   $("gUpBox").classList.toggle("hidden", !upscaling);
   $("gUpModeBox").classList.toggle("hidden", !upscaling || !L.upscaler_modes.length);
@@ -348,7 +366,8 @@ function presetSummary() {
   const shown = (id, box) => !(box && $(box).classList.contains("hidden")) && $(id).selectedIndex >= 0
     ? $(id).options[$(id).selectedIndex].text.replace(" (recommended)", "") : "";
   const rt = shown("gRt", "gRtBox");
-  const bits = [shown("gMode"), shown("gUp", "gUpBox"), shown("gUpMode", "gUpModeBox"), shown("gFg", "gFgBox"),
+  const upMode = shown("gUpMode", "gUpModeBox");
+  const bits = [shown("gMode"), shown("gUp", "gUpBox"), upMode === "Keep the game's own" ? "" : upMode, shown("gFg", "gFgBox"),
                 shown("gQual", "gQualBox"), shown("gRes", "gResBox"), rt ? "Ray tracing: " + rt : ""];
   const each = !$("gSame").checked && pickedGames().length > 1 ? "Each game its own · " : "";
   $("gSummary").textContent = each + bits.filter((b) => b).join(" · ");
