@@ -208,3 +208,14 @@ def test_all_measurements_lists_each_run():
     page = render_test_report(ex)
     assert "Each run · 1 request at once, context depth 0 tokens" in page
     assert "<td>Run 1</td>" in page and "33.4" in page and "37.1" in page and "Average of the runs" in page
+
+
+def test_an_ai_test_charts_vram_and_both_powers():
+    runs = []
+    for i in (1, 2, 3):
+        r = _run(i, 33.0, kind="ai", name="llama_benchy", unit="tok/s", gpu_load=95.0)
+        r["series"].update({"tel_gpu_model_dedicated": _series([15.0] * 10, "GiB"),
+                            "tel_gpu0_vram_used": _series([16.0] * 10, "GiB")})
+        runs.append(r)
+    got = chosen_charts(_Test(_export(runs, kind="ai", name="llama_benchy", mean=33.0)))
+    assert {"gpu_power", "cpu_power", "model_mem", "gpu_mem"} <= set(got)

@@ -37,7 +37,7 @@ READINGS = {
     "gpu_power": (("tel_gpu0_power",), "GPU power", "W", 0, "gpu"),
     "gpu_temp": (("tel_gpu0_temperature",), "GPU temperature", "°C", 0, "gpu"),
     "gpu_clock": (("tel_gpu0_sm_clock",), "GPU clock", "GHz", 2, "gpu"),
-    "gpu_mem": (("tel_gpu0_vram_used", "tel_gpumem0_dedicated"), "GPU memory used", "GiB", 1, "gpu"),
+    "gpu_mem": (("tel_gpu0_vram_used", "tel_gpumem0_dedicated"), "GPU memory used (VRAM)", "GiB", 1, "gpu"),
     "model_mem": (("tel_gpu_model_dedicated",), "Model's GPU memory", "GiB", 1, "gpu"),
     "ram": (("tel_ram_used_gib",), "RAM used", "GiB", 1, "pc"),
     "fps": (("fps",), "Frames per second", "FPS", 0, "game"),
@@ -53,7 +53,7 @@ CHARTS_OF = {
     "web": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
     "synthetic": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
     "gpu": ("gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
-    "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "gpu_temp", "ram", "cpu_load"),
+    "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "gpu_temp", "ram", "cpu_load", "cpu_power"),
     "storage": ("drive_busy", "drive_temp", "cpu_load", "cpu_power"),
     "game": ("fps", "gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
 }
@@ -487,8 +487,9 @@ def chosen_charts(t: _Test) -> List[str]:
     wanted = list(CHARTS_OF.get(t.kind, CHARTS_OF["cpu"]))
     if t.kind not in NO_GPU_KINDS and t.idle("gpu"):
         wanted = [k for k in wanted if READINGS[k][4] != "gpu"] + list(CPU_INSTEAD)
-    if "model_mem" in wanted and t.series(READINGS["model_mem"][0]):
-        wanted.remove("gpu_mem")            # the model's own memory says more than the whole card's
+    # an AI test shows both the model's own GPU memory and the whole card's (owner 2026-12-11: a VRAM chart)
+    if t.kind != "ai" and "model_mem" in wanted and t.series(READINGS["model_mem"][0]):
+        wanted.remove("gpu_mem")
     wanted.append("plug")
     seen, out = set(), []
     for k in wanted:
