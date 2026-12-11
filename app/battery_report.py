@@ -2,11 +2,12 @@
 (app/test_report.py STYLE): how long, how far to trust it, the battery line over time, the facts, the conditions."""
 
 import platform
+from types import SimpleNamespace
 from html import escape as esc
 from typing import List, Mapping, Optional
 
 from app import battery_test as bt
-from app.test_report import H, STYLE, W, _fonts
+from app.test_report import H, STYLE, W, _fonts, _pc, _short_day
 
 L, R, T, B = 38, 10, 10, 22
 
@@ -38,7 +39,40 @@ def _chart(lines: List[Mapping]) -> str:
             f'<div class="csub">read every {bt.SAMPLE_SECONDS} s</div>{"".join(out)}</div>')
 
 
-def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, pc: Optional[str] = None) -> str:
+def _pc_section(lines: List[Mapping]) -> str:
+    """The same "PC and conditions" as the tests' reports, from what the run kept when it started."""
+    start = next((x for x in lines if x.get("kind") == "start"), {})
+    env = {k: (v.get("value") if isinstance(v, Mapping) else v) for k, v in (start.get("environment") or {}).items()}
+    items = [i for i in start.get("items") or [] if isinstance(i, Mapping)]
+    return _pc(SimpleNamespace(items=items, env=env, kind="battery"))
+
+
+def _before(result: Mapping, others: List[Mapping]) -> str:
+    """Earlier finished runs of the same kind on this laptop, newest first, against this one."""
+    same = [r for r in others if r["mode"] == result["mode"] and r["done"] and r.get("file") != result.get("file")]
+    if not same or not result["done"]:
+        return ""
+    rows = [f'<tr><td><b>{_short_day(result.get("started"))} (this one)</b></td><td class="n"><b>'
+            f'{esc(bt.hours_text(result["hours"]))}</b></td><td class="n">{_light(result)}</td><td class="n">-</td></tr>']
+    for r in same[:10]:
+        pct = 100.0 * result["hours"] / r["hours"] - 100.0 if r["hours"] else 0.0
+        was = "the same" if abs(pct) < 0.5 else f"{abs(pct):.0f}% " + ("longer" if pct > 0 else "shorter")
+        rows.append(f'<tr><td>{_short_day(r.get("started"))}</td><td class="n">{esc(bt.hours_text(r["hours"]))}</td>'
+                    f'<td class="n">{_light(r)}</td><td class="n">'
+                    f"{was}</td></tr>")
+    return ('<details><summary>On this PC before <span class="r">'
+            f'{len(same)} earlier {"quick" if result["mode"] == bt.QUICK else "full"} run{"s" if len(same) > 1 else ""}'
+            '</span></summary><div class="in"><table><tr><th>When</th><th class="n">Battery life</th>'
+            '<th class="n">Brightness</th><th class="n">This one was</th></tr>' + "".join(rows)
+            + '<tr><td colspan="4" class="sub">Compare runs at the same brightness.</td></tr></table></div></details>')
+
+
+def _light(r: Mapping) -> str:
+    return f'{r["brightness"]} %' if r.get("brightness") is not None else "-"
+
+
+def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, pc: Optional[str] = None,
+           others: Optional[List[Mapping]] = None) -> str:
     quick = result["mode"] == bt.QUICK
     if not result["done"]:
         pill = ("bad", "No result")
@@ -73,6 +107,7 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             f'<p class="sub" style="margin-top:10px">{where}</p></div>'
             + _chart(lines)
             + f'<details open><summary>The run</summary><div class="in"><table>{table}</table></div></details>'
+            + _pc_section(lines) + _before(result, others or [])
             + '<p class="foot">DetailsBench · battery test · '
             + ("Microsoft's method: 95 % to 75 %, 3 runs within 5 % to trust it" if quick else "one run")
             + "</p>")

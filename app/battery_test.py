@@ -83,6 +83,7 @@ class BatteryTest:
                  wait: Optional[Callable[[float], object]] = None):
         self.data_dir, self.mode, self.read, self.work, self.clock, self.now = data_dir, mode, read, work, clock, now
         self.light = light
+        self.about: Callable[[], dict] = dict      # the PC and its conditions, kept in the log (plan 3.4)
         self.awake = awake
         self.stopping = threading.Event()
         self.wait = wait or self.stopping.wait
@@ -110,6 +111,13 @@ class BatteryTest:
     def stop(self):
         self.stopping.set()
 
+    def _about(self) -> dict:
+        try:
+            got = self.about()
+            return {k: got[k] for k in ("environment", "items") if k in got}
+        except Exception:           # never stop a battery run over its description
+            return {}
+
     def run(self):
         from app.automation.awake import keep_awake
         out = folder(self.data_dir)
@@ -119,7 +127,8 @@ class BatteryTest:
         with (self.awake or keep_awake)(), open(self.path, "a", encoding="utf-8") as f:
             self._write(f, {"kind": "start", "mode": self.mode, "started": self.now().isoformat(timespec="seconds"),
                             "brightness": self.light(), "full_mwh": first.get("full_mwh"),
-                            "design_mwh": first.get("design_mwh"), "round_seconds": ROUND_SECONDS})
+                            "design_mwh": first.get("design_mwh"), "round_seconds": ROUND_SECONDS,
+                            **self._about()})
             t0 = self.clock()
             next_sample = next_round = 0.0
             reason = None

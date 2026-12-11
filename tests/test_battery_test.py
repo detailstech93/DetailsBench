@@ -189,3 +189,26 @@ def test_phone_line_shows_the_newest_result(tmp_path):
     assert battery_line(w).startswith("Last battery test: ")
     w.battery_dialog = SimpleNamespace(running=lambda: True, state=SimpleNamespace(text=lambda: "waiting for 95 %"))
     assert battery_line(w) == "Battery test: waiting for 95 %"
+
+
+def test_report_has_the_pc_its_conditions_and_earlier_runs(tmp_path):
+    from app import battery_report
+    first = make(tmp_path, bt.QUICK, drain())
+    first.run()
+    t = make(tmp_path, bt.QUICK, drain(start=100.0))
+    t.about = lambda: {"environment": {"cpu": {"value": "AMD Ryzen AI 9 HX 370"}, "os_name": {"value": "Windows 11"}},
+                       "items": [{"name": "Power plan", "value": "Balanced", "ok": True}], "junk": 1}
+    t.now = lambda: datetime(2026, 12, 9, 9, 0)
+    t.run()
+    found = bt.results(tmp_path)
+    r = next(x for x in found if x["file"] == t.path.name)
+    page = battery_report.render(r, bt.read_log(t.path), others=found)
+    assert "PC and conditions" in page and "AMD Ryzen AI 9 HX 370" in page and "Balanced" in page
+    assert "On this PC before" in page and "1 earlier quick run" in page
+
+
+def test_a_broken_about_never_stops_the_run(tmp_path):
+    t = make(tmp_path, bt.QUICK, drain())
+    t.about = lambda: 1 / 0
+    t.run()
+    assert bt.results(tmp_path)

@@ -182,3 +182,16 @@ def test_a_memory_stress_test_passes_by_its_wrong_words():
                            "memory_share": {"value": 72.6}, "stress_minutes": {"value": 10.0}})
     page = render_test_report(_export([run], name="stress_memory", mean=71.0, cv=None))
     assert ">PASS<" in page and "0 wrong words in 299 full passes of 69.3 GB." in page
+
+
+def test_an_ai_report_has_its_own_numbers_and_settings():
+    note = "Model: qwen; Quantization: Q4_K_M; Context: 4096; pp/tg: 512/128; Speculative: MTP off"
+    runs = [dict(_run(i, 33.0, kind="ai", name="llama_benchy", unit="tok/s"), note=note) for i in (1, 2, 3)]
+    ex = _export(runs, kind="ai", name="llama_benchy", mean=33.0)
+    ex["metric_summaries"] = {"llama_benchy": {"pp_tok_s@d0_c1": {"mean": 927.0}, "tg_tok_s@d0_c1": {"mean": 33.0},
+                                               "e2e_ttft_ms@d0_c1": {"mean": 485.0}}}
+    page = render_test_report(ex)
+    for text in ("The AI test", "Prompt processing · tok/s", "927", "Time to first token · s", "0.48",
+                 "Generated tokens (tg)", "128", "Context depth (tokens)", "Concurrency (requests at once)",
+                 "Speculative decoding (MTP)", "MTP off", "Q4_K_M"):
+        assert text in page, text

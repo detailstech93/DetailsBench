@@ -144,8 +144,15 @@ class BatteryDialog(QDialog):
         out.mkdir(parents=True, exist_ok=True)
         path = out / (Path(r["file"]).stem + ".html")
         path.write_text(battery_report.render(r, bt.read_log(bt.folder(self.data_dir) / r["file"]),
-                                              bt.trust(self.found)), encoding="utf-8")
+                                              bt.trust(self.found), others=self.found), encoding="utf-8")
         return path
+
+    def _about(self) -> dict:
+        """The PC and its conditions for the report (plan 3.4); the charger check is left out: on battery is the test."""
+        from app.environment import conditions
+        profile = getattr(self.parent(), "environment_profile", None)
+        return {"environment": profile.to_dict() if profile is not None else {},
+                "items": conditions.check(battery=lambda: None)}
 
     def add_to_library(self, ask=None, capture=None) -> str:
         """Plan 3.4: asks every time (owner 2026-11-17: never write to the library without a yes)."""
@@ -182,6 +189,7 @@ class BatteryDialog(QDialog):
 
     def start(self):
         self.test = self.make(self.data_dir, self.mode())
+        self.test.about = self._about
         problems = self.test.problems()
         if problems:
             self.state.setText("\n".join(problems))

@@ -398,7 +398,7 @@ def run_tiles(t: _Test) -> str:
         tiles.append(f'<div class="tile spread{"" if ok else " over"}"><div class="k">Runs differ</div>'
                      f'<div class="v">{t.cv:.1f}%</div><div class="k">{"OK up to" if ok else "over"} '
                      f'{CV_LIMIT_PERCENT:g}%</div></div>')
-    for x in (key_numbers(t.export, t.name).split(" · ") if t.done else []):
+    for x in (key_numbers(t.export, t.name).split(" · ") if t.done and t.kind != "ai" else []):   # AI: its own section
         m = re.match(r"^(.*?)\s([\d,.]+)\s*(.*)$", x)
         if m:
             tiles.append(f'<div class="tile"><div class="k">{esc(m.group(1))}</div><div class="v">{esc(m.group(2))}</div>'
@@ -576,6 +576,39 @@ def _before(t: _Test) -> str:
     return (f'<details><summary>On this PC before <span class="r">{state}</span></summary><div class="in"><table>'
             '<tr><th>When</th><th class="n">Result</th><th class="n">That session was</th></tr>'
             + "".join(rows) + note + "</table></div></details>")
+
+
+def _ai(t: _Test) -> str:
+    """An AI test's own numbers and settings (owner 2026-12-11: the report lacked prompt processing, time to first
+    token, generated tokens, context depth, requests at once and MTP), from the runs' notes and llama-benchy's rows."""
+    if t.kind != "ai":
+        return ""
+    from app.report import _ai_rows, _ai_settings, model_memory_text
+    metrics = (t.export.get("metric_summaries") or {}).get(t.name) or {}
+    rows = _ai_rows(metrics)
+    main = rows[min(k for k in rows if k[2])] if any(k[2] for k in rows) else {}
+    tiles = [(label, main.get(key) * scale if _num(main.get(key)) else None, unit, dec) for label, key, unit, scale, dec in (
+        ("Prompt processing", "pp_tok_s", "tok/s", 1, 0), ("Token generation", "tg_tok_s", "tok/s", 1, 1),
+        ("Time to first token", "e2e_ttft_ms", "s", 0.001, 2), ("Peak generation", "peak_tok_s", "tok/s", 1, 1),
+        ("Time to first response", "ttfr_ms", "s", 0.001, 2))]
+    tiles = "".join(f'<div class="tile"><div class="k">{esc(label)} · {esc(unit)}</div><div class="v">{v:,.{dec}f}</div>'
+                    "</div>" for label, v, unit, dec in tiles if v is not None)
+    notes = dict(_notes(t))
+    settings = _ai_settings(notes, metrics) if notes else {}
+    latency = (metrics.get("api_latency_ms") or {}).get("mean")
+    if _num(latency):
+        settings["Server delay (no work)"] = f"{latency:,.1f} ms, measured before the run"
+    memory = model_memory_text(metrics)
+    if memory:
+        settings["The model's program"] = memory
+    if not tiles and not settings:
+        return ""
+    table = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>" for k, v in settings.items())
+    return ('<details open><summary>The AI test <span class="r">average of the measured runs</span></summary>'
+            '<div class="in">' + (f'<div class="tiles">{tiles}</div>' if tiles else "")
+            + (f"<table>{table}</table>" if table else "")
+            + '<p class="sub">Time to first token: from sending the prompt to the first word, prompt processing '
+            "included. Higher tok/s is faster, a shorter time is faster.</p></div></details>")
 
 
 def _measurements(t: _Test) -> str:
@@ -916,7 +949,7 @@ def render_test_report(export: Mapping) -> str:
         from app.stress_report import render_body
         body = render_body(t)
     else:
-        body = (_header(t) + _why(t) + _runs(t) + _efficiency(t) + _charts(t) + _pc(t)
+        body = (_header(t) + _why(t) + _runs(t) + _ai(t) + _efficiency(t) + _charts(t) + _pc(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
