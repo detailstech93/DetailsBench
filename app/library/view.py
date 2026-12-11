@@ -93,7 +93,7 @@ def ran_with(pkg: Mapping) -> List[str]:
         out.append(f"Game Mode {word[f.get('game_mode')]}, GPU scheduling {word[f.get('gpu_scheduling')]}, "
                    f"memory integrity {word[f.get('memory_integrity')]}")
     for maker, settings in (run.get("driver_settings") or {}).items():
-        out.append(f"{maker} driver: " + (", ".join(f"{x['name']} = {x['value']}" for x in settings) or "defaults"))
+        out.append(f"{'NVIDIA game profile' if maker.endswith('profiles') else maker + ' driver'}: " + (", ".join(f"{x['name']} = {x['value']}" for x in settings) or "defaults"))
     limit = run.get("cpu_power_limit") or {}
     if limit.get("long_w") or limit.get("short_w"):
         out.append("CPU limit " + " / ".join(f"{limit[k]:g} W" for k in ("long_w", "short_w") if limit.get(k)))

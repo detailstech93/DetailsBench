@@ -15,11 +15,14 @@ Read only, through each maker's own library that ships with its driver (nothing 
   runs in a child process: a mistake there cannot crash the app. Only getters are called.
 
 Every setting the user changed is kept, not a fixed list: a new driver's new setting is seen too.
-shortcut: the global profile only; a game's own profile (NvAPI_DRS_FindApplicationByName) when games need it.
+NVIDIA's per-game profiles (owner 2026-12-11, plan B2): every profile with a setting the user changed is listed with
+its programs, so a game's result carries only its own profile (app/library/package.run_context, by the game's exe).
 """
 
 import ctypes
+import os
 import sys
+from pathlib import Path
 from typing import Callable, List, Optional
 
 NVAPI_OK = 0
@@ -27,6 +30,9 @@ SETTING_NOT_FOUND = -160
 # NvAPI_QueryInterface ids from NVIDIA's public NVAPI headers (nvapi_interface.h)
 INITIALIZE, CREATE_SESSION, LOAD_SETTINGS = 0x0150E828, 0x0694D52E, 0x375DBD6B
 GLOBAL_PROFILE, ENUM_SETTINGS, NAME_FROM_ID, DESTROY_SESSION = 0x617BFF9F, 0xAE3039DA, 0xD61CBE6E, 0xDAD9CFF8
+# per-game profiles (nvapi_interface.h; NVIDIA/nvapi on GitHub, read 2026-12-11)
+NUM_PROFILES, ENUM_PROFILES, PROFILE_INFO, ENUM_APPS = 0x1DAE4FBC, 0xBC371EE0, 0x61CD6FD6, 0x7FA2173A
+PROFILES = "NVIDIA game profiles"            # the key in changed(): {"name", "id", "value", "profile", "apps"}
 DWORD_TYPE, BINARY_TYPE, STRING_TYPE, WSTRING_TYPE = 0, 1, 2, 3
 PAGE = 64
 
@@ -36,6 +42,39 @@ class _Setting(ctypes.Structure):              # NVDRS_SETTING_V1 (0x3020 bytes)
                 ("type", ctypes.c_uint32), ("location", ctypes.c_uint32), ("isCurrentPredefined", ctypes.c_uint32),
                 ("isPredefinedValid", ctypes.c_uint32), ("predefined", ctypes.c_byte * 4100),
                 ("current", ctypes.c_byte * 4100)]
+
+
+class _Profile(ctypes.Structure):              # NVDRS_PROFILE_V1 (nvapi.h)
+    _fields_ = [("version", ctypes.c_uint32), ("name", ctypes.c_wchar * 2048), ("gpuSupport", ctypes.c_uint32),
+                ("isPredefined", ctypes.c_uint32), ("numOfApps", ctypes.c_uint32), ("numOfSettings", ctypes.c_uint32)]
+
+
+class _App(ctypes.Structure):                  # NVDRS_APPLICATION_V1 (nvapi.h): enough for the program's name
+    _fields_ = [("version", ctypes.c_uint32), ("isPredefined", ctypes.c_uint32), ("appName", ctypes.c_wchar * 2048),
+                ("friendly", ctypes.c_wchar * 2048), ("launcher", ctypes.c_wchar * 2048)]
+
+
+def _version(struct, number: int) -> int:
+    return ctypes.sizeof(struct) | (number << 16)            # MAKE_NVAPI_VERSION
+
+
+def profile_entries(profile: str, apps: List[str], settings: List[dict]) -> List[dict]:
+    """A game profile's changed settings as rows of the PROFILES list."""
+    return [dict(s, profile=profile, apps=sorted({a.lower() for a in apps if a})) for s in settings]
+
+
+def for_test(found: Optional[dict], test_id: str) -> Optional[dict]:
+    """The driver settings that matter for one test: the global ones of every maker and only the game profiles whose
+    program is this test's game (a game test's id is "frames_" + its exe, app/frames/presentmon.workload_id_for)."""
+    if not found:
+        return found
+    from app.frames.presentmon import workload_id_for
+    out = {k: v for k, v in found.items() if k != PROFILES}
+    own = [s for s in found.get(PROFILES) or [] if any(workload_id_for(a.split("\\")[-1]) == test_id
+                                                         for a in s.get("apps") or [])]
+    if own:
+        out[PROFILES] = own
+    return out
 
 
 def _value(s: _Setting) -> str:
@@ -49,9 +88,40 @@ def _value(s: _Setting) -> str:
     return "(binary)"
 
 
-def nvidia_changed(dll: Optional[Callable[[], object]] = None) -> Optional[List[dict]]:
+def _game_profiles(fn, session, changed_in) -> List[dict]:
+    """Every per-program profile with a setting the user changed, with its programs (PROFILES rows)."""
+    count = ctypes.c_uint32(0)
+    if fn(NUM_PROFILES, ctypes.c_void_p, ctypes.POINTER(ctypes.c_uint32))(session, ctypes.byref(count)) != NVAPI_OK:
+        return []
+    enum_profiles = fn(ENUM_PROFILES, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_void_p))
+    info_of = fn(PROFILE_INFO, ctypes.c_void_p, ctypes.c_void_p, ctypes.POINTER(_Profile))
+    enum_apps = fn(ENUM_APPS, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32, ctypes.POINTER(ctypes.c_uint32),
+                   ctypes.POINTER(_App))
+    out = []
+    for index in range(count.value):
+        handle, info = ctypes.c_void_p(), _Profile()
+        info.version = _version(_Profile, 1)
+        if enum_profiles(session, index, ctypes.byref(handle)) != NVAPI_OK:
+            break
+        if info_of(session, handle, ctypes.byref(info)) != NVAPI_OK or not info.numOfSettings or not info.numOfApps:
+            continue
+        settings = changed_in(handle)
+        if not settings:
+            continue
+        apps = (_App * min(info.numOfApps, PAGE))()
+        for a in apps:
+            a.version = _version(_App, 1)
+        got = ctypes.c_uint32(len(apps))
+        names = [a.appName for a in apps[:got.value]] if enum_apps(session, handle, 0, ctypes.byref(got), apps) == NVAPI_OK else []
+        out.extend(profile_entries(info.name, names, settings))
+    return out
+
+
+def nvidia_changed(dll: Optional[Callable[[], object]] = None,
+                   profiles: Optional[List[dict]] = None) -> Optional[List[dict]]:
     """[{"name", "id", "value"}] of the global profile's settings not at their predefined value; [] when none; None when
-    NVAPI is not there (no NVIDIA driver) or answers with an error."""
+    NVAPI is not there (no NVIDIA driver) or answers with an error. `profiles`: a list the per-game profiles with
+    changes are added to (PROFILES rows)."""
     try:
         nv = dll() if dll else ctypes.WinDLL("nvapi64.dll")
     except (OSError, AttributeError):
@@ -78,25 +148,30 @@ def nvidia_changed(dll: Optional[Callable[[], object]] = None) -> Optional[List[
             enum = fn(ENUM_SETTINGS, ctypes.c_void_p, ctypes.c_void_p, ctypes.c_uint32,
                       ctypes.POINTER(ctypes.c_uint32), ctypes.POINTER(_Setting))
             name_of = fn(NAME_FROM_ID, ctypes.c_uint32, ctypes.c_wchar * 2048)
-            out, start = [], 0
-            while True:
-                page = (_Setting * PAGE)()
-                for s in page:
-                    s.version = ctypes.sizeof(_Setting) | (1 << 16)
-                count = ctypes.c_uint32(PAGE)
-                rc = enum(session, profile, start, ctypes.byref(count), page)
-                if rc != NVAPI_OK:
-                    break                       # past the end, or an empty profile
-                for s in page[:count.value]:
-                    if s.isCurrentPredefined:
-                        continue
-                    name = (ctypes.c_wchar * 2048)()
-                    label = name.value if name_of(s.id, name) == NVAPI_OK and name.value else f"setting {s.id:#010x}"
-                    out.append({"name": label, "id": f"{s.id:#010x}", "value": _value(s)})
-                if count.value < PAGE:
-                    break
-                start += count.value
-            return out
+
+            def changed_in(handle) -> List[dict]:
+                out, start = [], 0
+                while True:
+                    page = (_Setting * PAGE)()
+                    for s in page:
+                        s.version = _version(_Setting, 1)
+                    count = ctypes.c_uint32(PAGE)
+                    if enum(session, handle, start, ctypes.byref(count), page) != NVAPI_OK:
+                        break                       # past the end, or an empty profile
+                    for s in page[:count.value]:
+                        if s.isCurrentPredefined:
+                            continue
+                        name = (ctypes.c_wchar * 2048)()
+                        label = name.value if name_of(s.id, name) == NVAPI_OK and name.value else f"setting {s.id:#010x}"
+                        out.append({"name": label, "id": f"{s.id:#010x}", "value": _value(s)})
+                    if count.value < PAGE:
+                        break
+                    start += count.value
+                return out
+            found = changed_in(profile)
+            if profiles is not None:
+                profiles.extend(_game_profiles(fn, session, changed_in))
+            return found
         finally:
             fn(DESTROY_SESSION, ctypes.c_void_p)(session)
     except OSError:
@@ -310,15 +385,46 @@ def amd_changed(dll: Optional[Callable[[], object]] = None, child=_amd_child) ->
     return child()
 
 
-def changed(platform: str = sys.platform, nvidia=nvidia_changed, intel=intel_changed, amd=amd_changed) -> Optional[dict]:
-    """{maker: [changed settings]} for the makers whose library answered; None when none did."""
+# Linux (owner 2026-12-11, plan B1): no driver panel; vsync and frame caps are forced through environment variables
+# (Mesa, NVIDIA, DXVK, vkd3d-proton, MangoHud) that games started from this session inherit
+LINUX_VARS = ("vblank_mode", "__GL_SYNC_TO_VBLANK", "MESA_VK_WSI_PRESENT_MODE", "DXVK_FRAME_RATE", "VKD3D_FRAME_RATE",
+              "DXVK_CONFIG", "MANGOHUD_CONFIG")
+MANGOHUD_KEYS = ("fps_limit", "vsync", "gl_vsync")
+LINUX = "Linux"
+
+
+def linux_changed(env=None, home: Optional[Path] = None) -> List[dict]:
+    """The variables above that are set, and MangoHud's frame limit / vsync from its config file.
+    shortcut: Steam's own per-game launch options are not read; read them when a Linux game run needs it."""
+    env = os.environ if env is None else env
+    out = [{"name": k, "id": "env", "value": env[k]} for k in LINUX_VARS if env.get(k)]
+    conf = (home or Path.home()) / ".config" / "MangoHud" / "MangoHud.conf"
+    try:
+        text = conf.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        text = ""
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        if sep and key.strip() in MANGOHUD_KEYS:        # a commented line starts with '#', never a key
+            out.append({"name": f"MangoHud {key.strip()}", "id": "MangoHud.conf", "value": value.strip()})
+    return out
+
+
+def changed(platform: str = sys.platform, nvidia=nvidia_changed, intel=intel_changed, amd=amd_changed,
+            linux=linux_changed) -> Optional[dict]:
+    """{maker: [changed settings]} for the makers whose library answered; None when none did. On Linux:
+    {"Linux": [forced variables]}."""
+    if platform.startswith("linux"):
+        return {LINUX: linux()}
     if platform != "win32":
         return None
-    out = {}
+    out, games = {}, []
     for maker, reader in (("NVIDIA", nvidia), ("Intel", intel), ("AMD", amd)):
-        found = reader()
+        found = reader(profiles=games) if reader is nvidia_changed else reader()
         if found is not None:
             out[maker] = found
+    if games:
+        out[PROFILES] = games
     return out or None
 
 
@@ -326,7 +432,10 @@ def item(found: dict) -> dict:
     """The "Driver settings changed" row: what the user changed from the defaults, maker by maker (information: a
     result with them is told apart when compared, phase 2.3)."""
     parts = [f"{maker}: " + (", ".join(f"{s['name']} = {s['value']}" for s in settings) or "none")
-             for maker, settings in found.items()]
+             for maker, settings in found.items() if maker != PROFILES]
+    games = sorted({s["profile"] for s in found.get(PROFILES) or []})
+    if games:               # short: each game's own profile is kept with its result (for_test)
+        parts.append(f"NVIDIA: {len(games)} game profile{'s' if len(games) > 1 else ''} changed")
     return {"name": "Driver settings changed", "value": "; ".join(parts), "ok": True,
             "advice": "Settings forced in the graphics driver change scores; results are compared with the same ones."}
 

@@ -91,7 +91,7 @@ def test_driver_settings_changed_row_and_no_driver():
     both = d.changed("win32", nvidia=lambda: [], intel=lambda: [{"name": "Frame limit", "id": "2", "value": "60",
                                                                  "default": "off"}])
     assert d.item(both)["value"] == "NVIDIA: none; Intel: Frame limit = 60"
-    assert d.changed("linux", nvidia=lambda: []) is None
+    assert d.changed("linux", nvidia=lambda: [], linux=lambda: []) == {"Linux": []}      # plan B1: Linux variables
 
     def missing():
         raise OSError("nvapi64.dll not found")

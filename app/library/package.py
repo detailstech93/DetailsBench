@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Callable, List, Mapping, Optional, Tuple
 
 from app.library.attribution import attribute, flags_of, system_part
+from app.environment.driver_settings import for_test
 from app.trust import verdict
 
 FORMAT = "detailsbench.library.package"
@@ -86,7 +87,8 @@ AI_RUN_KEYS = ("tool", "tool_version", "model", "quantization", "arch", "backend
 DRAWN_AT = re.compile(r"[Dd]rawn at:? (\d+x\d+)")
 
 
-def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note: Optional[str] = None) -> dict:
+def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note: Optional[str] = None,
+                test_id: str = "") -> dict:
     """What the test ran on besides its parts (owner, 2026-11-19): the screen, the power plan, every GPU's driver, the
     other programs' CPU at rest and, for an AI test, its backend and quantization. None where it was not recorded
     (an older session), never a guess."""
@@ -99,7 +101,7 @@ def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note:
             "other_cpu_idle": conditions.get("other_cpu_idle"), "ai": ai or None,
             "driver_cpu_idle": conditions.get("driver_cpu_idle"), "driver_core_idle": conditions.get("driver_core_idle"),
             "power_at_rest": conditions.get("power_at_rest"),      # plan 3.1: watts at rest, by part
-            "features": conditions.get("features"), "driver_settings": conditions.get("driver_settings"),
+            "features": conditions.get("features"), "driver_settings": for_test(conditions.get("driver_settings"), test_id),   # a game: its own profile only
             "cpu_power_limit": conditions.get("cpu_power_limit"), "mesa": conditions.get("mesa"),
             "file_system": conditions.get("data_file_system"),
             # the size a graphics tool printed it drew at (GravityMark, glmark2), from its result note
@@ -217,7 +219,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                      "unit": unit, "settings": settings,
                      "fingerprint": fingerprint},
             "attribution": attr,
-            "run": run_context(manifest, hw, ai_run, note),
+            "run": run_context(manifest, hw, ai_run, note, test_id),
             "result": {"mean": stats.get("mean"), "median": stats.get("median"), "min": stats.get("min"),
                        "max": stats.get("max"), "stdev": stats.get("stdev"), "cv_percent": cv,
                        "runs": len(measured), "accuracy": accuracy(len(measured), cv),
