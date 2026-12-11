@@ -212,3 +212,11 @@ def test_a_broken_about_never_stops_the_run(tmp_path):
     t.about = lambda: 1 / 0
     t.run()
     assert bt.results(tmp_path)
+
+
+def test_battery_report_says_first_time(tmp_path):
+    from app import battery_report
+    make(tmp_path, bt.QUICK, drain()).run()
+    found = bt.results(tmp_path)
+    page = battery_report.render(found[0], [], others=found)
+    assert "On this PC before" in page and "first time here" in page

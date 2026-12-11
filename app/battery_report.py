@@ -50,8 +50,11 @@ def _pc_section(lines: List[Mapping]) -> str:
 def _before(result: Mapping, others: List[Mapping]) -> str:
     """Earlier finished runs of the same kind on this laptop, newest first, against this one."""
     same = [r for r in others if r["mode"] == result["mode"] and r["done"] and r.get("file") != result.get("file")]
-    if not same or not result["done"]:
+    if not result["done"]:
         return ""
+    if not same:
+        return ('<details><summary>On this PC before <span class="r">first time here</span></summary><div class="in">'
+                '<p class="sub">No earlier finished run of this kind on this laptop.</p></div></details>')
     rows = [f'<tr><td><b>{_short_day(result.get("started"))} (this one)</b></td><td class="n"><b>'
             f'{esc(bt.hours_text(result["hours"]))}</b></td><td class="n">{_light(result)}</td><td class="n">-</td></tr>']
     for r in same[:10]:

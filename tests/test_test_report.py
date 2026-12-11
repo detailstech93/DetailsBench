@@ -219,3 +219,8 @@ def test_an_ai_test_charts_vram_and_both_powers():
         runs.append(r)
     got = chosen_charts(_Test(_export(runs, kind="ai", name="llama_benchy", mean=33.0)))
     assert {"gpu_power", "cpu_power", "model_mem", "gpu_mem"} <= set(got)
+
+
+def test_on_this_pc_before_is_shown_also_the_first_time():
+    page = render_test_report(_ycruncher())
+    assert "On this PC before" in page and "first time here" in page

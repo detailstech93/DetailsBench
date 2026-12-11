@@ -559,8 +559,12 @@ def _pc(t: _Test) -> str:
 
 def _before(t: _Test) -> str:
     earlier = _earlier_means(t)
-    if not earlier or t.mean is None:
+    if t.mean is None:
         return ""
+    if not earlier:         # shown also then, so it is never missing (owner 2026-12-11)
+        return ('<details><summary>On this PC before <span class="r">first time here</span></summary><div class="in">'
+                '<p class="sub">No earlier result of this test on this PC (the same processor, graphics card, '
+                'memory and system).</p></div></details>')
     rows = [f'<tr><td><b>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</b></td>'
             f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td><td class="n">-</td></tr>']
     for e in earlier:
