@@ -5,13 +5,28 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton, QRadioButton,
+from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtWidgets import (QTreeWidget, QTreeWidgetItem,
+    QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QMessageBox, QProgressBar, QPushButton, QRadioButton,
     QVBoxLayout,
 )
 
 from app import battery_test as bt
+
+
+THREE = "three"                         # the item data of the 3 runs' row
+
+
+def three_line(runs: list, trust_text: str) -> str:
+    """Owner 2026-12-12: the 3 runs in one row, their average; it opens to show the three."""
+    import statistics
+    hours = statistics.mean(r["hours"] for r in runs)
+    watts = [r["watts"] for r in runs if r.get("watts")]
+    parts = [f"Average of {len(runs)} quick runs", "about " + bt.hours_text(hours)]
+    if watts:
+        parts.append(f"{statistics.mean(watts):.1f} W average")
+    parts.append("trusted" if trust_text.startswith("Trusted") else "not trusted")
+    return " · ".join(parts)
 
 
 def result_line(r: dict) -> str:
@@ -101,8 +116,10 @@ class BatteryDialog(QDialog):
         self.trust = QLabel("")
         self.trust.setWordWrap(True)
         layout.addWidget(self.trust)
-        self.list = QListWidget()
-        self.list.itemDoubleClicked.connect(lambda *_: self.open_report())
+        self.list = QTreeWidget()
+        self.list.setHeaderHidden(True)
+        self.list.setRootIsDecorated(True)
+        self.list.itemDoubleClicked.connect(lambda item, *_: item.data(0, Qt.UserRole) != THREE and self.open_report())
         layout.addWidget(self.list, 1)
         row = QHBoxLayout()
         row.addStretch(1)
@@ -139,11 +156,23 @@ class BatteryDialog(QDialog):
         found = bt.results(self.data_dir, skip=self.test.path if self.running() else None)
         self.found = found
         self.list.clear()
-        for r in found:
-            self.list.addItem(result_line(r))
+        three = bt.trusted_runs(found)
+        three = three if len(three) == bt.TRUSTED_RUNS else []
+        group = None
+        for n, r in enumerate(found):
+            item = QTreeWidgetItem([result_line(r)])
+            item.setData(0, Qt.UserRole, n)
+            if any(r is t for t in three):
+                if group is None:           # the 3 runs' row stands where the newest of them was
+                    group = QTreeWidgetItem([three_line(three, bt.trust(found) or "")])
+                    group.setData(0, Qt.UserRole, THREE)
+                    self.list.addTopLevelItem(group)
+                group.addChild(item)
+            else:
+                self.list.addTopLevelItem(item)
         self.trust.setText(bt.trust(found) or "No quick run yet.")
         if found:
-            self.list.setCurrentRow(0)
+            self.list.setCurrentItem(self.list.topLevelItem(0))
         self.report_btn.setEnabled(bool(found))
         self.library_btn.setEnabled(bool(found))
 
@@ -181,10 +210,23 @@ class BatteryDialog(QDialog):
 
     def report_path(self, path: Optional[Path] = None) -> Optional[Path]:
         """Write the chosen run's report (plan 3.4); its path (asked where when not given)."""
-        row = self.list.currentRow()
-        if not 0 <= row < len(self.found):
+        item = self.list.currentItem()
+        if item is None:
             return None
         from app import battery_report
+        row = item.data(0, Qt.UserRole)
+        if row == THREE:                    # the average's own report, saved where the owner says
+            runs = bt.trusted_runs(self.found)
+            if path is None:
+                name = "battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", "") + ".html"
+                chosen = self.save_as(str(self._reports() / name))
+                if not chosen:
+                    return None
+                path = Path(chosen)
+            path.write_text(battery_report.render_three(runs, bt.trust(self.found)), encoding="utf-8")
+            return path
+        if not isinstance(row, int) or not 0 <= row < len(self.found):
+            return None
         r = self.found[row]
         if path is None:
             chosen = self.save_as(str(self._reports() / (Path(r["file"]).stem + ".html")))

@@ -124,8 +124,8 @@ def test_dialog_runs_a_quick_test_and_lists_it(tmp_path):
     box.start()
     box.thread.join(10)
     box.tick()
-    assert "Ended: reached 75 %" in box.state.text() and box.list.count() == 1
-    assert "quick" in box.list.item(0).text() and "1 of 3 quick runs" in box.trust.text()
+    assert "Ended: reached 75 %" in box.state.text() and box.list.topLevelItemCount() == 1
+    assert "quick" in box.list.topLevelItem(0).text(0) and "1 of 3 quick runs" in box.trust.text()
 
 
 def test_quick_from_100_counts_from_95(tmp_path):
@@ -320,6 +320,18 @@ def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
     assert "report is saved" in box.state.text()
     assert "<script" not in page and "http" not in page
     assert opened == [saved]                                  # owner 2026-12-12: opened as well
+    # owner 2026-12-12: the 3 runs are one row, their average, which opens to the three; its report saved on asking
+    box.show_results()
+    top = box.list.topLevelItem(0)
+    assert box.list.topLevelItemCount() == 1 and top.childCount() == 3
+    assert "Average of 3 quick runs" in top.text(0) and "trusted" in top.text(0)
+    box.list.setCurrentItem(top)
+    box.save_as = lambda start: str(tmp_path / "average.html")
+    assert box.report_path() == tmp_path / "average.html" and "3 quick runs" in (tmp_path / "average.html").read_text(
+        encoding="utf-8")
+    box.list.setCurrentItem(top.child(1))                     # one of the three: its own report
+    box.save_as = lambda start: str(tmp_path / "one.html")
+    assert box.report_path() == tmp_path / "one.html"
     # the chosen reports folder is a share that is not mounted: kept with the app's data instead, still opened
     box._reports = lambda: tmp_path / "gone" / "x"
     again = box.save_three()
