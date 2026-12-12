@@ -48,7 +48,12 @@ def test_whole_rounds_and_the_drain_added_up(tmp_path):
 
 def test_the_round_window_has_its_own_stop(tmp_path):
     """Owner 2026-12-12: the round window covered the test's Stop button; it has its own, Ctrl+Shift+X, and closing."""
+    import pytest
     from PySide6.QtWidgets import QApplication
+    try:
+        from PySide6 import QtMultimediaWidgets, QtWebEngineWidgets  # noqa: F401
+    except ImportError as e:            # GitHub's Linux has no libva: the dialog then says the round cannot run
+        pytest.skip(f"no video or web engine here: {e}")
     QApplication.instance() or QApplication([])
     w = ed.make_window()
     asked = []
