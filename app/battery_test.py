@@ -84,6 +84,85 @@ def adaptive_brightness(platform: str = sys.platform, run=subprocess.run,
     return None
 
 
+def _kde_low_battery_saver(home: Optional[Path] = None) -> Optional[int]:
+    """KDE Plasma 6 (PowerDevil): ~/.config/powerdevilrc, [LowBattery][Performance] PowerProfile=power-saver, at
+    [BatteryManagement] BatteryLowLevel (10 % when not set). None when the file does not say (its default unknown)."""
+    import configparser
+    rc = (home or Path.home()) / ".config" / "powerdevilrc"
+    if not rc.is_file():
+        return None
+    cp = configparser.ConfigParser(interpolation=None, strict=False)
+    cp.optionxform = str
+    try:
+        cp.read_string(rc.read_text(encoding="utf-8", errors="ignore"))
+    except configparser.Error:
+        return None
+    profile = cp.get("LowBattery][Performance", "PowerProfile", fallback=None)
+    if profile is None:
+        return None
+    try:
+        level = int(cp.get("BatteryManagement", "BatteryLowLevel", fallback="10"))
+    except ValueError:
+        level = 10
+    return level if profile == "power-saver" else 0
+
+
+def power_saver_now(platform: str = sys.platform, run=subprocess.run) -> Optional[bool]:
+    """Is the power saver on right now, on any desktop (read with each sample, so a switch during the run is seen).
+    Windows: GetSystemPowerStatus SystemStatusFlag 1 = battery / energy saver on.
+    Linux: power-profiles-daemon's or tuned-ppd's ActiveProfile over D-Bus (busctl): GNOME, KDE, XFCE and others all
+    switch through it. None when it cannot be read."""
+    try:
+        if platform == "win32":
+            import ctypes
+
+            class Status(ctypes.Structure):
+                _fields_ = [("ac", ctypes.c_ubyte), ("flag", ctypes.c_ubyte), ("percent", ctypes.c_ubyte),
+                            ("saver", ctypes.c_ubyte), ("life", ctypes.c_ulong), ("full", ctypes.c_ulong)]
+            got = Status()
+            if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(got)):
+                return None
+            return got.saver == 1
+        if platform.startswith("linux"):
+            for name, path in (("org.freedesktop.UPower.PowerProfiles", "/org/freedesktop/UPower/PowerProfiles"),
+                               ("net.hadess.PowerProfiles", "/net/hadess/PowerProfiles")):
+                out = run(["busctl", "--system", "get-property", name, path, name, "ActiveProfile"],
+                          capture_output=True, text=True, timeout=5).stdout.split()
+                if len(out) == 2 and out[0] == "s":
+                    return out[1].strip('"') == "power-saver"
+    except (OSError, ValueError, AttributeError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+def low_battery_saver(platform: str = sys.platform, run=subprocess.run) -> Optional[int]:
+    """The battery % at which the system turns its power saver on by itself (owner 2026-12-12: Microsoft's battery test
+    setup says off, or never engaging in the test; it would change the last part of a full run). Read only.
+    Windows: Energy saver's "battery threshold" (powercfg, sub group de830923..., setting e69653ca...; 0 = never).
+    Linux: GNOME's "Automatic Power Saver" (power-saver at UPower's PercentageLow, 20 %); KDE's On Low Battery power
+    profile (powerdevilrc). 0 when off; None when it cannot be told (XFCE and others, macOS): power_saver_now() read
+    with each sample still sees a switch during the run. Untried on a Windows laptop and on KDE."""
+    try:
+        if platform == "win32":
+            out = run(["powercfg", "/q", "SCHEME_CURRENT", "de830923-a562-41af-a086-e3a2c6bad2da",
+                       "e69653ca-cf7f-4f05-aa73-cb833fa90ad4"], capture_output=True, text=True, timeout=15).stdout
+            found = [int(w, 16) for w in out.split() if w.startswith("0x") and len(w) == 10]
+            return found[-1] if len(found) >= 2 else None              # AC then DC index: the DC one
+        if platform.startswith("linux"):
+            out = run(["gsettings", "get", "org.gnome.settings-daemon.plugins.power",
+                       "power-saver-profile-on-low-battery"], capture_output=True, text=True, timeout=10).stdout.strip()
+            gnome = {"true": 20, "false": 0}.get(out)
+            return gnome if gnome is not None else _kde_low_battery_saver()
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+SAVER = ("Turn off the automatic power saver, so the whole run is at one power mode (Windows: Settings > System > "
+         "Power & battery > Energy saver > Turn energy saver on automatically: Never; GNOME: Settings > Power > "
+         "Automatic Power Saver). Turn it back on after the test.")
+
+
 ADAPTIVE = ("Turn off automatic brightness, so the screen stays at one brightness (Windows: Settings > System > "
             "Display > Brightness; GNOME: Settings > Power > Automatic Screen Brightness).")
 
@@ -95,10 +174,13 @@ class BatteryTest:
                  work: Optional[Callable[[], object]] = None, clock: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = datetime.now, awake=None, light: Callable[[], Optional[int]] = brightness,
                  wait: Optional[Callable[[float], object]] = None,
-                 adaptive: Callable[[], Optional[bool]] = adaptive_brightness, kind: str = EVERYDAY):
+                 adaptive: Callable[[], Optional[bool]] = adaptive_brightness, kind: str = EVERYDAY,
+                 saver: Callable[[], Optional[int]] = low_battery_saver,
+                 saver_now: Callable[[], Optional[bool]] = power_saver_now):
         self.data_dir, self.mode, self.read, self.work, self.clock, self.now = data_dir, mode, read, work, clock, now
         self.light = light
         self.adaptive = adaptive
+        self.saver, self.saver_now = saver, saver_now
         self.kind = kind                # everyday (writing, web, video, build: app/battery_everyday.py)
         self.about: Callable[[], dict] = dict      # the PC and its conditions, kept in the log (plan 3.4)
         self.awake = awake
@@ -120,6 +202,12 @@ class BatteryTest:
             out.append(f"Charge to {START_AT:.0f} % or more first (now {s['percent']:.0f} %), then unplug.")
         if self.adaptive() is True:
             out.append(ADAPTIVE)
+        at = self.saver()
+        # a quick run stops at 75 %: only a saver that starts above that touches it; a full run goes to the end
+        if self.saver_now() is True:
+            out.append("The power saver is on now: switch to the normal power mode first.")
+        elif at and (self.mode == FULL or at > 75):
+            out.append(SAVER)
         return out
 
     def _write(self, f, line: dict):
@@ -171,6 +259,7 @@ class BatteryTest:
                     s = self.read() or {}
                     self._write(f, {"kind": "sample", "t": round(t, 1), "percent": s.get("percent"),
                                     "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw"), "volts": s.get("volts"),
+                                    "saver": self.saver_now(),
                                     "brightness": None if sys.platform == "win32" else self.light()})
                     self.status.update(percent=s.get("percent"), seconds=t,
                                        watts=s["rate_mw"] / 1000.0 if s.get("rate_mw") else None)
@@ -296,6 +385,9 @@ def summarize(lines: List[dict]) -> Optional[dict]:
             # owner 2026-12-12: the voltage explains the two energies (a charge-only gauge counts at the rated volts)
             "volts": statistics.mean(volts) if volts else None,
             "volts_range": (volts[0], volts[-1]) if volts else None,
+            # owner 2026-12-12: the system's power saver switching on during the run (any desktop), at that %
+            "saver_at": next((x["percent"] for x in samples if x.get("saver") is True), None),
+            "saver_read": any(x.get("saver") is not None for x in samples),
             "parts": {k: statistics.median(v) for k, v in parts.items()},
             "slower_percent": 100.0 * (rounds[-1] / rounds[0] - 1) if len(rounds) >= 2 and rounds[0] else None}
 

@@ -107,6 +107,9 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             ("Battery voltage", f"{result['volts']:.2f} V on average "
              f"({result['volts_range'][0]:.2f} V at the start, {result['volts_range'][1]:.2f} V at the end)"
              if result.get("volts") and result.get("volts_range") else "not read"),
+            ("Power saver", f"turned on by the system at {result['saver_at']:.0f} %: the run after it is not at one "
+             "power mode" if result.get("saver_at") is not None else
+             "off for the whole run" if result.get("saver_read") else "not read"),
             ("Battery wear", f"{result['wear_percent']:.0f} % (full charge against its design)"
              if result.get("wear_percent") is not None else "not read"),
             ("Screen brightness", f"{result['brightness']} % (not measured in nits)"

@@ -34,7 +34,7 @@ def drain(start=96.0, per_hour=60.0, full=50000, plugged_at=None):
 def make(tmp_path, mode, read, **kw):
     clock = Clock()
     return bt.BatteryTest(tmp_path, mode, read=read, work=lambda: 2.0, clock=clock, wait=clock.wait,
-                          awake=nullcontext, **dict({"light": lambda: 40, "adaptive": lambda: False,
+                          awake=nullcontext, **dict({"light": lambda: 40, "adaptive": lambda: False, "saver": lambda: 0, "saver_now": lambda: False,
                                                      "now": lambda: datetime(2026, 12, 8, 9, 0)}, **kw))
 
 
@@ -316,3 +316,51 @@ def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
     assert "Trusted" in page and "3 quick runs" in page and page.count("<tr><td>") == 3
     assert "report is saved" in box.state.text()
     assert "<script" not in page and "http" not in page
+
+
+def test_the_automatic_power_saver_is_named_before_a_full_run(tmp_path):
+    """Owner 2026-12-12: Microsoft's battery test setup: battery saver off, or never engaging during the test."""
+    from types import SimpleNamespace
+    gnome = lambda value: (lambda *a, **k: SimpleNamespace(stdout=value + chr(10)))
+    assert bt.low_battery_saver("linux", run=gnome("true")) == 20
+    assert bt.low_battery_saver("linux", run=gnome("false")) == 0
+    assert bt.low_battery_saver("linux", run=gnome("")) is None          # not GNOME
+    win = "Current AC Power Setting Index: 0x00000000" + chr(10) + "Current DC Power Setting Index: 0x00000014"
+    assert bt.low_battery_saver("win32", run=lambda *a, **k: SimpleNamespace(stdout=win)) == 20
+    assert bt.low_battery_saver("win32", run=lambda *a, **k: SimpleNamespace(stdout="")) is None
+    assert bt.low_battery_saver("darwin") is None
+    assert bt.SAVER in make(tmp_path, bt.FULL, drain(), saver=lambda: 20).problems()
+    assert bt.SAVER not in make(tmp_path, bt.QUICK, drain(), saver=lambda: 20).problems()   # stops at 75 %
+    assert bt.SAVER in make(tmp_path, bt.QUICK, drain(), saver=lambda: 80).problems()
+    assert bt.SAVER not in make(tmp_path, bt.FULL, drain(), saver=lambda: None).problems()
+
+
+def test_the_power_saver_on_kde_and_during_the_run_on_any_desktop(tmp_path):
+    """Owner 2026-12-12: every Linux desktop, not only GNOME: KDE's file before; the live profile with each sample."""
+    from types import SimpleNamespace
+    rc = tmp_path / ".config"
+    rc.mkdir()
+    assert bt._kde_low_battery_saver(tmp_path) is None                                   # no file: not known
+    (rc / "powerdevilrc").write_text("[LowBattery][Performance]" + chr(10) + "PowerProfile=power-saver" + chr(10)
+                                     + "[BatteryManagement]" + chr(10) + "BatteryLowLevel=15" + chr(10))
+    assert bt._kde_low_battery_saver(tmp_path) == 15
+    (rc / "powerdevilrc").write_text("[LowBattery][Performance]" + chr(10) + "PowerProfile=balanced" + chr(10))
+    assert bt._kde_low_battery_saver(tmp_path) == 0
+    bus = lambda value: (lambda *a, **k: SimpleNamespace(stdout=value))
+    assert bt.power_saver_now("linux", run=bus('s "power-saver"')) is True
+    assert bt.power_saver_now("linux", run=bus('s "balanced"')) is False
+    assert bt.power_saver_now("linux", run=bus("")) is None
+    assert bt.power_saver_now("darwin") is None
+    assert "power saver is on now" in " ".join(make(tmp_path, bt.QUICK, drain(), saver_now=lambda: True).problems())
+    # the system switches it on part way: the report says at which %
+    calls = {"n": 0}
+
+    def later():
+        calls["n"] += 1
+        return calls["n"] > 30
+    test = make(tmp_path, bt.QUICK, drain(), saver_now=later)
+    test.run()
+    r, = bt.results(tmp_path)
+    assert r["saver_at"] is not None and r["saver_read"]
+    from app import battery_report
+    assert "turned on by the system at" in battery_report.render(r, [])
