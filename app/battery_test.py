@@ -317,7 +317,7 @@ def results(data_dir, skip: Optional[Path] = None) -> List[dict]:
         if skip is not None and path == skip:
             continue
         r = summarize(read_log(path))
-        if r:
+        if r and not r["why"].startswith("taken out"):     # owner 2026-12-12: out of the count = out of the list
             out.append(dict(r, file=path.name))
     return out
 

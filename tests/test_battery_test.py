@@ -284,9 +284,9 @@ def test_a_run_taken_out_keeps_its_readings_but_not_its_place(tmp_path):
     make(tmp_path, bt.QUICK, drain()).run()
     log, = bt.folder(tmp_path).glob("battery_*.jsonl")
     bt.exclude(log, "the screen dimmed mid run")
-    r, = bt.results(tmp_path)
+    r = bt.summarize(bt.read_log(log))
     assert not r["done"] and "taken out of the count" in r["why"] and bt.trust([r]) is None
-    assert log.exists()
+    assert bt.results(tmp_path) == [] and log.exists()          # not listed, its readings kept
 
 
 def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
