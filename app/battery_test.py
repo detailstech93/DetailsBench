@@ -14,16 +14,13 @@ Method (researched 2026-12-03, vault "Review - status and ideas (2026-12-03)"):
   the screen and the PC are kept awake by the app (app/automation/awake.py), never by changing a setting.
 """
 
-import hashlib
 import json
 import os
-import random
 import statistics
 import subprocess
 import sys
 import threading
 import time
-import zlib
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -40,21 +37,10 @@ TRUSTED_RUNS = 3
 TRUSTED_CV = 5.0
 FOLDER = "battery"
 REACHED = "reached 75 %"
-_DATA = (b"The quick brown fox jumps over the lazy dog. " * 50000) + random.Random(7).randbytes(2_000_000)
 
 
 def folder(data_dir) -> Path:
     return Path(data_dir) / FOLDER
-
-
-def work_round(loops: int = 60) -> float:
-    """One fixed round of work (compress, check, hash the same 4 MB): the seconds it took."""
-    start = time.perf_counter()
-    for _ in range(loops):
-        packed = zlib.compress(_DATA, 6)
-        assert zlib.decompress(packed) == _DATA
-        hashlib.sha256(_DATA).digest()
-    return time.perf_counter() - start
 
 
 def brightness(platform: str = sys.platform, run=subprocess.run, root: str = "/sys/class/backlight") -> Optional[int]:
@@ -106,7 +92,7 @@ class BatteryTest:
     """One run; run() in a thread, stop() from the screen; status is what the screen shows."""
 
     def __init__(self, data_dir, mode: str, read: Callable[[], Optional[dict]] = battery.state,
-                 work: Callable[[], float] = work_round, clock: Callable[[], float] = time.monotonic,
+                 work: Optional[Callable[[], object]] = None, clock: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = datetime.now, awake=None, light: Callable[[], Optional[int]] = brightness,
                  wait: Optional[Callable[[float], object]] = None,
                  adaptive: Callable[[], Optional[bool]] = adaptive_brightness, kind: str = EVERYDAY):

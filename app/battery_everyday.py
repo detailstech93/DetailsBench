@@ -145,7 +145,9 @@ def make_window(parent=None):
     """The round's window (Qt): writing, web and video one after the other; run(done) calls done(parts) at the end."""
     from PySide6.QtCore import QTimer, QUrl, Signal
     from PySide6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat
-    from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
+    from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QStackedWidget, QTextEdit,
+                                   QVBoxLayout, QWidget)
+    from app.battery_test import ROUND_SECONDS
 
     class RoundWindow(QWidget):
         stop_wanted = Signal()          # owner 2026-12-12: the window covered the test's Stop button
@@ -162,6 +164,17 @@ def make_window(parent=None):
             self.stop_btn.clicked.connect(self.stop_wanted.emit)
             top.addWidget(self.stop_btn)
             layout.addLayout(top)
+            # owner 2026-12-12: during the zip and the idle part the screen looked frozen; a clock shows it is running
+            self.wait_bar = QProgressBar()
+            self.wait_bar.setRange(0, ROUND_SECONDS)
+            self.wait_bar.setTextVisible(False)
+            self.wait_bar.setMaximumHeight(6)
+            self.wait_bar.setVisible(False)
+            layout.addWidget(self.wait_bar)
+            self.clock = QTimer(self)
+            self.clock.timeout.connect(self._tick)
+            self.round_started = time.monotonic()
+            self.zipping_since: Optional[float] = None
             QShortcut(QKeySequence("Ctrl+Shift+X"), self, activated=self.stop_wanted.emit)   # the app's stop keys
             self.stack = QStackedWidget()
             layout.addWidget(self.stack, 1)
@@ -190,6 +203,9 @@ def make_window(parent=None):
 
         def run(self, done: Callable[[dict], None]) -> None:
             self.done, self.parts = done, {}
+            self.round_started, self.zipping_since = time.monotonic(), None
+            self.clock.stop()
+            self.wait_bar.setVisible(False)
             self.steps = [("writing", self._writing()), ("web", self._web()), ("video", self._video()),
                           ("call", self._call())]
             self._next()
@@ -200,8 +216,10 @@ def make_window(parent=None):
                 # owner 2026-12-12: the video's last frame looked like a hang; idle shows the typed document (still,
                 # like reading it), and the label says what comes next
                 self.stack.setCurrentWidget(self.text)
-                self.label.setText("Round done: compressing files, then idle (the screen stays still) "
-                                   "until the next round starts, every 10 minutes")
+                self.zipping_since = time.monotonic()
+                self.wait_bar.setVisible(True)
+                self.clock.start(1000)
+                self._tick()
                 self.done(dict(self.parts))
                 return
             self.name, self.gen = self.steps.pop(0)
@@ -259,7 +277,21 @@ def make_window(parent=None):
             self.parts["call_frames"] = float(got[2]) if len(got) == 3 and got[0] == "call" else 0.0
             self.web.setHtml("<html><body></body></html>")                # the call ends
 
+        def zip_done(self):
+            self.zipping_since = None
+            self._tick()
+
+        def _tick(self):
+            now = time.monotonic()
+            if self.zipping_since is not None:
+                self.label.setText(f"Everyday round: zipping a folder ({now - self.zipping_since:.0f} s)")
+            else:
+                left = max(0, int(self.round_started + ROUND_SECONDS - now))
+                self.label.setText(f"Idle, the test is running: the next round starts in {left // 60}:{left % 60:02d}")
+            self.wait_bar.setValue(min(ROUND_SECONDS, int(now - self.round_started)))
+
         def halt(self):
+            self.clock.stop()
             self.timer.stop()
             self.player.pause()
             self.web.setHtml("<html><body></body></html>")
@@ -291,5 +323,6 @@ class GuiRound:
         if not finished.wait(self.timeout):
             got["timed_out"] = 1.0
         got["compress"] = self.build_part()
+        self.post(getattr(self.window, "zip_done", lambda: None))
         got["seconds"] = time.perf_counter() - start
         return got

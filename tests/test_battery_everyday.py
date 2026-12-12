@@ -63,4 +63,9 @@ def test_the_round_window_has_its_own_stop(tmp_path):
     w.show()
     w.close()
     assert len(asked) == 2
+    w.zipping_since = 0.0                               # the zip part: its seconds count up
+    w._tick()
+    assert "zipping a folder" in w.label.text()
+    w.zip_done()                                        # then idle: the time to the next round counts down
+    assert "next round starts in" in w.label.text()
     w.halt()
