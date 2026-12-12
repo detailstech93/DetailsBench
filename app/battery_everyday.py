@@ -8,8 +8,11 @@ One round, in the app's own window on the screen, the same fixed amount on every
 - writing: a fixed text typed at a person's pace into a text window, a heading and a bold line each paragraph;
 - web: our own pages (text, drawings, styles, a little script) in Chromium (Qt WebEngine), scrolled like reading;
 - video: our own 1080p H.264 clip (app/assets/everyday/clip.mp4, scripts/make_everyday_clip.py), played for a minute;
-- compress: the same 6 MB compressed, checked and hashed (C code in zlib/hashlib: the same work on every Python;
-  compiling Python files was 4x slower on Python 3.15 than 3.10, 2026-12-12, so not the same work on every PC).
+- video call (owner 2026-12-12, PCMark 10 has one): 90 s of a 720p call in Chromium's own WebRTC (as Meet and Teams),
+  our drawn scene as the camera, the call made to itself on this PC: encode, send, receive, decode, show; offline;
+- compress: a fixed folder of mixed files (text, documents, photo-like data) written, zipped to disk and checked, as a
+  user zips a folder (zlib is C code: the same work on every Python; compiling Python files was 4x slower on Python
+  3.15 than 3.10, 2026-12-12, so a build is not the same work on every PC, and most users never build).
 No other program is started and nothing is typed into any other window.
 """
 
@@ -26,7 +29,8 @@ PAGES = 6
 PAGE_SECONDS = 20
 VIDEO_SECONDS = 60
 TYPE_PER_SECOND = 7.5           # a steady typist: about 90 words a minute with pauses
-COMPRESS_LOOPS = 600            # about 40 s on a small laptop (StarLite: 60 loops took 3.9 s), 10-15 s on a fast one
+CALL_SECONDS = 90
+ZIP_TIMES = 26                  # the 40 MB folder zipped this many times a round: ~25 s fast laptop, ~40 s small one
 
 _WORDS = ("battery screen laptop morning report meeting project notes design budget team review email update "
           "schedule client results draft summary chart office planning travel weekly idea") .split()
@@ -63,25 +67,102 @@ def page_html(n: int, seed: int = 3) -> str:
             "1000)</script></body></html>")
 
 
-def compress(loops: int = COMPRESS_LOOPS) -> float:
-    """The fixed compress-and-hash work (app.battery_test.work_round): the seconds it took."""
-    from app.battery_test import work_round
-    return work_round(loops)
+def make_folder(where: Path, seed: int = 21) -> int:
+    """The fixed folder a user zips: 40 text files, 20 documents, 12 photo-like files (do not compress): its bytes."""
+    rng = random.Random(seed)
+    where.mkdir(parents=True, exist_ok=True)
+    total = 0
+    for i in range(40):
+        data = (" ".join(rng.choice(_WORDS) for _ in range(9000)) + "\n").encode()
+        (where / f"note_{i:02d}.txt").write_bytes(data)
+        total += len(data)
+    for i in range(20):
+        data = ("<w:p>" + " ".join(rng.choice(_WORDS) for _ in range(30000)) + "</w:p>").encode() * 2
+        (where / f"report_{i:02d}.xml").write_bytes(data)
+        total += len(data)
+    for i in range(12):
+        data = rng.randbytes(2_500_000)
+        (where / f"photo_{i:02d}.jpg").write_bytes(data)
+        total += len(data)
+    return total
+
+
+def compress(times: int = ZIP_TIMES, base: Optional[Path] = None) -> float:
+    """Write the folder, zip it to disk and check the zip, `times` times, then remove it all: the seconds it took."""
+    import shutil
+    import tempfile
+    import zipfile
+    start = time.perf_counter()
+    work = Path(tempfile.mkdtemp(prefix="detailsbench_round_", dir=base))
+    try:
+        folder = work / "folder"
+        make_folder(folder)
+        for n in range(times):
+            target = work / f"folder_{n}.zip"
+            with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
+                for f in sorted(folder.iterdir()):
+                    z.write(f, f.name)
+            with zipfile.ZipFile(target) as z:
+                if z.testzip() is not None:
+                    raise RuntimeError("the zip did not check out")
+            target.unlink()
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+    return time.perf_counter() - start
+
+
+def call_html() -> str:
+    """A 720p call to itself: our drawn scene is the camera, Chromium's WebRTC encodes, sends, receives and decodes it;
+    the title reports the frames sent and received (0 received = the call did not work)."""
+    return """<!doctype html><html><head><meta charset='utf-8'><style>
+body{margin:0;background:#0f1114;color:#f2f0eb;font-family:sans-serif}
+#them{width:100%;height:100vh;object-fit:contain;background:#000}
+#me{position:fixed;right:16px;bottom:16px;width:22%;border:2px solid #ffa51f;border-radius:8px}
+</style></head><body><video id=them autoplay muted playsinline></video><video id=me autoplay muted playsinline></video>
+<canvas id=c width=1280 height=720 style='display:none'></canvas><script>
+const c=document.getElementById('c'),x=c.getContext('2d');let f=0;
+function draw(){f++;x.fillStyle='hsl('+(200+30*Math.sin(f/90))+',35%,30%)';x.fillRect(0,0,1280,720);
+x.fillStyle='#e8c9a0';x.beginPath();x.arc(640+40*Math.sin(f/40),330+10*Math.sin(f/25),150,0,7);x.fill();
+x.fillStyle='#2a2f36';x.fillRect(470,480,340,240);
+for(let i=0;i<120;i++){x.fillStyle='hsla('+((i*11+f)%360)+',50%,60%,.5)';x.beginPath();
+x.arc((i*97+f*2)%1280,(i*53+f)%720,6+i%14,0,7);x.fill()}requestAnimationFrame(draw)}draw();
+const cam=c.captureStream(30);document.getElementById('me').srcObject=cam;
+const a=new RTCPeerConnection(),b=new RTCPeerConnection();window.pcs=[a,b];
+a.onicecandidate=e=>e.candidate&&b.addIceCandidate(e.candidate);
+b.onicecandidate=e=>e.candidate&&a.addIceCandidate(e.candidate);
+b.ontrack=e=>{document.getElementById('them').srcObject=e.streams[0]};
+cam.getTracks().forEach(t=>a.addTrack(t,cam));
+(async()=>{const o=await a.createOffer();await a.setLocalDescription(o);await b.setRemoteDescription(o);
+const r=await b.createAnswer();await b.setLocalDescription(r);await a.setRemoteDescription(r)})();
+setInterval(async()=>{let sent=0,got=0;
+(await a.getStats()).forEach(r=>{if(r.type=='outbound-rtp'&&r.kind=='video')sent=r.framesEncoded||0});
+(await b.getStats()).forEach(r=>{if(r.type=='inbound-rtp'&&r.kind=='video')got=r.framesDecoded||0});
+document.title='call '+sent+' '+got},1000);
+</script></body></html>"""
 
 
 def make_window(parent=None):
     """The round's window (Qt): writing, web and video one after the other; run(done) calls done(parts) at the end."""
-    from PySide6.QtCore import QTimer, QUrl
-    from PySide6.QtGui import QFont, QTextCharFormat
-    from PySide6.QtWidgets import QLabel, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
+    from PySide6.QtCore import QTimer, QUrl, Signal
+    from PySide6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat
+    from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QStackedWidget, QTextEdit, QVBoxLayout, QWidget
 
     class RoundWindow(QWidget):
+        stop_wanted = Signal()          # owner 2026-12-12: the window covered the test's Stop button
+
         def __init__(self):
             super().__init__(parent)
             self.setWindowTitle("DetailsBench - everyday battery round")
             layout = QVBoxLayout(self)
+            top = QHBoxLayout()
             self.label = QLabel("")
-            layout.addWidget(self.label)
+            top.addWidget(self.label, 1)
+            self.stop_btn = QPushButton("Stop the battery test (Ctrl+Shift+X)")
+            self.stop_btn.setProperty("look", "outline")
+            self.stop_btn.clicked.connect(self.stop_wanted.emit)
+            top.addWidget(self.stop_btn)
+            layout.addLayout(top)
+            QShortcut(QKeySequence("Ctrl+Shift+X"), self, activated=self.stop_wanted.emit)   # the app's stop keys
             self.stack = QStackedWidget()
             layout.addWidget(self.stack, 1)
             self.text = QTextEdit()
@@ -109,7 +190,8 @@ def make_window(parent=None):
 
         def run(self, done: Callable[[dict], None]) -> None:
             self.done, self.parts = done, {}
-            self.steps = [("writing", self._writing()), ("web", self._web()), ("video", self._video())]
+            self.steps = [("writing", self._writing()), ("web", self._web()), ("video", self._video()),
+                          ("call", self._call())]
             self._next()
 
         def _next(self):
@@ -169,12 +251,29 @@ def make_window(parent=None):
             yield VIDEO_SECONDS * 1000
             self.player.pause()
 
+        def _call(self):
+            self.stack.setCurrentWidget(self.web)
+            self.web.setHtml(call_html(), QUrl("https://localhost/"))     # a secure page, as a real call site
+            yield CALL_SECONDS * 1000
+            got = self.web.title().split()
+            self.parts["call_frames"] = float(got[2]) if len(got) == 3 and got[0] == "call" else 0.0
+            self.web.setHtml("<html><body></body></html>")                # the call ends
+
+        def halt(self):
+            self.timer.stop()
+            self.player.pause()
+            self.web.setHtml("<html><body></body></html>")
+
+        def closeEvent(self, event):
+            self.stop_wanted.emit()                                       # closing it stops the test too
+            super().closeEvent(event)
+
     return RoundWindow()
 
 
 class GuiRound:
     """work() for BatteryTest from its own thread: runs the round in the window (on the screen's thread) and waits;
-    then the compress part in this thread. Returns the round's seconds and each part's."""
+    then the folder zip part in this thread. Returns the round's seconds and each part's."""
 
     def __init__(self, window, post: Callable[[Callable[[], None]], None], build_part: Callable[[], float] = compress,
                  timeout: float = 540.0):

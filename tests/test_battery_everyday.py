@@ -11,7 +11,10 @@ def test_the_round_is_the_same_on_every_pc_and_offline(tmp_path):
     assert page == ed.page_html(0) and page != ed.page_html(1)
     assert "http" not in page and "src=" not in page                # nothing from the internet
     assert ed.CLIP.is_file() and ed.CLIP.stat().st_size > 1_000_000  # our own 1080p clip is in the app
-    assert ed.compress(loops=1) >= 0
+    assert ed.compress(times=1, base=tmp_path) >= 0 and list(tmp_path.iterdir()) == []   # zipped, then removed
+    assert ed.make_folder(tmp_path / "f") > 30_000_000 and len(list((tmp_path / "f").iterdir())) == 72
+    call = ed.call_html()
+    assert "RTCPeerConnection" in call and "captureStream" in call and "http" not in call
 
 
 def test_gui_round_runs_on_the_screen_and_then_builds():
@@ -41,3 +44,18 @@ def test_whole_rounds_and_the_drain_added_up(tmp_path):
     assert abs(r["watts"] - 9.0) < 0.1                                     # (12 + 6) / 2, not the charge's rate
     assert r["gauge_wh"] and r["parts"] == {"writing": 100} and r["slower_percent"] == 0
     assert abs(r["hours"] - 40 / r["watts"]) < 1e-9
+
+
+def test_the_round_window_has_its_own_stop(tmp_path):
+    """Owner 2026-12-12: the round window covered the test's Stop button; it has its own, Ctrl+Shift+X, and closing."""
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    w = ed.make_window()
+    asked = []
+    w.stop_wanted.connect(lambda: asked.append(1))
+    assert "Stop" in w.stop_btn.text() and "Ctrl+Shift+X" in w.stop_btn.text()
+    w.stop_btn.click()
+    w.show()
+    w.close()
+    assert len(asked) == 2
+    w.halt()

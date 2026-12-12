@@ -230,14 +230,22 @@ class BatteryDialog(QDialog):
             raise RuntimeError("the round's video clip is missing (app/assets/everyday/clip.mp4)")
         if self.round_window is None:
             self.round_window = ed.make_window()
+            self.round_window.stop_wanted.connect(self._stop_from_round)
         self.round_window.showMaximized()
         return ed.GuiRound(self.round_window, self.on_screen.emit)
 
     def _round_ended(self):
         if self.round_window is not None:
-            self.round_window.player.pause()
-            self.round_window.timer.stop()
+            self.round_window.halt()
             self.round_window.hide()
+
+    def _stop_from_round(self):
+        """The round window's Stop button, Ctrl+Shift+X or closing it: the test stops and this window comes back."""
+        if self.running():
+            self.stop()
+        self._round_ended()
+        self.raise_()
+        self.activateWindow()
 
     def start(self):
         self.test = self.make(self.data_dir, self.mode())
