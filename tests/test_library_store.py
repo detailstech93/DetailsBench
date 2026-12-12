@@ -190,13 +190,28 @@ def test_library_tab(qapp, tmp_path):
     from app.ui.library_tab import LibraryTab
     lib = tmp_path / "nas"
     lib.mkdir()
-    tab = LibraryTab(lambda: tmp_path, pick=lambda start: str(lib))
+    tab = LibraryTab(lambda: tmp_path, pick=lambda start: str(lib), in_background=lambda fn: fn())
     tab.refresh()
     assert "none chosen" in tab.folder_label.text() and tab.auto.isChecked()
     tab.choose_folder()
     assert str(lib) in tab.folder_label.text() and (lib / "library.json").is_file()
     tab.auto.setChecked(False)
     assert sync.auto_setting(tmp_path) is False
+
+
+def test_the_library_is_read_away_from_the_window(qapp, tmp_path):
+    """Owner 2026-12-12 (Fedora, NAS over SMB): choosing the folder froze the window for 30 s ("Not responding")."""
+    from app.ui.library_tab import LibraryTab
+    lib, later = tmp_path / "nas", []
+    lib.mkdir()
+    tab = LibraryTab(lambda: tmp_path, pick=lambda start: str(lib), in_background=later.append)
+    tab.refresh()
+    tab.choose_folder()
+    assert "Reading the results library" in tab.status.text() and not tab.choose.isEnabled()
+    tab.send()                              # a second press while it reads starts nothing
+    assert len(later) == 1
+    later[0]()                              # the read finishes
+    assert "added to the library" in tab.status.text() and tab.choose.isEnabled() and tab.reload.isEnabled()
 
 
 def _library(tmp_path):

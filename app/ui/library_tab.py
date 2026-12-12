@@ -5,11 +5,12 @@ Phase 5: two or more parts side by side (Compare), saved as an HTML report; one 
 its drivers; every part ranked by one test; filters by OS and kind of device (owner, 2026-10-25)."""
 
 import logging
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDialog, QHBoxLayout, QHeaderView,
                                QInputDialog,
@@ -35,9 +36,18 @@ def _ask_text(parent, title: str, label: str, text: str = "") -> Optional[str]:
 
 
 class LibraryTab(QWidget):
-    def __init__(self, data_dir: Callable[[], Path], pick=None, window=None, ask_text=None, save_as=None, opener=None):
+    sent = Signal(str)          # the library was read in the background: what happened
+
+    def __init__(self, data_dir: Callable[[], Path], pick=None, window=None, ask_text=None, save_as=None, opener=None,
+                 in_background: Optional[Callable] = None):
         super().__init__()
         self.data_dir = data_dir
+        # reading a library on the NAS is slow (Fedora over SMB, 1100 files: 30 s, owner 2026-12-12 "Not responding"):
+        # it is read away from the window
+        self.in_background = in_background or (lambda fn: threading.Thread(target=fn, name="results-library-read",
+                                                                           daemon=True).start())
+        self._reading = False
+        self.sent.connect(self._sent)
         self.window = window
         self.pick = pick or (lambda start: QFileDialog.getExistingDirectory(self, "Results library folder", start))
         self.ask_text = ask_text or (lambda title, label, text="": _ask_text(self, title, label, text))
@@ -269,15 +279,32 @@ class LibraryTab(QWidget):
         from app.paths import save_setting
         save_setting(data, sync.FOLDER_KEY, str(Path(chosen)))
         logger.info("Results library folder: %s", chosen)
+        self.refresh()                  # the new folder shows at once; the library itself is read in the background
         self.send()
 
     def send(self) -> None:
-        try:
-            text = sync.send_waiting(self._data())
-        except Exception as e:
-            logger.exception("Results library: send failed")
-            text = f"Not sent: {e}"
-        self.refresh(text)
+        if self._reading:
+            return
+        self._reading = True
+        for b in (self.choose, self.send_now, self.earlier, self.reload):
+            b.setEnabled(False)
+        self.status.setText("Reading the results library...")
+        data = self._data()
+
+        def work():
+            try:
+                text = sync.send_waiting(data)
+            except Exception as e:
+                logger.exception("Results library: send failed")
+                text = f"Not sent: {e}"
+            self.sent.emit(text)
+        self.in_background(work)
+
+    def _sent(self, text: str) -> None:
+        self._reading = False
+        for b in (self.choose, self.send_now):
+            b.setEnabled(True)
+        self.refresh(text)              # also turns Refresh and Add earlier back on when a folder is chosen
 
     def add_earlier(self) -> None:
         w = self.window
