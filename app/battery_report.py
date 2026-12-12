@@ -90,8 +90,20 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
              + (f", {result['used_wh']:.1f} Wh" if result.get("used_wh") else "")),
             ("Average power", f"{result['watts']:.1f} W" if result.get("watts") else "not read"),
             ("Drain", f"{result['drain_per_hour']:.1f} % an hour"),
+            ("Work", "Everyday: writing, web pages, 1080p video, a short build, then idle" if result.get("work") ==
+             bt.EVERYDAY else "Idle with a 4 s round (old test: not everyday use)"),
             ("Rounds of work", f"{result['rounds']}, one every {bt.ROUND_SECONDS // 60} min"
-             + (f", {result['round_seconds']:.1f} s each (middle)" if result.get("round_seconds") else "")),
+             + (f", {result['round_seconds']:.0f} s each (middle)" if result.get("round_seconds") else "")),
+            ("Each part (middle)", " · ".join(f"{k} {v:.0f} s" for k, v in (result.get("parts") or {}).items())
+             or "-"),
+            ("Performance on battery", "the last round took the same time as the first"
+             if result.get("slower_percent") is not None and abs(result["slower_percent"]) < 3 else
+             f"the last round was {abs(result['slower_percent']):.0f} % "
+             + ("slower" if result["slower_percent"] > 0 else "faster") + " than the first"
+             if result.get("slower_percent") is not None else "-"),
+            ("Energy, two ways", f"{result['used_wh']:.2f} Wh from the drain read every {bt.SAMPLE_SECONDS} s, "
+             f"{result['gauge_wh']:.2f} Wh from the charge (1 % steps)"
+             if result.get("gauge_wh") and result.get("used_wh") and result.get("work") == bt.EVERYDAY else "-"),
             ("Battery wear", f"{result['wear_percent']:.0f} % (full charge against its design)"
              if result.get("wear_percent") is not None else "not read"),
             ("Screen brightness", f"{result['brightness']} % (not measured in nits)"

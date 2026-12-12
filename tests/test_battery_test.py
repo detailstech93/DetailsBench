@@ -17,16 +17,16 @@ class Clock:
         self.t += seconds
 
 
-def drain(start=96.0, per_sample=0.5, full=50000, plugged_at=None):
-    """A battery losing per_sample % each read; full_mwh = full."""
+def drain(start=96.0, per_hour=60.0, full=50000, plugged_at=None):
+    """A battery losing per_hour % an hour, read every bt.SAMPLE_SECONDS; its drain in mW matches (full = mWh)."""
     state = {"n": 0}
 
     def read():
         n = state["n"]
         state["n"] += 1
-        pct = start - per_sample * max(0, n - 1)        # the first read is the start
+        pct = start - per_hour * bt.SAMPLE_SECONDS / 3600.0 * max(0, n - 1)        # the first read is the start
         return {"percent": pct, "mwh": full * pct / 100, "full_mwh": full, "design_mwh": 60000,
-                "rate_mw": 10000, "discharging": plugged_at is None or n < plugged_at}
+                "rate_mw": full * per_hour / 100.0, "discharging": plugged_at is None or n < plugged_at}
     return read
 
 
@@ -58,7 +58,7 @@ def test_quick_run_ends_at_75_and_works_out_the_whole_battery(tmp_path):
 
 
 def test_charger_in_or_stop_is_not_a_result_and_full_survives_a_shutdown(tmp_path):
-    make(tmp_path, bt.QUICK, drain(plugged_at=5), ).run()
+    make(tmp_path, bt.QUICK, drain(plugged_at=60)).run()
     r, = bt.results(tmp_path)
     assert not r["done"] and "charger" in r["why"]
     full = tmp_path / "full"
@@ -73,8 +73,9 @@ def test_charger_in_or_stop_is_not_a_result_and_full_survives_a_shutdown(tmp_pat
 
 
 def test_trust_needs_three_quick_runs_within_five_percent():
-    run = lambda h, b=40: {"mode": bt.QUICK, "done": True, "hours": h, "brightness": b}
+    run = lambda h, b=40, w=bt.EVERYDAY: {"mode": bt.QUICK, "done": True, "hours": h, "brightness": b, "work": w}
     assert "2 more" in bt.trust([run(5.0)])
+    assert bt.trust([run(5.0, w="idle")]) is None                                # the old idle runs never count
     assert bt.trust([run(5.0), run(5.1), run(4.95)]).startswith("Trusted")
     assert bt.trust([run(5.0), run(6.0), run(4.0)]).startswith("Not trusted")
     assert "2 more" in bt.trust([run(5.0), run(5.0, 80), run(5.0, 80)])         # another brightness: apart
@@ -152,7 +153,8 @@ def test_dialog_writes_the_report(tmp_path):
 
 def _quick(hours, b=40):
     return {"mode": bt.QUICK, "done": True, "hours": hours, "brightness": b, "watts": 9.0, "started":
-            "2026-12-08T09:00:00", "drain_per_hour": 18.0, "wear_percent": 5.0, "round_seconds": 2.0}
+            "2026-12-08T09:00:00", "drain_per_hour": 18.0, "wear_percent": 5.0, "round_seconds": 2.0,
+            "work": bt.EVERYDAY}
 
 
 def test_library_package_needs_trust_and_lines_up_in_compare():

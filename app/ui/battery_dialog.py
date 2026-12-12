@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from typing import Optional
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton, QRadioButton,
     QVBoxLayout,
@@ -19,7 +19,7 @@ def result_line(r: dict) -> str:
     if not r["done"]:
         return f"{when} · {r['mode']} · not finished: {r['why']}"
     life = ("about " if r["mode"] == bt.QUICK else "") + bt.hours_text(r["hours"])
-    parts = [when, r["mode"], life]
+    parts = [when, r["mode"] if r.get("work") == bt.EVERYDAY else f"{r['mode']} (idle, old)", life]
     if r.get("watts"):
         parts.append(f"{r['watts']:.1f} W average")
     parts.append(f"{r['drain_per_hour']:.1f} % an hour")
@@ -29,21 +29,26 @@ def result_line(r: dict) -> str:
 
 
 class BatteryDialog(QDialog):
+    on_screen = Signal(object)          # the round's steps, run on the screen's thread from the test's thread
+
     def __init__(self, parent=None, data_dir=None, make=bt.BatteryTest, save_as=None, opener=None):
         super().__init__(parent)
         self.setWindowTitle("Battery test")
         self.data_dir, self.make = data_dir, make
         self.test: Optional[bt.BatteryTest] = None
         self.thread: Optional[threading.Thread] = None
+        self.round_window = None
+        self.on_screen.connect(lambda fn: fn())
         self.resize(700, 560)
         layout = QVBoxLayout(self)
         layout.setSpacing(8)
         head = QLabel("Battery test")
         head.setStyleSheet("font-weight: bold; font-size: 16px;")
         layout.addWidget(head)
-        intro = QLabel(f"How long this laptop lasts on its battery: a fixed round of work every "
-                       f"{bt.ROUND_SECONDS // 60} minutes, idle in between; the battery is read every "
-                       f"{bt.SAMPLE_SECONDS} s.")
+        intro = QLabel(f"How long this laptop lasts in everyday use: every {bt.ROUND_SECONDS // 60} minutes the "
+                       "same round of work in the app's own window (typing a document, reading web pages, a 1080p "
+                       "video, a short build, all offline), then idle until the next round. A faster laptop "
+                       f"finishes its round sooner. The battery is read every {bt.SAMPLE_SECONDS} s.")
         intro.setWordWrap(True)
         intro.setProperty("look", "sub")
         layout.addWidget(intro)
@@ -218,6 +223,22 @@ class BatteryDialog(QDialog):
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
 
+    def _everyday(self):
+        """The round's window and its work for the test's thread (the real test only; tests give their own work)."""
+        from app import battery_everyday as ed
+        if not ed.CLIP.is_file():
+            raise RuntimeError("the round's video clip is missing (app/assets/everyday/clip.mp4)")
+        if self.round_window is None:
+            self.round_window = ed.make_window()
+        self.round_window.showMaximized()
+        return ed.GuiRound(self.round_window, self.on_screen.emit)
+
+    def _round_ended(self):
+        if self.round_window is not None:
+            self.round_window.player.pause()
+            self.round_window.timer.stop()
+            self.round_window.hide()
+
     def start(self):
         self.test = self.make(self.data_dir, self.mode())
         self.test.about = self._about
@@ -225,6 +246,12 @@ class BatteryDialog(QDialog):
         if problems:
             self.state.setText("\n".join(problems))
             return
+        if self.make is bt.BatteryTest:
+            try:
+                self.test.work = self._everyday()
+            except Exception as e:          # no web engine or video on this system: say so, never a half test
+                self.state.setText(f"The everyday round cannot run here: {e}")
+                return
         self.thread = threading.Thread(target=self.test.run, name="battery-test", daemon=True)
         self.thread.start()
         for w in (self.start_btn, self.quick, self.full):
@@ -245,6 +272,7 @@ class BatteryDialog(QDialog):
                 w.setEnabled(True)
             self.state.setText(f"Ended: {s.get('ended') or 'stopped'}.")
             self.bar.setVisible(False)
+            self._round_ended()
             self.show_results()
             if s.get("ended") == bt.REACHED and self.test.mode == bt.QUICK:
                 saved = self.save_three()
@@ -290,4 +318,5 @@ class BatteryDialog(QDialog):
                 return
             self.test.stop()
             self.thread.join(10)
+            self._round_ended()
         super().reject()

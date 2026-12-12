@@ -34,7 +34,8 @@ QUICK, FULL = "quick", "full"
 START_AT = 95.0
 QUICK_END = 75.0
 ROUND_SECONDS = 600
-SAMPLE_SECONDS = 30
+SAMPLE_SECONDS = 5               # owner 2026-12-12: the drain changes within a round; a battery read costs ~1 ms
+EVERYDAY = "everyday"
 TRUSTED_RUNS = 3
 TRUSTED_CV = 5.0
 FOLDER = "battery"
@@ -108,10 +109,11 @@ class BatteryTest:
                  work: Callable[[], float] = work_round, clock: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = datetime.now, awake=None, light: Callable[[], Optional[int]] = brightness,
                  wait: Optional[Callable[[float], object]] = None,
-                 adaptive: Callable[[], Optional[bool]] = adaptive_brightness):
+                 adaptive: Callable[[], Optional[bool]] = adaptive_brightness, kind: str = EVERYDAY):
         self.data_dir, self.mode, self.read, self.work, self.clock, self.now = data_dir, mode, read, work, clock, now
         self.light = light
         self.adaptive = adaptive
+        self.kind = kind                # everyday (writing, web, video, build: app/battery_everyday.py)
         self.about: Callable[[], dict] = dict      # the PC and its conditions, kept in the log (plan 3.4)
         self.awake = awake
         self.stopping = threading.Event()
@@ -159,37 +161,54 @@ class BatteryTest:
             self._write(f, {"kind": "start", "mode": self.mode, "started": self.now().isoformat(timespec="seconds"),
                             "brightness": self.light(), "full_mwh": first.get("full_mwh"),
                             "design_mwh": first.get("design_mwh"), "round_seconds": ROUND_SECONDS,
+                            "work": self.kind, "sample_seconds": SAMPLE_SECONDS,
                             **self._about()})
             t0 = self.clock()
             next_sample = next_round = 0.0
             reason = None
+            reached = False                 # quick: 75 % seen; the run ends when that round's 10 minutes are over
+            busy = None                     # the round now working (its own thread), so the battery keeps being read
             while reason is None:
                 t = self.clock() - t0
                 if self.stopping.is_set():
                     reason = "stopped"
                     break
+                if busy is not None and not busy["thread"].is_alive():
+                    took = busy["out"][0] if busy["out"] else 0.0
+                    parts = took if isinstance(took, dict) else {"seconds": took}
+                    self._write(f, {"kind": "round", "t": busy["t"], "seconds": round(parts.get("seconds", 0.0), 3),
+                                    "parts": {k: round(v, 3) for k, v in parts.items() if k != "seconds"},
+                                    "brightness": self.light()})
+                    self.status["rounds"] += 1
+                    busy = None
                 if t >= next_sample:
                     s = self.read() or {}
                     self._write(f, {"kind": "sample", "t": round(t, 1), "percent": s.get("percent"),
                                     "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw"),
-                                    # every 30 s where it is a file read (Linux); Windows asks PowerShell: each round
                                     "brightness": None if sys.platform == "win32" else self.light()})
                     self.status.update(percent=s.get("percent"), seconds=t,
                                        watts=s["rate_mw"] / 1000.0 if s.get("rate_mw") else None)
                     next_sample += SAMPLE_SECONDS
                     if not s.get("discharging"):
                         reason = "the charger was plugged in"
-                    elif self.mode == QUICK and s.get("percent") is not None and s["percent"] <= QUICK_END:
-                        reason = REACHED
-                    if reason:
                         break
-                if t >= next_round:
-                    took = self.work()
-                    self._write(f, {"kind": "round", "t": round(t, 1), "seconds": round(took, 3),
-                                    "brightness": self.light()})
-                    self.status["rounds"] += 1
+                    if self.mode == QUICK and s.get("percent") is not None and s["percent"] <= QUICK_END:
+                        reached = True
+                if t >= next_round and busy is None:
+                    if reached:
+                        reason = REACHED    # whole rounds only: the count ends on a round's edge
+                        break
+                    out: list = []
+                    th = threading.Thread(target=lambda out=out: out.append(self.work()), name="battery-round",
+                                          daemon=True)
+                    busy = {"thread": th, "out": out, "t": round(t, 1)}
+                    th.start()
                     next_round += ROUND_SECONDS
+                    while next_round <= t:          # a round that ran past 10 minutes: the next starts after it
+                        next_round += ROUND_SECONDS
                 self.wait(max(0.0, min(next_sample, next_round) - (self.clock() - t0)))
+            if busy is not None:
+                busy["thread"].join(5)
             self._write(f, {"kind": "end", "t": round(self.clock() - t0, 1), "reason": reason})
         self.status["ended"] = reason
 
@@ -218,6 +237,19 @@ def summarize(lines: List[dict]) -> Optional[dict]:
     if mode == QUICK:
         # owner 2026-12-08: unplugged at 100 %, the count starts at 95 %, so every quick run spans 95 -> 75
         samples = [x for x in samples if x["percent"] <= START_AT]
+        if len(samples) < 2:
+            return None
+    work = start.get("work", "idle")
+    round_starts = [x["t"] for x in lines if x.get("kind") == "round"]
+    if mode == QUICK and work == EVERYDAY:
+        # owner 2026-12-12: whole rounds only, from the first round started at 95 % or less to the end (a round's
+        # edge), so a run never ends in the middle of the busy part or the idle part
+        begin = next((t for t in round_starts if t >= samples[0]["t"]), None)
+        stop_t = end["t"] if end else samples[-1]["t"]
+        if begin is not None:
+            samples = [x for x in samples if begin <= x["t"] <= stop_t]
+        elif not end or end.get("reason") == REACHED:
+            return None                 # still going: no round counted yet
         if len(samples) < 2:
             return None
     first, last = samples[0], samples[-1]
@@ -249,20 +281,33 @@ def summarize(lines: List[dict]) -> Optional[dict]:
                if isinstance(first.get("mwh"), (int, float)) and isinstance(last.get("mwh"), (int, float)) else None)
     rates = [x["rate_mw"] for x in samples if x.get("rate_mw")]
     watts = used_wh / hours if used_wh else (statistics.median(rates) / 1000.0 if rates else None)
+    gauge_wh = used_wh
+    if work == EVERYDAY and len(rates) == len(samples):
+        # the drain read every 5 s, added up over the time: finer than the charge, which moves in 1 % steps
+        joules = sum((a["rate_mw"] + b["rate_mw"]) / 2000.0 * (b["t"] - a["t"]) for a, b in zip(samples, samples[1:]))
+        watts = joules / (hours * 3600.0)
+        used_wh = joules / 3600.0
     full_wh = start["full_mwh"] / 1000.0 if start.get("full_mwh") else None
     if mode == QUICK:
         # the whole battery at the same drain: its energy over the watts, else the % used scaled to 100 %
         life = full_wh / watts if full_wh and watts else hours * 100.0 / used_pct
     else:
         life = hours
-    rounds = [x["seconds"] for x in lines if x.get("kind") == "round" and x.get("t", 0) >= first["t"]]
+    in_run = [x for x in lines if x.get("kind") == "round" and first["t"] <= x.get("t", 0) <= last["t"]]
+    rounds = [x["seconds"] for x in in_run]
+    parts = {}
+    for x in in_run:
+        for k, v in (x.get("parts") or {}).items():
+            parts.setdefault(k, []).append(v)
     design = start.get("design_mwh")
     return {"mode": mode, "started": start.get("started"), "done": done, "why": why, "hours": life,
             "measured_hours": hours, "used_percent": used_pct, "used_wh": used_wh, "watts": watts,
             "drain_per_hour": used_pct / hours, "rounds": len(rounds),
             "round_seconds": statistics.median(rounds) if rounds else None,
             "wear_percent": 100.0 * (1 - start["full_mwh"] / design) if design and start.get("full_mwh") else None,
-            "brightness": start.get("brightness")}
+            "brightness": start.get("brightness"), "work": work, "gauge_wh": gauge_wh,
+            "parts": {k: statistics.median(v) for k, v in parts.items()},
+            "slower_percent": 100.0 * (rounds[-1] / rounds[0] - 1) if len(rounds) >= 2 and rounds[0] else None}
 
 
 def results(data_dir, skip: Optional[Path] = None) -> List[dict]:
@@ -285,7 +330,7 @@ def exclude(path, why: str) -> None:
 
 def trusted_runs(found: List[dict]) -> List[dict]:
     """The runs trust() judges: the last 3 finished quick runs at the newest one's brightness (fewer when not yet 3)."""
-    quick = [r for r in found if r["mode"] == QUICK and r["done"]]
+    quick = [r for r in found if r["mode"] == QUICK and r["done"] and r.get("work") == EVERYDAY]
     return [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:TRUSTED_RUNS] if quick else []
 
 
