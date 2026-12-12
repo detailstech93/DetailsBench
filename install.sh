@@ -114,6 +114,9 @@ main() {
     # ---- 3. Python environment -------------------------------------------------------------------------------------
     say "Installing the Python libraries (in $dir/.venv, nothing system-wide)"
     [ -x "$dir/.venv/bin/python" ] || python3 -m venv "$dir/.venv"
+    # the system's Python moved on (Fedora 44 -> 45: 3.14 -> 3.15, owner 2026-12-12): the old .venv lost its libraries
+    # and its pip; it is moved to the new Python in place (nothing deleted) and pip comes back from Python itself
+    "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { python3 -m venv --upgrade "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
     "$dir/.venv/bin/python" -m pip install --upgrade pip
     "$dir/.venv/bin/python" -m pip install -r "$dir/requirements.txt"
 
@@ -122,6 +125,12 @@ main() {
     cat > "$HOME/.local/bin/detailsbench" <<EOF
 #!/usr/bin/env bash
 export PATH="\$HOME/.local/bin:\$PATH:/home/linuxbrew/.linuxbrew/bin"     # distrobox starters; Homebrew git (Bazzite)
+# after a system update that changed Python (Fedora 45: 3.14 -> 3.15) the app's libraries are put back first
+if ! "$dir/.venv/bin/python" -c "import PySide6, psutil" 2>/dev/null; then
+    command -v notify-send >/dev/null && notify-send "DetailsBench" "Python changed with a system update: reinstalling the app's libraries (a few minutes)"
+    "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { python3 -m venv --upgrade "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
+    "$dir/.venv/bin/python" -m pip install -q -r "$dir/requirements.txt"
+fi
 exec "$dir/.venv/bin/python" "$dir/scripts/main.py" "\$@"
 EOF
     chmod +x "$HOME/.local/bin/detailsbench"
