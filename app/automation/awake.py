@@ -18,7 +18,7 @@ import shutil
 import subprocess
 import sys
 from contextlib import contextmanager
-from typing import Optional
+from typing import Callable, Optional
 
 ES_CONTINUOUS = 0x80000000
 ES_SYSTEM_REQUIRED = 0x00000001
@@ -39,11 +39,52 @@ def _helper_command(platform: str) -> Optional[list]:
     return None
 
 
+def _desktop_commands(platform: str) -> list:
+    """GNOME and KDE dim and blank the screen by their own idle timers and do not take systemd's idle request for
+    that (Fedora GNOME 2026-12-12: dimmed from 44 % to 30 % mid battery test). Each desktop's own tool holds the
+    request while it runs: gnome-session-inhibit (GNOME), kde-inhibit (KDE). A request, never a setting."""
+    if not platform.startswith("linux"):
+        return []
+    out = []
+    if shutil.which("gnome-session-inhibit"):
+        out.append(["gnome-session-inhibit", "--inhibit", "idle:suspend", "--app-id", "DetailsBench",
+                    "--reason", "benchmark run", "sleep", "infinity"])
+    if shutil.which("kde-inhibit"):
+        out.append(["kde-inhibit", "--power", "--screenSaver", "sleep", "infinity"])
+    return out
+
+
+SCREENSAVER = ("org.freedesktop.ScreenSaver", "/org/freedesktop/ScreenSaver", "org.freedesktop.ScreenSaver")
+
+
+def screensaver_inhibit(bus=None) -> Optional[Callable[[], None]]:
+    """The freedesktop screen saver request, which XFCE, Cinnamon, MATE, LXQt (and GNOME and KDE) take: held by this
+    app's own D-Bus connection until released. Returns the release, None when no desktop answers."""
+    try:
+        if bus is None:
+            from PySide6.QtDBus import QDBusConnection, QDBusInterface
+            conn = QDBusConnection.sessionBus()
+            if not conn.isConnected():
+                return None
+            bus = QDBusInterface(*SCREENSAVER, conn)
+            if not bus.isValid():
+                return None
+        reply = bus.call("Inhibit", "DetailsBench", "benchmark run")
+        cookie = reply.arguments()[0] if reply.arguments() else None
+        if not isinstance(cookie, int):
+            return None
+        return lambda: bus.call("UnInhibit", cookie)
+    except Exception:
+        return None
+
+
 @contextmanager
 def keep_awake(platform: Optional[str] = None, kernel32=None, popen=subprocess.Popen):
     platform = platform or sys.platform
     proc = None
     held = False
+    desktop = []
+    release = None
     try:
         if platform == "win32":
             try:
@@ -61,17 +102,30 @@ def keep_awake(platform: Optional[str] = None, kernel32=None, popen=subprocess.P
                                  stderr=subprocess.DEVNULL)
                 except OSError:
                     proc = None
-        yield held or proc is not None
+            for extra in _desktop_commands(platform):
+                try:
+                    desktop.append(popen(extra, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                         stderr=subprocess.DEVNULL))
+                except OSError:
+                    pass
+            if platform.startswith("linux") and not desktop:     # other desktops: the freedesktop request
+                release = screensaver_inhibit()
+        yield held or proc is not None or bool(desktop) or release is not None
     finally:
         if held:
             try:
                 kernel32.SetThreadExecutionState(ES_CONTINUOUS)     # back to normal for this thread
             except (OSError, AttributeError):
                 pass
-        if proc is not None:
+        if release is not None:
             try:
-                proc.terminate()                                    # our own child only
-                proc.wait(5)
+                release()
+            except Exception:
+                pass
+        for child in ([proc] if proc is not None else []) + desktop:
+            try:
+                child.terminate()                                   # our own children only
+                child.wait(5)
             except (OSError, subprocess.TimeoutExpired):
                 pass
 

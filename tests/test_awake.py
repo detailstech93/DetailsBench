@@ -136,3 +136,39 @@ def test_passmark_timeouts_match_its_length():
     for t in ("passmark_cpu", "passmark_2d", "passmark_memory"):
         wl = passmark.PassMarkWorkload(t, exe=None)
         assert wl.timeout_seconds == 600 and not wl.needs_desktop
+
+
+def test_gnome_and_kde_get_their_own_request_too(monkeypatch):
+    """Fedora GNOME 2026-12-12: the screen dimmed mid battery test; GNOME and KDE dim by their own idle timers."""
+    monkeypatch.setattr(awake.shutil, "which", lambda name: "/usr/bin/" + name)
+    started = {}
+
+    def popen(command, **kw):
+        started[command[0]] = FakeProc()
+        return started[command[0]]
+    with awake.keep_awake("linux", popen=popen) as held:
+        assert held and set(started) == {"systemd-inhibit", "gnome-session-inhibit", "kde-inhibit"}
+        assert not any(p.ended for p in started.values())
+    assert all(p.ended for p in started.values())
+    monkeypatch.setattr(awake.shutil, "which", lambda name: "/usr/bin/x" if name == "gnome-session-inhibit" else None)
+    assert awake._desktop_commands("linux")[0][:3] == ["gnome-session-inhibit", "--inhibit", "idle:suspend"]
+    assert awake._desktop_commands("win32") == []
+
+
+def test_other_linux_desktops_get_the_freedesktop_request(monkeypatch):
+    """XFCE, Cinnamon, MATE, LXQt: no desktop tool, the freedesktop screen saver request held over D-Bus."""
+    from types import SimpleNamespace
+    calls = []
+
+    class Bus:
+        def call(self, *a):
+            calls.append(a)
+            return SimpleNamespace(arguments=lambda: [7] if a[0] == "Inhibit" else [])
+    release = awake.screensaver_inhibit(Bus())
+    release()
+    assert calls == [("Inhibit", "DetailsBench", "benchmark run"), ("UnInhibit", 7)]
+    monkeypatch.setattr(awake.shutil, "which", lambda name: "/usr/bin/x" if name == "systemd-inhibit" else None)
+    monkeypatch.setattr(awake, "screensaver_inhibit", lambda: (lambda: calls.append("released")))
+    with awake.keep_awake("linux", popen=lambda *a, **k: FakeProc()) as held:
+        assert held
+    assert calls[-1] == "released"

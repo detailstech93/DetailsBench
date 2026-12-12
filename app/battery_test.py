@@ -74,15 +74,44 @@ def brightness(platform: str = sys.platform, run=subprocess.run, root: str = "/s
     return None
 
 
+def adaptive_brightness(platform: str = sys.platform, run=subprocess.run,
+                        sensors: str = "/sys/bus/iio/devices") -> Optional[bool]:
+    """Automatic brightness on (owner 2026-12-12: the screen must stay at one brightness): read only.
+    Windows: the power plan's "adaptive brightness" on battery (powercfg, Microsoft's tool; AC then DC index).
+    Linux: GNOME's ambient brightness, only when the laptop has a light sensor (iio in_illuminance); KDE has none.
+    None when it cannot be told (macOS: the user's own setting, said in the window's text)."""
+    try:
+        if platform == "win32":
+            out = run(["powercfg", "/q", "SCHEME_CURRENT", "SUB_VIDEO", "ADAPTBRIGHT"],
+                      capture_output=True, text=True, timeout=15).stdout
+            found = [int(w, 16) for w in out.split() if w.startswith("0x") and len(w) == 10]
+            return bool(found[-1]) if len(found) >= 2 else None
+        if platform.startswith("linux"):
+            if not any(Path(sensors).glob("*/in_illuminance*")):
+                return False
+            out = run(["gsettings", "get", "org.gnome.settings-daemon.plugins.power", "ambient-enabled"],
+                      capture_output=True, text=True, timeout=10).stdout.strip()
+            return out == "true" if out in ("true", "false") else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    return None
+
+
+ADAPTIVE = ("Turn off automatic brightness, so the screen stays at one brightness (Windows: Settings > System > "
+            "Display > Brightness; GNOME: Settings > Power > Automatic Screen Brightness).")
+
+
 class BatteryTest:
     """One run; run() in a thread, stop() from the screen; status is what the screen shows."""
 
     def __init__(self, data_dir, mode: str, read: Callable[[], Optional[dict]] = battery.state,
                  work: Callable[[], float] = work_round, clock: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = datetime.now, awake=None, light: Callable[[], Optional[int]] = brightness,
-                 wait: Optional[Callable[[float], object]] = None):
+                 wait: Optional[Callable[[float], object]] = None,
+                 adaptive: Callable[[], Optional[bool]] = adaptive_brightness):
         self.data_dir, self.mode, self.read, self.work, self.clock, self.now = data_dir, mode, read, work, clock, now
         self.light = light
+        self.adaptive = adaptive
         self.about: Callable[[], dict] = dict      # the PC and its conditions, kept in the log (plan 3.4)
         self.awake = awake
         self.stopping = threading.Event()
@@ -101,6 +130,8 @@ class BatteryTest:
             out.append("The battery's charge cannot be read.")
         elif s["percent"] < START_AT:
             out.append(f"Charge to {START_AT:.0f} % or more first (now {s['percent']:.0f} %), then unplug.")
+        if self.adaptive() is True:
+            out.append(ADAPTIVE)
         return out
 
     def _write(self, f, line: dict):
@@ -140,7 +171,9 @@ class BatteryTest:
                 if t >= next_sample:
                     s = self.read() or {}
                     self._write(f, {"kind": "sample", "t": round(t, 1), "percent": s.get("percent"),
-                                    "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw")})
+                                    "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw"),
+                                    # every 30 s where it is a file read (Linux); Windows asks PowerShell: each round
+                                    "brightness": None if sys.platform == "win32" else self.light()})
                     self.status.update(percent=s.get("percent"), seconds=t,
                                        watts=s["rate_mw"] / 1000.0 if s.get("rate_mw") else None)
                     next_sample += SAMPLE_SECONDS
@@ -152,7 +185,8 @@ class BatteryTest:
                         break
                 if t >= next_round:
                     took = self.work()
-                    self._write(f, {"kind": "round", "t": round(t, 1), "seconds": round(took, 3)})
+                    self._write(f, {"kind": "round", "t": round(t, 1), "seconds": round(took, 3),
+                                    "brightness": self.light()})
                     self.status["rounds"] += 1
                     next_round += ROUND_SECONDS
                 self.wait(max(0.0, min(next_sample, next_round) - (self.clock() - t0)))
@@ -197,6 +231,17 @@ def summarize(lines: List[dict]) -> Optional[dict]:
     else:
         done = end is None or end.get("reason") not in ("stopped", "the charger was plugged in")
         why = "ran until the laptop shut down" if end is None else end.get("reason")
+    # the screen dimmed or brightened by itself (owner 2026-12-12): not the same test; runs before this have none
+    # a full run: below 20 % a system's battery saver may dim the screen on its own (Windows' default)
+    floor = 20.0 if mode != QUICK else 0.0
+    seen = {x["brightness"] for x in samples
+            if isinstance(x.get("brightness"), (int, float)) and x["percent"] > floor}
+    above = max((x["t"] for x in samples if x["percent"] > floor), default=first["t"])
+    seen |= {x["brightness"] for x in lines if x.get("kind") == "round" and first["t"] <= x.get("t", 0) <= above
+             and isinstance(x.get("brightness"), (int, float))}
+    if done and seen and seen != {start.get("brightness")}:
+        every = seen | {start.get("brightness")} - {None}
+        done, why = False, f"the screen brightness changed during the run ({min(every)}-{max(every)} %)"
     used_wh = ((first["mwh"] - last["mwh"]) / 1000.0
                if isinstance(first.get("mwh"), (int, float)) and isinstance(last.get("mwh"), (int, float)) else None)
     rates = [x["rate_mw"] for x in samples if x.get("rate_mw")]

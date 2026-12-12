@@ -33,7 +33,8 @@ def drain(start=96.0, per_sample=0.5, full=50000, plugged_at=None):
 def make(tmp_path, mode, read, **kw):
     clock = Clock()
     return bt.BatteryTest(tmp_path, mode, read=read, work=lambda: 2.0, clock=clock, wait=clock.wait,
-                          now=lambda: datetime(2026, 12, 8, 9, 0), awake=nullcontext, light=lambda: 40, **kw)
+                          now=lambda: datetime(2026, 12, 8, 9, 0), awake=nullcontext,
+                          **dict({"light": lambda: 40, "adaptive": lambda: False}, **kw))
 
 
 def test_problems_before_start(tmp_path):
@@ -220,3 +221,51 @@ def test_battery_report_says_first_time(tmp_path):
     found = bt.results(tmp_path)
     page = battery_report.render(found[0], [], others=found)
     assert "On this PC before" in page and "first time here" in page
+
+
+def test_a_screen_that_dims_by_itself_is_not_a_result(tmp_path):
+    """Owner 2026-12-12 (Fedora GNOME): the screen dimmed from 44 to 30 % mid run; the run is not the same test."""
+    seen = iter([44, 44, 44] + [30] * 200)
+    test = make(tmp_path, bt.QUICK, drain(), light=lambda: next(seen))
+    test.run()
+    r, = bt.results(tmp_path)
+    assert not r["done"] and "brightness changed" in r["why"] and "30-44" in r["why"]
+
+
+def test_the_window_shows_it_is_running(tmp_path):
+    """Owner 2026-12-12: a bar, a clock and the time left, so the window shows the test is going."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication
+    from app.ui.battery_dialog import BatteryDialog
+    QApplication.instance() or QApplication([])
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()))
+    box.test = SimpleNamespace(mode=bt.QUICK, status={"percent": 85.0, "seconds": 600, "rounds": 2, "watts": 8.4,
+                                                      "ended": None})
+    box.thread = SimpleNamespace(is_alive=lambda: True)
+    box.t0, box.clock = 0.0, lambda: 1265.0
+    box.bar.setVisible(True)
+    box.tick()
+    assert box.state.text().startswith("Running 0:21:05") and "8.4 W now" in box.state.text()
+    assert box.bar.value() == 500 and "50 % of the run (95 -> 75 %)" in box.bar.format()
+    assert "left" in box.state.text()
+    box.test.status["percent"] = 97.0                   # above 95 %: the count has not started
+    box.tick()
+    assert box.bar.value() == 0 and "waiting for 95 %" in box.state.text()
+
+
+def test_automatic_brightness_is_found_on_each_system(tmp_path):
+    """Owner 2026-12-12: the screen must stay at one brightness; automatic brightness is a 'not ready' line."""
+    from types import SimpleNamespace
+    win = "Power Setting Index: 0x00000001" + chr(10) + "Current AC Power Setting Index: 0x00000000" + chr(10) + \
+          "Current DC Power Setting Index: 0x00000001"
+    run = lambda *a, **k: SimpleNamespace(stdout=win)
+    assert bt.adaptive_brightness("win32", run=run) is True
+    assert bt.adaptive_brightness("win32", run=lambda *a, **k: SimpleNamespace(stdout=win[:-1] + "0")) is False
+    assert bt.adaptive_brightness("linux", sensors=str(tmp_path)) is False          # no light sensor
+    (tmp_path / "iio_device0").mkdir()
+    (tmp_path / "iio_device0" / "in_illuminance_raw").write_text("5")
+    gnome = lambda *a, **k: SimpleNamespace(stdout="true" + chr(10))
+    assert bt.adaptive_brightness("linux", run=gnome, sensors=str(tmp_path)) is True
+    assert bt.adaptive_brightness("darwin") is None
+    out = make(tmp_path, bt.QUICK, drain(), adaptive=lambda: True).problems()
+    assert out == [bt.ADAPTIVE]

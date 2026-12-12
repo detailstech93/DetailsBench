@@ -1,12 +1,14 @@
 """The battery test window (plan 3.3): pick quick or full, see what is not ready, start, watch, the past results."""
 
 import threading
+import time
 from pathlib import Path
 from typing import Optional
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox, QPushButton, QRadioButton, QVBoxLayout,
+    QButtonGroup, QDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton, QRadioButton,
+    QVBoxLayout,
 )
 
 from app import battery_test as bt
@@ -68,6 +70,14 @@ class BatteryDialog(QDialog):
         self.state = QLabel("")
         self.state.setWordWrap(True)
         layout.addWidget(self.state)
+        # owner 2026-12-12: something that shows it is running: the bar to the run's end and a clock every second
+        self.bar = QProgressBar()
+        self.bar.setRange(0, 1000)
+        self.bar.setVisible(False)
+        layout.addWidget(self.bar)
+        self.clock = time.monotonic
+        self.t0 = None
+        self.first = None
         row = QHBoxLayout()
         row.addStretch(1)
         self.stop_btn = QPushButton("Stop")
@@ -199,7 +209,10 @@ class BatteryDialog(QDialog):
         for w in (self.start_btn, self.quick, self.full):
             w.setEnabled(False)
         self.stop_btn.setVisible(True)
-        self.timer.start(2000)
+        self.t0, self.first = self.clock(), None
+        self.bar.setValue(0)
+        self.bar.setVisible(True)
+        self.timer.start(1000)
         self.tick()
 
     def tick(self):
@@ -210,15 +223,37 @@ class BatteryDialog(QDialog):
             for w in (self.start_btn, self.quick, self.full):
                 w.setEnabled(True)
             self.state.setText(f"Ended: {s.get('ended') or 'stopped'}.")
+            self.bar.setVisible(False)
             self.show_results()
             return
-        parts = [f"Battery {s['percent']:.0f} %" if s.get("percent") is not None else "Battery ?",
-                 bt.hours_text(s["seconds"] / 3600.0), f"{s['rounds']} rounds"]
+        seconds = int(self.clock() - self.t0) if self.t0 is not None else int(s["seconds"])
+        running = f"Running {seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+        parts = [running, f"Battery {s['percent']:.0f} %" if s.get("percent") is not None else "Battery ?",
+                 f"{s['rounds']} rounds"]
+        self._progress(s.get("percent"), seconds, parts)
         if s.get("watts"):
             parts.append(f"{s['watts']:.1f} W now")
         if self.test.mode == bt.QUICK and s.get("percent") is not None and s["percent"] > bt.START_AT:
             parts.append(f"waiting for {bt.START_AT:.0f} %: the count starts there")
         self.state.setText(" · ".join(parts))
+
+    def _progress(self, percent, seconds: int, parts: list) -> None:
+        """The bar: quick 95 -> 75 %; full from the first reading down to 0 %. The time left once 5 % of it is done."""
+        if percent is None:
+            return
+        if self.test.mode == bt.QUICK:
+            top, bottom = bt.START_AT, bt.QUICK_END
+        else:
+            self.first = self.first if self.first is not None else percent
+            top, bottom = self.first, 0.0
+        done = max(0.0, min(1.0, (top - percent) / (top - bottom))) if top > bottom else 0.0
+        if self.test.mode == bt.QUICK and percent > bt.START_AT:
+            done = 0.0
+        self.bar.setValue(int(done * 1000))
+        self.bar.setFormat(f"{done * 100:.0f} % of the run ({top:.0f} -> {bottom:.0f} %)")
+        if 0.05 <= done < 1.0:
+            left = seconds * (1 - done) / done
+            parts.append(f"about {bt.hours_text(left / 3600.0)} left")
 
     def stop(self):
         if self.test is not None:
