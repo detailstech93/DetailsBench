@@ -1,6 +1,6 @@
 """MOCKED tests for LinuxAdapter: fake files/env/uname into the REAL adapter code.
 
-Linux detection is unverified on real hardware; these only prove the logic.
+Linux detection: os-release, session type, uname -m and the user id tried on real PCs (2026-12-12); WSL not.
 """
 
 import pytest
@@ -35,8 +35,9 @@ def test_linux_x86_64_desktop():
     assert out['is_wsl'].value is False
     assert out['display_server'].value == 'wayland'
     assert out['app_is_elevated'].value is False
-    # Nothing on Linux claims "detected": all unverified or unavailable
-    assert {f.status for f in out.values()} <= {UNVERIFIED, UNAVAILABLE}
+    # owner 2026-12-12: what read right on real Linux PCs is detected; WSL and emulation stay unverified
+    assert out['os_name'].status == out['display_server'].status == out['native_arch'].status == "detected"
+    assert out['is_wsl'].status == out['x64_emulated'].status == UNVERIFIED
 
 
 def test_linux_aarch64():

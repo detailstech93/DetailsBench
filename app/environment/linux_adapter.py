@@ -11,9 +11,11 @@ from typing import Callable, Dict, List, Mapping, Optional
 from app.environment.adapters import PlatformAdapter, Step, emulation_field
 from app.environment.arch import normalize_arch
 from app.environment.linux_parsers import display_server, is_wsl, parse_os_release
-from app.environment.profile import ProfileField, unavailable, unverified
+from app.environment.profile import ProfileField, detected, unavailable, unverified
 
 NOTE = " (unverified on real hardware)"
+# owner 2026-12-12: os-release, the session type, uname -m and the user id read right on real Linux PCs (GEEKOM and
+# StarLite on Fedora, the Radxa board on Linux ARM): no longer marked "not certain"; WSL and emulation stay so.
 
 
 def _read_text(path: str) -> Optional[str]:
@@ -53,32 +55,32 @@ class LinuxAdapter(PlatformAdapter):
         wsl = is_wsl(self.read_text("/proc/version"), self.env)
         server = display_server(self.env)
         return {
-            "os_name": unverified(name, "/etc/os-release" + NOTE) if name else unavailable("/etc/os-release"),
-            "os_version": (unverified(release["VERSION_ID"], "/etc/os-release" + NOTE)
+            "os_name": detected(name, "/etc/os-release") if name else unavailable("/etc/os-release"),
+            "os_version": (detected(release["VERSION_ID"], "/etc/os-release")
                            if release.get("VERSION_ID") else unavailable("/etc/os-release")),
             "os_build": unavailable("no build number on Linux"),
             "is_wsl": unverified(wsl, "WSL env vars / /proc/version" + NOTE),
             "is_virtual_machine": unavailable("no reliable non-invasive method"),
-            "display_server": (unverified(server, "XDG_SESSION_TYPE / WAYLAND_DISPLAY / DISPLAY" + NOTE)
+            "display_server": (detected(server, "XDG_SESSION_TYPE / WAYLAND_DISPLAY / DISPLAY")
                                if server else unavailable("XDG_SESSION_TYPE")),
         }
 
     def _architecture(self) -> Dict[str, ProfileField]:
         native = normalize_arch(self.machine())
-        source = "uname -m" + NOTE
+        source = "uname -m"
         out = {
             # Python runs natively on Linux (no user-mode x64 emulation assumed)
-            "process_arch": unverified(native, source) if native != "unknown" else unavailable(source),
-            "native_arch": unverified(native, source) if native != "unknown" else unavailable(source),
+            "process_arch": detected(native, source) if native != "unknown" else unavailable(source),
+            "native_arch": detected(native, source) if native != "unknown" else unavailable(source),
         }
         field = emulation_field(native, source)
         if field.status != "unavailable":
-            field = unverified(field.value, source)
+            field = unverified(field.value, source + NOTE)
         out["x64_emulated"] = field
         return out
 
     def _elevation(self) -> Dict[str, ProfileField]:
-        return {"app_is_elevated": unverified(self.euid() == 0, "os.geteuid() == 0" + NOTE)}
+        return {"app_is_elevated": detected(self.euid() == 0, "os.geteuid() == 0")}
 
     def _graphics(self) -> Dict[str, ProfileField]:
         return {
