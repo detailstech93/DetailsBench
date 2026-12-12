@@ -119,3 +119,32 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             f"<title>Battery life - {esc(when)}</title><style>{_fonts()}{STYLE}</style></head>"
             f"<body><main>{body}</main></body></html>")
     return page.replace("src=", "src&#61;")
+
+
+def render_three(runs: List[Mapping], trust: str, pc: Optional[str] = None) -> str:
+    """Owner 2026-12-12: the 3 quick runs in one file, saved by itself after the third: the trusted (or not) life."""
+    good = trust.startswith("Trusted")
+    hours = [r["hours"] for r in runs]
+    mean = sum(hours) / len(hours)
+    rows = "".join(f'<tr><td>{_short_day(r.get("started"))}</td><td class="n">{esc(bt.hours_text(r["hours"]))}</td>'
+                   f'<td class="n">{r["watts"]:.1f} W</td><td class="n">{r["drain_per_hour"]:.1f} %</td>'
+                   f'<td class="n">{_light(r)}</td></tr>' if r.get("watts") else
+                   f'<tr><td>{_short_day(r.get("started"))}</td><td class="n">{esc(bt.hours_text(r["hours"]))}</td>'
+                   f'<td class="n">-</td><td class="n">{r["drain_per_hour"]:.1f} %</td><td class="n">{_light(r)}</td></tr>'
+                   for r in runs)
+    when = (runs[0].get("started") or "").replace("T", " ")[:16]
+    body = ('<div class="card"><div class="row"><div><p class="title">Battery life</p>'
+            f'<p class="sub">{len(runs)} quick runs</p></div>'
+            f'<span class="pill {"ok" if good else "care"}">{"✓ Trusted" if good else "Not trusted"}</span></div>'
+            f'<p class="sub right">{esc(trust)}</p><div class="score">{esc(bt.hours_text(mean))}</div>'
+            '<span class="dir">the average, worked out for the whole battery</span>'
+            f'<p class="sub" style="margin-top:10px">{esc(when)} · {esc(pc or platform.node())}</p></div>'
+            '<details open><summary>The runs</summary><div class="in"><table><tr><th>When</th>'
+            '<th class="n">Battery life</th><th class="n">Power</th><th class="n">Drain an hour</th>'
+            f'<th class="n">Brightness</th></tr>{rows}</table></div></details>'
+            '<p class="foot">DetailsBench · battery test · 95 % to 75 %, 3 runs within 5 % to trust it</p>')
+    page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
+            '<meta name="viewport" content="width=device-width, initial-scale=1">'
+            f"<title>Battery life - 3 runs - {esc(when)}</title><style>{_fonts()}{STYLE}</style></head>"
+            f"<body><main>{body}</main></body></html>")
+    return page.replace("src=", "src&#61;")

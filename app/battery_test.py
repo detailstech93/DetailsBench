@@ -239,7 +239,10 @@ def summarize(lines: List[dict]) -> Optional[dict]:
     above = max((x["t"] for x in samples if x["percent"] > floor), default=first["t"])
     seen |= {x["brightness"] for x in lines if x.get("kind") == "round" and first["t"] <= x.get("t", 0) <= above
              and isinstance(x.get("brightness"), (int, float))}
-    if done and seen and seen != {start.get("brightness")}:
+    taken_out = next((x for x in lines if x.get("kind") == "excluded"), None)
+    if taken_out:                       # owner 2026-12-12: a run kept on disk but out of the count
+        done, why = False, f"taken out of the count: {taken_out.get('why') or ''}"
+    elif done and seen and seen != {start.get("brightness")}:
         every = seen | {start.get("brightness")} - {None}
         done, why = False, f"the screen brightness changed during the run ({min(every)}-{max(every)} %)"
     used_wh = ((first["mwh"] - last["mwh"]) / 1000.0
@@ -274,12 +277,23 @@ def results(data_dir, skip: Optional[Path] = None) -> List[dict]:
     return out
 
 
+def exclude(path, why: str) -> None:
+    """Take a run out of the count without deleting its readings (one line added to its log)."""
+    with open(path, "a", encoding="utf-8") as f:
+        f.write(json.dumps({"kind": "excluded", "why": why}) + "\n")
+
+
+def trusted_runs(found: List[dict]) -> List[dict]:
+    """The runs trust() judges: the last 3 finished quick runs at the newest one's brightness (fewer when not yet 3)."""
+    quick = [r for r in found if r["mode"] == QUICK and r["done"]]
+    return [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:TRUSTED_RUNS] if quick else []
+
+
 def trust(found: List[dict]) -> Optional[str]:
     """The last 3 finished quick runs at one brightness: 'trusted' when their times are within 5 % (CV)."""
-    quick = [r for r in found if r["mode"] == QUICK and r["done"]]
-    if not quick:
+    same = trusted_runs(found)
+    if not same:
         return None
-    same = [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:TRUSTED_RUNS]
     if len(same) < TRUSTED_RUNS:
         return f"{len(same)} of {TRUSTED_RUNS} quick runs: run it {TRUSTED_RUNS - len(same)} more to trust it"
     hours = [r["hours"] for r in same]

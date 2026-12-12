@@ -33,8 +33,8 @@ def drain(start=96.0, per_sample=0.5, full=50000, plugged_at=None):
 def make(tmp_path, mode, read, **kw):
     clock = Clock()
     return bt.BatteryTest(tmp_path, mode, read=read, work=lambda: 2.0, clock=clock, wait=clock.wait,
-                          now=lambda: datetime(2026, 12, 8, 9, 0), awake=nullcontext,
-                          **dict({"light": lambda: 40, "adaptive": lambda: False}, **kw))
+                          awake=nullcontext, **dict({"light": lambda: 40, "adaptive": lambda: False,
+                                                     "now": lambda: datetime(2026, 12, 8, 9, 0)}, **kw))
 
 
 def test_problems_before_start(tmp_path):
@@ -140,9 +140,14 @@ def test_dialog_writes_the_report(tmp_path):
     from app.ui.battery_dialog import BatteryDialog
     QApplication.instance() or QApplication([])
     make(tmp_path, bt.QUICK, drain()).run()
-    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()))
+    asked = []
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()),
+                        save_as=lambda start: asked.append(start) or str(tmp_path / "mine.html"))
     path = box.report_path()
-    assert path.exists() and "Battery life" in path.read_text(encoding="utf-8")
+    assert path == tmp_path / "mine.html" and "Battery life" in path.read_text(encoding="utf-8")
+    assert asked[0].endswith(".html") and box.report_btn.text() == "Save report..."
+    box.save_as = lambda start: ""                       # cancelled: nothing written
+    assert box.report_path() is None
 
 
 def _quick(hours, b=40):
@@ -269,3 +274,34 @@ def test_automatic_brightness_is_found_on_each_system(tmp_path):
     assert bt.adaptive_brightness("darwin") is None
     out = make(tmp_path, bt.QUICK, drain(), adaptive=lambda: True).problems()
     assert out == [bt.ADAPTIVE]
+
+
+
+def test_a_run_taken_out_keeps_its_readings_but_not_its_place(tmp_path):
+    """Owner 2026-12-12: today's run (the screen dimmed) out of the count; its log stays on disk."""
+    make(tmp_path, bt.QUICK, drain()).run()
+    log, = bt.folder(tmp_path).glob("battery_*.jsonl")
+    bt.exclude(log, "the screen dimmed mid run")
+    r, = bt.results(tmp_path)
+    assert not r["done"] and "taken out of the count" in r["why"] and bt.trust([r]) is None
+    assert log.exists()
+
+
+def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
+    """Owner 2026-12-12: one run saves no report; the third saves one file, 'Trusted' or 'Not trusted'."""
+    from datetime import datetime as dt
+    from PySide6.QtWidgets import QApplication
+    from app.ui.battery_dialog import BatteryDialog
+    QApplication.instance() or QApplication([])
+    for i in range(2):
+        make(tmp_path, bt.QUICK, drain(), now=lambda i=i: dt(2026, 12, 8, 9 + i, 0)).run()
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain(), now=lambda: dt(2026, 12, 8, 12, 0)))
+    assert box.save_three() is None and not list(tmp_path.rglob("*.html"))     # 2 runs: nothing saved
+    box.start()
+    box.thread.join(10)
+    box.tick()
+    saved, = tmp_path.rglob("battery_3runs_*.html")
+    page = saved.read_text(encoding="utf-8")
+    assert "Trusted" in page and "3 quick runs" in page and page.count("<tr><td>") == 3
+    assert "report is saved" in box.state.text()
+    assert "<script" not in page and "http" not in page

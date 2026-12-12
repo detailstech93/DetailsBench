@@ -7,7 +7,7 @@ from typing import Optional
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import (
-    QButtonGroup, QDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton, QRadioButton,
+    QButtonGroup, QDialog, QFileDialog, QHBoxLayout, QLabel, QListWidget, QMessageBox, QProgressBar, QPushButton, QRadioButton,
     QVBoxLayout,
 )
 
@@ -29,7 +29,7 @@ def result_line(r: dict) -> str:
 
 
 class BatteryDialog(QDialog):
-    def __init__(self, parent=None, data_dir=None, make=bt.BatteryTest):
+    def __init__(self, parent=None, data_dir=None, make=bt.BatteryTest, save_as=None, opener=None):
         super().__init__(parent)
         self.setWindowTitle("Battery test")
         self.data_dir, self.make = data_dir, make
@@ -101,7 +101,11 @@ class BatteryDialog(QDialog):
         layout.addWidget(self.list, 1)
         row = QHBoxLayout()
         row.addStretch(1)
-        self.report_btn = QPushButton("Open report")
+        # owner 2026-12-12: one run's report only when asked; the 3 runs' report is saved by itself
+        self.save_as = save_as or (lambda start: QFileDialog.getSaveFileName(
+            self, "Save the battery report", start, "HTML report (*.html)")[0])
+        self.opener = opener
+        self.report_btn = QPushButton("Save report...")
         self.report_btn.setProperty("look", "outline")
         self.report_btn.clicked.connect(self.open_report)
         row.addWidget(self.report_btn)
@@ -138,13 +142,7 @@ class BatteryDialog(QDialog):
         self.report_btn.setEnabled(bool(found))
         self.library_btn.setEnabled(bool(found))
 
-    def report_path(self) -> Optional[Path]:
-        """Write the chosen run's report (plan 3.4) into the reports folder; its path."""
-        row = self.list.currentRow()
-        if not 0 <= row < len(self.found):
-            return None
-        from app import battery_report
-        r = self.found[row]
+    def _reports(self) -> Path:
         try:
             from app.ui import reports_folder
             out = reports_folder.folder(self.parent()) if self.parent() is not None else None
@@ -152,7 +150,30 @@ class BatteryDialog(QDialog):
             out = None
         out = Path(out) if out else bt.folder(self.data_dir)
         out.mkdir(parents=True, exist_ok=True)
-        path = out / (Path(r["file"]).stem + ".html")
+        return out
+
+    def save_three(self) -> Optional[Path]:
+        """After a quick run ends: with 3 finished at one brightness, their one report, trusted or not."""
+        runs = bt.trusted_runs(self.found)
+        if len(runs) < bt.TRUSTED_RUNS:
+            return None
+        from app import battery_report
+        path = self._reports() / ("battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", "") + ".html")
+        path.write_text(battery_report.render_three(runs, bt.trust(self.found)), encoding="utf-8")
+        return path
+
+    def report_path(self, path: Optional[Path] = None) -> Optional[Path]:
+        """Write the chosen run's report (plan 3.4); its path (asked where when not given)."""
+        row = self.list.currentRow()
+        if not 0 <= row < len(self.found):
+            return None
+        from app import battery_report
+        r = self.found[row]
+        if path is None:
+            chosen = self.save_as(str(self._reports() / (Path(r["file"]).stem + ".html")))
+            if not chosen:
+                return None
+            path = Path(chosen)
         path.write_text(battery_report.render(r, bt.read_log(bt.folder(self.data_dir) / r["file"]),
                                               bt.trust(self.found), others=self.found), encoding="utf-8")
         return path
@@ -192,7 +213,7 @@ class BatteryDialog(QDialog):
         if path is not None:
             from PySide6.QtCore import QUrl
             from PySide6.QtGui import QDesktopServices
-            QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+            (self.opener or (lambda p: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))))(path)
 
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()
@@ -225,6 +246,10 @@ class BatteryDialog(QDialog):
             self.state.setText(f"Ended: {s.get('ended') or 'stopped'}.")
             self.bar.setVisible(False)
             self.show_results()
+            if s.get("ended") == bt.REACHED and self.test.mode == bt.QUICK:
+                saved = self.save_three()
+                if saved is not None:
+                    self.state.setText(f"Ended: {s['ended']}. The 3 runs' report is saved: {saved}")
             return
         seconds = int(self.clock() - self.t0) if self.t0 is not None else int(s["seconds"])
         running = f"Running {seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
