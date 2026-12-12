@@ -338,6 +338,10 @@ def summarize(lines: List[dict]) -> Optional[dict]:
     else:
         done = end is None or end.get("reason") not in ("stopped", "the charger was plugged in")
         why = "ran until the laptop shut down" if end is None else end.get("reason")
+        # owner 2026-12-12 (a run hard to do again): the system closing the app as it powers off at the last few %
+        # (UPower's action at 2 %) is the end of the battery, not the owner's stop
+        if end is not None and end.get("reason") == "stopped" and last["percent"] <= 5:
+            done, why = True, f"ran until the laptop shut down (the app was closed at {last['percent']:.0f} %)"
     # the screen dimmed or brightened by itself (owner 2026-12-12): not the same test; runs before this have none
     # a full run: below 20 % a system's battery saver may dim the screen on its own (Windows' default)
     floor = 20.0 if mode != QUICK else 0.0

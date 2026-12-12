@@ -384,3 +384,19 @@ def test_the_power_saver_on_kde_and_during_the_run_on_any_desktop(tmp_path):
     assert r["saver_at"] is not None and r["saver_read"]
     from app import battery_report
     assert "turned on by the system at" in battery_report.render(r, [])
+
+
+def test_a_full_run_closed_by_the_system_at_the_end_still_counts(tmp_path):
+    """Owner 2026-12-12: the full run is hard to do again: closed as the laptop powers off (2 %) is not a stop."""
+    def line(**kw):
+        return dict(kw)
+    start = line(kind="start", mode=bt.FULL, started="2026-12-13T09:00:00", brightness=44, full_mwh=36000,
+                 design_mwh=37000, work=bt.EVERYDAY)
+    samples = [line(kind="sample", t=60.0 * n, percent=100 - n, mwh=360.0 * (100 - n), rate_mw=6500.0,
+                    brightness=44) for n in range(99)]                  # 100 % down to 2 %
+    r = bt.summarize([start, *samples, line(kind="end", t=5940.0, reason="stopped")])
+    assert r["done"] and "shut down" in r["why"]
+    r = bt.summarize([start, *samples[:50], line(kind="end", t=2940.0, reason="stopped")])
+    assert not r["done"] and r["why"] == "stopped"                      # stopped at 51 %: the owner's stop
+    r = bt.summarize([start, *samples])                                 # no end line: killed by the power off
+    assert r["done"] and r["why"] == "ran until the laptop shut down" and abs(r["hours"] - 98 / 60) < 0.01

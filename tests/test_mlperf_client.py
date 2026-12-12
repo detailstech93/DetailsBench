@@ -145,9 +145,10 @@ def test_mlperf_has_its_own_report_section():
     assert _mlperf_section({"runs": []}) == ""
 
 
-def test_windows_arm_hides_mlperf_client():
+def test_windows_arm_hides_mlperf_client(monkeypatch):
     # owner, 2026-10-22: its ARM64 build has Qualcomm NPU configs only
     from app.install.plans import Host
+    monkeypatch.setattr(mlperf_client, "mlperf_path", lambda: None)     # not this PC's install or graphics card
     w = mlperf_client.MlperfClientWorkload(exe=None)
     assert "Qualcomm NPU" in w.system_blocks(Host("windows", "arm64"))
     assert w.system_blocks(Host("windows", "x64")) is None
