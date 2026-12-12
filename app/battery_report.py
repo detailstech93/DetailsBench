@@ -104,6 +104,9 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             ("Energy, two ways", f"{result['used_wh']:.2f} Wh from the drain read every {bt.SAMPLE_SECONDS} s, "
              f"{result['gauge_wh']:.2f} Wh from the charge (1 % steps)"
              if result.get("gauge_wh") and result.get("used_wh") and result.get("work") == bt.EVERYDAY else "-"),
+            ("Battery voltage", f"{result['volts']:.2f} V on average "
+             f"({result['volts_range'][0]:.2f} V at the start, {result['volts_range'][1]:.2f} V at the end)"
+             if result.get("volts") and result.get("volts_range") else "not read"),
             ("Battery wear", f"{result['wear_percent']:.0f} % (full charge against its design)"
              if result.get("wear_percent") is not None else "not read"),
             ("Screen brightness", f"{result['brightness']} % (not measured in nits)"

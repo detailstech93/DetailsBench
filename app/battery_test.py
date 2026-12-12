@@ -170,7 +170,7 @@ class BatteryTest:
                 if t >= next_sample:
                     s = self.read() or {}
                     self._write(f, {"kind": "sample", "t": round(t, 1), "percent": s.get("percent"),
-                                    "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw"),
+                                    "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw"), "volts": s.get("volts"),
                                     "brightness": None if sys.platform == "win32" else self.light()})
                     self.status.update(percent=s.get("percent"), seconds=t,
                                        watts=s["rate_mw"] / 1000.0 if s.get("rate_mw") else None)
@@ -266,6 +266,7 @@ def summarize(lines: List[dict]) -> Optional[dict]:
     used_wh = ((first["mwh"] - last["mwh"]) / 1000.0
                if isinstance(first.get("mwh"), (int, float)) and isinstance(last.get("mwh"), (int, float)) else None)
     rates = [x["rate_mw"] for x in samples if x.get("rate_mw")]
+    volts = [x["volts"] for x in samples if isinstance(x.get("volts"), (int, float))]
     watts = used_wh / hours if used_wh else (statistics.median(rates) / 1000.0 if rates else None)
     gauge_wh = used_wh
     if work == EVERYDAY and len(rates) == len(samples):
@@ -292,6 +293,9 @@ def summarize(lines: List[dict]) -> Optional[dict]:
             "round_seconds": statistics.median(rounds) if rounds else None,
             "wear_percent": 100.0 * (1 - start["full_mwh"] / design) if design and start.get("full_mwh") else None,
             "brightness": start.get("brightness"), "work": work, "gauge_wh": gauge_wh,
+            # owner 2026-12-12: the voltage explains the two energies (a charge-only gauge counts at the rated volts)
+            "volts": statistics.mean(volts) if volts else None,
+            "volts_range": (volts[0], volts[-1]) if volts else None,
             "parts": {k: statistics.median(v) for k, v in parts.items()},
             "slower_percent": 100.0 * (rounds[-1] / rounds[0] - 1) if len(rounds) >= 2 and rounds[0] else None}
 

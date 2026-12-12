@@ -26,7 +26,8 @@ def drain(start=96.0, per_hour=60.0, full=50000, plugged_at=None):
         state["n"] += 1
         pct = start - per_hour * bt.SAMPLE_SECONDS / 3600.0 * max(0, n - 1)        # the first read is the start
         return {"percent": pct, "mwh": full * pct / 100, "full_mwh": full, "design_mwh": 60000,
-                "rate_mw": full * per_hour / 100.0, "discharging": plugged_at is None or n < plugged_at}
+                "rate_mw": full * per_hour / 100.0, "discharging": plugged_at is None or n < plugged_at,
+                "volts": round(7.4 + pct / 100.0, 3)}
     return read
 
 
@@ -55,6 +56,10 @@ def test_quick_run_ends_at_75_and_works_out_the_whole_battery(tmp_path):
     assert abs(r["drain_per_hour"] - 60) < 0.01 and abs(r["watts"] - 30) < 0.01
     assert abs(r["hours"] - 50 / 30) < 0.01 and abs(r["wear_percent"] - 100 * (1 - 50000 / 60000)) < 0.01
     assert r["rounds"] >= 2 and r["round_seconds"] == 2.0
+    assert 8.15 <= r["volts"] <= 8.35 and r["volts_range"][0] > r["volts_range"][1]     # higher when fuller
+    from app import battery_report
+    page = battery_report.render(r, [])
+    assert "V on average" in page
 
 
 def test_charger_in_or_stop_is_not_a_result_and_full_survives_a_shutdown(tmp_path):
@@ -91,7 +96,8 @@ def test_battery_state_adds_batteries_and_linux_reader(monkeypatch):
     assert s["percent"] == 50 and s["rate_mw"] == 8000 and s["mwh"] == 30000 and s["design_mwh"] == 67000
     assert battery.state(batteries=lambda: []) is None
     files = {"/p/BAT0/status": "Discharging", "/p/BAT0/energy_now": "30000000", "/p/BAT0/energy_full": "60000000",
-             "/p/BAT0/energy_full_design": "70000000", "/p/BAT0/power_now": "9000000", "/p/BAT0/capacity": "50"}
+             "/p/BAT0/energy_full_design": "70000000", "/p/BAT0/power_now": "9000000", "/p/BAT0/capacity": "50",
+             "/p/BAT0/voltage_now": "8106000"}
 
     def read(path):
         path = path.replace("\\", "/")
@@ -101,7 +107,10 @@ def test_battery_state_adds_batteries_and_linux_reader(monkeypatch):
     monkeypatch.setattr(battery.glob, "glob", lambda pattern: ["/p/BAT0"])
     b, = battery._linux_batteries("/p", read)
     assert b["capacity_mwh"] == 30000 and b["full_mwh"] == 60000 and b["design_mwh"] == 70000
-    assert b["rate_mw"] == 9000 and b["discharging"]
+    assert b["rate_mw"] == 9000 and b["discharging"] and b["volts"] == 8.106
+    del files["/p/BAT0/voltage_now"]                    # owner 2026-12-12: the voltage is kept with each reading
+    assert battery._linux_batteries("/p", read)[0]["volts"] is None
+    assert battery.state(batteries=lambda: [dict(b, volts=8.1)])["volts"] == 8.1
 
 
 def test_dialog_runs_a_quick_test_and_lists_it(tmp_path):

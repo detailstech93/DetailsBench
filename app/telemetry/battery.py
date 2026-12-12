@@ -70,7 +70,8 @@ def _linux_batteries(root: str = PSU_ROOT, read: Callable[[str], str] = None) ->
         out.append({"discharging": state == "Discharging", "capacity_mwh": capacity,
                     "rate_mw": watts * 1000.0 if watts else None, "full_mwh": energy("energy_full", "charge_full"),
                     "design_mwh": energy("energy_full_design", "charge_full_design"),
-                    "relative": capacity is None, "percent": percent})
+                    "relative": capacity is None, "percent": percent,
+                    "volts": num(bat, "voltage_now") / 1e6 if num(bat, "voltage_now") else None})
     return out
 
 
@@ -94,7 +95,8 @@ def state(platform_name: str = sys.platform, batteries: Optional[Callable[[], li
         shown = [b.get("percent") if b.get("percent") is not None else b.get("capacity_mwh") for b in found]
         percent = sum(shown) / len(shown) if all(isinstance(v, (int, float)) for v in shown) else None
     rates = [abs(b["rate_mw"]) for b in found if b.get("discharging") and b.get("rate_mw")]
-    return {"percent": round(percent, 2) if percent is not None else None, "mwh": mwh, "full_mwh": full,
+    volts = [b["volts"] for b in found if b.get("volts")]
+    return {"volts": round(sum(volts) / len(volts), 3) if volts else None, "percent": round(percent, 2) if percent is not None else None, "mwh": mwh, "full_mwh": full,
             "design_mwh": total("design_mwh"), "rate_mw": sum(rates) if rates else None,
             "discharging": any(b.get("discharging") for b in found)}
 
@@ -197,7 +199,8 @@ def _windows_batteries() -> list:
                             "rate_mw": None if status.rate == _UNKNOWN_RATE else status.rate,
                             "full_mwh": info.full if has_info and info.full else None,
                             "design_mwh": info.designed if has_info and info.designed else None,
-                            "relative": bool(has_info and info.capabilities & _BATTERY_CAPACITY_RELATIVE)})
+                            "relative": bool(has_info and info.capabilities & _BATTERY_CAPACITY_RELATIVE),
+                            "volts": status.voltage / 1000.0 if status.voltage not in (0, 0xFFFFFFFF) else None})
             finally:
                 k32.CloseHandle(handle)
     finally:
