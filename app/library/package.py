@@ -248,10 +248,10 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
     from app.library.attribution import attribute
     if not hw.get("unit_id"):
         return None, "the laptop's parts could not be read"
-    quick = [r for r in found if r["mode"] == bt.QUICK and r["done"]]
-    full = [r for r in found if r["mode"] == bt.FULL and r["done"]]
-    if quick and (bt.trust(found) or "").startswith("Trusted"):
-        runs = [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:bt.TRUSTED_RUNS]
+    # owner 2026-12-12: only the everyday test; the old idle runs never go to the library
+    full = [r for r in found if r["mode"] == bt.FULL and r["done"] and r.get("work") == bt.EVERYDAY]
+    if (bt.trust(found) or "").startswith("Trusted"):
+        runs = bt.trusted_runs(found)
         test_id, name = "battery_quick", "Battery life (quick, 95 to 75 %)"
     elif full:
         runs, test_id, name = full[:1], "battery_full", "Battery life (full, until it shuts down)"
@@ -260,7 +260,8 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
     hours = [r["hours"] for r in runs]
     mean = statistics.mean(hours)
     cv = 100.0 * statistics.stdev(hours) / mean if len(hours) > 1 else None
-    settings = {"brightness_percent": runs[0].get("brightness"), "round_seconds": bt.ROUND_SECONDS}
+    settings = {"brightness_percent": runs[0].get("brightness"), "round_seconds": bt.ROUND_SECONDS,
+                "work": bt.EVERYDAY}
     attr = attribute(test_id, "battery", hw)
     if not attr["library"]:
         return None, attr["why_not"]
@@ -274,7 +275,7 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
         "pc": {"unit_id": hw["unit_id"], "device": hw.get("device"), "os": hw.get("os"),
                "system_key": (system_part(hw) or {}).get("part_key")},
         "session": session,
-        "test": {"id": test_id, "name": name, "group": "battery", "version": "1", "unit": "h", "settings": settings,
+        "test": {"id": test_id, "name": name, "group": "battery", "version": "2", "unit": "h", "settings": settings,
                  "fingerprint": fingerprint_of(test_id, settings)},
         "attribution": attr,
         "run": {"battery": {k: runs[0].get(k) for k in ("watts", "drain_per_hour", "wear_percent", "round_seconds",
