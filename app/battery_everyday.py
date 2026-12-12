@@ -115,7 +115,11 @@ def make_window(parent=None):
         def _next(self):
             self.timer.stop()
             if not self.steps:
-                self.label.setText("Idle until the next round")
+                # owner 2026-12-12: the video's last frame looked like a hang; idle shows the typed document (still,
+                # like reading it), and the label says what comes next
+                self.stack.setCurrentWidget(self.text)
+                self.label.setText("Round done: compressing files, then idle (the screen stays still) "
+                                   "until the next round starts, every 10 minutes")
                 self.done(dict(self.parts))
                 return
             self.name, self.gen = self.steps.pop(0)
