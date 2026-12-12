@@ -232,8 +232,8 @@ def test_battery_report_says_first_time(tmp_path):
 
 def test_a_screen_that_dims_by_itself_is_not_a_result(tmp_path):
     """Owner 2026-12-12 (Fedora GNOME): the screen dimmed from 44 to 30 % mid run; the run is not the same test."""
-    seen = iter([44, 44, 44] + [30] * 200)
-    test = make(tmp_path, bt.QUICK, drain(), light=lambda: next(seen))
+    calls = []
+    test = make(tmp_path, bt.QUICK, drain(), light=lambda: calls.append(1) or (44 if len(calls) <= 3 else 30))
     test.run()
     r, = bt.results(tmp_path)
     assert not r["done"] and "brightness changed" in r["why"] and "30-44" in r["why"]
