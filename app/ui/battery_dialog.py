@@ -202,7 +202,7 @@ class BatteryDialog(QDialog):
         return {"environment": profile.to_dict() if profile is not None else {},
                 "items": conditions.check(battery=lambda: None)}
 
-    def add_to_library(self, ask=None, capture=None) -> str:
+    def add_to_library(self, ask=None, capture=None, in_background=None) -> str:
         """Plan 3.4: asks every time (owner 2026-11-17: never write to the library without a yes)."""
         from app.library import package as pk, store, sync
         ask = ask or (lambda text: QMessageBox.question(self, "Battery test", text) == QMessageBox.Yes)
@@ -219,7 +219,17 @@ class BatteryDialog(QDialog):
         if not ask(text):
             return ""
         store.to_outbox(Path(self.data_dir) / sync.OUTBOX, [pkg])
-        return self._say(sync.send_waiting(Path(self.data_dir)))
+        data = Path(self.data_dir)
+        self._say("Adding to the results library...")
+
+        def work():                     # owner 2026-12-12: a NAS share can be slow: never on the window's thread
+            try:
+                text = sync.send_waiting(data)
+            except Exception as e:
+                text = f"Not sent: {e}"
+            self.on_screen.emit(lambda: self._say(text))
+        (in_background or (lambda fn: threading.Thread(target=fn, name="battery-library", daemon=True).start()))(work)
+        return self.state.text()
 
     def _say(self, text: str) -> str:
         self.state.setText(text)

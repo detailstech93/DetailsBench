@@ -307,14 +307,24 @@ class LibraryTab(QWidget):
         self.refresh(text)              # also turns Refresh and Add earlier back on when a folder is chosen
 
     def add_earlier(self) -> None:
+        if self._reading:
+            return
         w = self.window
-        try:
-            hw = getattr(getattr(w, "environment_profile", None), "hardware", None)
-            text = sync.add_earlier(w.db, self._data(), getattr(w.automation_panel, "output_root", None), hw)
-        except Exception as e:
-            logger.exception("Results library: earlier sessions not added")
-            text = f"Not added: {e}"
-        self.refresh(text)
+        hw = getattr(getattr(w, "environment_profile", None), "hardware", None)
+        data, runs = self._data(), getattr(w.automation_panel, "output_root", None)
+        self._reading = True
+        for b in (self.choose, self.send_now, self.earlier, self.reload):
+            b.setEnabled(False)
+        self.status.setText("Adding earlier sessions to the results library...")
+
+        def work():                     # owner 2026-12-12: the NAS share can be slow: away from the window
+            try:
+                text = sync.add_earlier(w.db, data, runs, hw)
+            except Exception as e:
+                logger.exception("Results library: earlier sessions not added")
+                text = f"Not added: {e}"
+            self.sent.emit(text)
+        self.in_background(work)
 
     # ── the library by part ──
     def load(self) -> None:

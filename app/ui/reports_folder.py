@@ -24,7 +24,7 @@ def default_folder(window) -> Optional[Path]:
     return Path(root).parent / "reports" if root else None
 
 
-def saved_folder(window) -> Optional[Path]:
+def saved_folder(window, check: bool = False) -> Optional[Path]:
     """The folder picked earlier, or None (never picked, or the setting is not a usable path)."""
     from app.paths import load_settings
     try:
@@ -34,13 +34,15 @@ def saved_folder(window) -> Optional[Path]:
     if not (isinstance(value, str) and value.strip() and Path(value).is_absolute()):
         return None
     path = Path(value)
+    if not check:                       # shown on screens: no disk look (a busy NAS share can hold the window)
+        return path
     # owner 2026-12-12: a folder on a NAS share that is not mounted now: the default folder until it is back
     return path if path.is_dir() or path.parent.is_dir() else None
 
 
 def folder(window) -> Optional[Path]:
     """Where the next report goes (never asks)."""
-    return saved_folder(window) or default_folder(window)
+    return saved_folder(window, check=True) or default_folder(window)
 
 
 def choose(window, always: bool = False) -> Optional[Path]:

@@ -359,7 +359,8 @@ def test_the_reports_folder_is_asked_once(tmp_path, monkeypatch):
     shutil.rmtree(tmp_path / "My reports")
     from app.paths import save_setting
     save_setting(tmp_path, reports_folder.SETTINGS_KEY, str(tmp_path / "share" / "Reports"))
-    assert reports_folder.saved_folder(window) is None and reports_folder.folder(window) == tmp_path / "reports"
+    assert reports_folder.saved_folder(window, check=True) is None and reports_folder.folder(window) == tmp_path / "reports"
+    assert reports_folder.saved_folder(window) == tmp_path / "share" / "Reports"     # shown as picked, no disk look
 
 
 def test_the_page_follows_each_test_of_the_plan():

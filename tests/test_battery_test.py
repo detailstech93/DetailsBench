@@ -193,7 +193,8 @@ def test_add_to_library_asks_first(tmp_path, monkeypatch):
     sent = []
     monkeypatch.setattr(sync, "send_waiting", lambda d: sent.append(d) or "1 result(s) added to the library.")
     assert box.add_to_library(ask=lambda text: False, capture=lambda: HW) == "" and not sent
-    assert box.add_to_library(ask=lambda text: "Battery life" in text, capture=lambda: HW).startswith("1 result")
+    assert box.add_to_library(ask=lambda text: "Battery life" in text, capture=lambda: HW,
+                              in_background=lambda fn: fn()).startswith("1 result")
     assert list((tmp_path / sync.OUTBOX).rglob("*.json"))
 
 
