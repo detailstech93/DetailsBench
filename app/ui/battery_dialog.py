@@ -47,7 +47,7 @@ class BatteryDialog(QDialog):
         layout.addWidget(head)
         intro = QLabel(f"How long this laptop lasts in everyday use: every {bt.ROUND_SECONDS // 60} minutes the "
                        "same round of work in the app's own window (typing a document, reading web pages, a 1080p "
-                       "video, a short build, all offline), then idle until the next round. A faster laptop "
+                       "video, compressing files, all offline), then idle until the next round. A faster laptop "
                        f"finishes its round sooner. The battery is read every {bt.SAMPLE_SECONDS} s.")
         intro.setWordWrap(True)
         intro.setProperty("look", "sub")

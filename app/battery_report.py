@@ -90,7 +90,7 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
              + (f", {result['used_wh']:.1f} Wh" if result.get("used_wh") else "")),
             ("Average power", f"{result['watts']:.1f} W" if result.get("watts") else "not read"),
             ("Drain", f"{result['drain_per_hour']:.1f} % an hour"),
-            ("Work", "Everyday: writing, web pages, 1080p video, a short build, then idle" if result.get("work") ==
+            ("Work", "Everyday: writing, web pages, 1080p video, compressing files, then idle" if result.get("work") ==
              bt.EVERYDAY else "Idle with a 4 s round (old test: not everyday use)"),
             ("Rounds of work", f"{result['rounds']}, one every {bt.ROUND_SECONDS // 60} min"
              + (f", {result['round_seconds']:.0f} s each (middle)" if result.get("round_seconds") else "")),

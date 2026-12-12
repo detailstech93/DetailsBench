@@ -11,8 +11,7 @@ def test_the_round_is_the_same_on_every_pc_and_offline(tmp_path):
     assert page == ed.page_html(0) and page != ed.page_html(1)
     assert "http" not in page and "src=" not in page                # nothing from the internet
     assert ed.CLIP.is_file() and ed.CLIP.stat().st_size > 1_000_000  # our own 1080p clip is in the app
-    (tmp_path / "a.py").write_text("x = 1" + chr(10), encoding="utf-8")
-    assert ed.build(tmp_path, times=2) >= 0
+    assert ed.compress(loops=1) >= 0
 
 
 def test_gui_round_runs_on_the_screen_and_then_builds():
@@ -24,7 +23,7 @@ def test_gui_round_runs_on_the_screen_and_then_builds():
             done({"writing": 1.0, "web": 2.0, "video": 3.0})
     work = ed.GuiRound(Window(), post=lambda fn: fn(), build_part=lambda: 0.5)
     out = work()
-    assert out["writing"] == 1.0 and out["build"] == 0.5 and out["seconds"] >= 0 and ran
+    assert out["writing"] == 1.0 and out["compress"] == 0.5 and out["seconds"] >= 0 and ran
 
 
 def test_whole_rounds_and_the_drain_added_up(tmp_path):

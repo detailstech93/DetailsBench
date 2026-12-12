@@ -8,7 +8,8 @@ One round, in the app's own window on the screen, the same fixed amount on every
 - writing: a fixed text typed at a person's pace into a text window, a heading and a bold line each paragraph;
 - web: our own pages (text, drawings, styles, a little script) in Chromium (Qt WebEngine), scrolled like reading;
 - video: our own 1080p H.264 clip (app/assets/everyday/clip.mp4, scripts/make_everyday_clip.py), played for a minute;
-- build: the app's own Python files compiled in memory (no file written).
+- compress: the same 6 MB compressed, checked and hashed (C code in zlib/hashlib: the same work on every Python;
+  compiling Python files was 4x slower on Python 3.15 than 3.10, 2026-12-12, so not the same work on every PC).
 No other program is started and nothing is typed into any other window.
 """
 
@@ -25,7 +26,7 @@ PAGES = 6
 PAGE_SECONDS = 20
 VIDEO_SECONDS = 60
 TYPE_PER_SECOND = 7.5           # a steady typist: about 90 words a minute with pauses
-BUILD_TIMES = 120               # about 20 s on a fast laptop, 40 s on a small one
+COMPRESS_LOOPS = 600            # about 40 s on a small laptop (StarLite: 60 loops took 3.9 s), 10-15 s on a fast one
 
 _WORDS = ("battery screen laptop morning report meeting project notes design budget team review email update "
           "schedule client results draft summary chart office planning travel weekly idea") .split()
@@ -62,15 +63,10 @@ def page_html(n: int, seed: int = 3) -> str:
             "1000)</script></body></html>")
 
 
-def build(app_dir: Optional[Path] = None, times: int = BUILD_TIMES) -> float:
-    """Compile the app's own Python files in memory, a fixed amount: the seconds it took."""
-    app_dir = app_dir or Path(__file__).resolve().parent
-    sources = [(str(p), p.read_text(encoding="utf-8")) for p in sorted(app_dir.rglob("*.py"))]
-    start = time.perf_counter()
-    for _ in range(times):
-        for name, text in sources:
-            compile(text, name, "exec", dont_inherit=True, optimize=0)
-    return time.perf_counter() - start
+def compress(loops: int = COMPRESS_LOOPS) -> float:
+    """The fixed compress-and-hash work (app.battery_test.work_round): the seconds it took."""
+    from app.battery_test import work_round
+    return work_round(loops)
 
 
 def make_window(parent=None):
@@ -174,9 +170,9 @@ def make_window(parent=None):
 
 class GuiRound:
     """work() for BatteryTest from its own thread: runs the round in the window (on the screen's thread) and waits;
-    then the build part in this thread. Returns the round's seconds and each part's."""
+    then the compress part in this thread. Returns the round's seconds and each part's."""
 
-    def __init__(self, window, post: Callable[[Callable[[], None]], None], build_part: Callable[[], float] = build,
+    def __init__(self, window, post: Callable[[Callable[[], None]], None], build_part: Callable[[], float] = compress,
                  timeout: float = 540.0):
         self.window, self.post, self.build_part, self.timeout = window, post, build_part, timeout
 
@@ -191,6 +187,6 @@ class GuiRound:
         self.post(lambda: self.window.run(done))
         if not finished.wait(self.timeout):
             got["timed_out"] = 1.0
-        got["build"] = self.build_part()
+        got["compress"] = self.build_part()
         got["seconds"] = time.perf_counter() - start
         return got
