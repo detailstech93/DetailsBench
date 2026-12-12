@@ -153,8 +153,13 @@ class BatteryDialog(QDialog):
             out = reports_folder.folder(self.parent()) if self.parent() is not None else None
         except Exception:
             out = None
-        out = Path(out) if out else bt.folder(self.data_dir)
-        out.mkdir(parents=True, exist_ok=True)
+        here = bt.folder(self.data_dir)
+        out = Path(out) if out else here
+        try:
+            out.mkdir(parents=True, exist_ok=True)
+        except OSError:                 # owner 2026-12-12: the reports folder on a NAS share that was not mounted
+            out = here
+            out.mkdir(parents=True, exist_ok=True)
         return out
 
     def save_three(self) -> Optional[Path]:
@@ -163,8 +168,15 @@ class BatteryDialog(QDialog):
         if len(runs) < bt.TRUSTED_RUNS:
             return None
         from app import battery_report
-        path = self._reports() / ("battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", "") + ".html")
-        path.write_text(battery_report.render_three(runs, bt.trust(self.found)), encoding="utf-8")
+        name = "battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", "") + ".html"
+        page = battery_report.render_three(runs, bt.trust(self.found))
+        path = self._reports() / name
+        try:
+            path.write_text(page, encoding="utf-8")
+        except OSError:                 # the chosen folder went away while writing: keep it with the app's data
+            path = bt.folder(self.data_dir) / name
+            path.write_text(page, encoding="utf-8")
+        self._open(path)                # owner 2026-12-12: it is saved and opened, not only saved
         return path
 
     def report_path(self, path: Optional[Path] = None) -> Optional[Path]:
@@ -213,12 +225,15 @@ class BatteryDialog(QDialog):
         self.state.setText(text)
         return text
 
+    def _open(self, path: Path):
+        from PySide6.QtCore import QUrl
+        from PySide6.QtGui import QDesktopServices
+        (self.opener or (lambda p: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))))(path)
+
     def open_report(self):
         path = self.report_path()
         if path is not None:
-            from PySide6.QtCore import QUrl
-            from PySide6.QtGui import QDesktopServices
-            (self.opener or (lambda p: QDesktopServices.openUrl(QUrl.fromLocalFile(str(p)))))(path)
+            self._open(path)
 
     def running(self) -> bool:
         return self.thread is not None and self.thread.is_alive()

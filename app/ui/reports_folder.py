@@ -31,7 +31,11 @@ def saved_folder(window) -> Optional[Path]:
         value = load_settings(window.frame_panel.data_dir)[0].get(SETTINGS_KEY)
     except Exception:
         return None
-    return Path(value) if isinstance(value, str) and value.strip() and Path(value).is_absolute() else None
+    if not (isinstance(value, str) and value.strip() and Path(value).is_absolute()):
+        return None
+    path = Path(value)
+    # owner 2026-12-12: a folder on a NAS share that is not mounted now: the default folder until it is back
+    return path if path.is_dir() or path.parent.is_dir() else None
 
 
 def folder(window) -> Optional[Path]:

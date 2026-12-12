@@ -306,7 +306,9 @@ def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
     QApplication.instance() or QApplication([])
     for i in range(2):
         make(tmp_path, bt.QUICK, drain(), now=lambda i=i: dt(2026, 12, 8, 9 + i, 0)).run()
-    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain(), now=lambda: dt(2026, 12, 8, 12, 0)))
+    opened = []
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain(), now=lambda: dt(2026, 12, 8, 12, 0)),
+                        opener=opened.append)
     assert box.save_three() is None and not list(tmp_path.rglob("*.html"))     # 2 runs: nothing saved
     box.start()
     box.thread.join(10)
@@ -316,6 +318,11 @@ def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
     assert "Trusted" in page and "3 quick runs" in page and page.count("<tr><td>") == 3
     assert "report is saved" in box.state.text()
     assert "<script" not in page and "http" not in page
+    assert opened == [saved]                                  # owner 2026-12-12: opened as well
+    # the chosen reports folder is a share that is not mounted: kept with the app's data instead, still opened
+    box._reports = lambda: tmp_path / "gone" / "x"
+    again = box.save_three()
+    assert again.exists() and again.parent == bt.folder(tmp_path) and opened[-1] == again
 
 
 def test_the_automatic_power_saver_is_named_before_a_full_run(tmp_path):

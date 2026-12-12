@@ -354,6 +354,12 @@ def test_the_reports_folder_is_asked_once(tmp_path, monkeypatch):
     assert reports_folder.folder(window) == tmp_path / "My reports"
     answer[0] = ""
     assert reports_folder.choose(window, always=True) == tmp_path / "My reports" and len(asked) == 3
+    # owner 2026-12-12: the picked folder is on a share that is not mounted: the data folder until it is back
+    import shutil
+    shutil.rmtree(tmp_path / "My reports")
+    from app.paths import save_setting
+    save_setting(tmp_path, reports_folder.SETTINGS_KEY, str(tmp_path / "share" / "Reports"))
+    assert reports_folder.saved_folder(window) is None and reports_folder.folder(window) == tmp_path / "reports"
 
 
 def test_the_page_follows_each_test_of_the_plan():
