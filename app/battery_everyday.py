@@ -143,7 +143,7 @@ document.title='call '+sent+' '+got},1000);
 
 def make_window(parent=None):
     """The round's window (Qt): writing, web and video one after the other; run(done) calls done(parts) at the end."""
-    from PySide6.QtCore import QTimer, QUrl, Signal
+    from PySide6.QtCore import Qt, QTimer, QUrl, Signal
     from PySide6.QtGui import QFont, QKeySequence, QShortcut, QTextCharFormat
     from PySide6.QtWidgets import (QHBoxLayout, QLabel, QProgressBar, QPushButton, QStackedWidget, QTextEdit,
                                    QVBoxLayout, QWidget)
@@ -153,7 +153,9 @@ def make_window(parent=None):
         stop_wanted = Signal()          # owner 2026-12-12: the window covered the test's Stop button
 
         def __init__(self):
-            super().__init__(parent)
+            # a window of its own, but the battery window's child: that window is modal (exec) and blocks every other
+            # window of the app, so a window without it as parent got no clicks, keys or close (owner 2026-12-12)
+            super().__init__(parent, Qt.Window)
             self.setWindowTitle("DetailsBench - everyday battery round")
             layout = QVBoxLayout(self)
             top = QHBoxLayout()

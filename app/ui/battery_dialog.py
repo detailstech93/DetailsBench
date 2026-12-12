@@ -296,7 +296,7 @@ class BatteryDialog(QDialog):
         if not ed.CLIP.is_file():
             raise RuntimeError("the round's video clip is missing (app/assets/everyday/clip.mp4)")
         if self.round_window is None:
-            self.round_window = ed.make_window()
+            self.round_window = ed.make_window(self)
             self.round_window.stop_wanted.connect(self._stop_from_round)
         self.round_window.showMaximized()
         return ed.GuiRound(self.round_window, self.on_screen.emit)

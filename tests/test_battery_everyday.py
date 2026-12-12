@@ -69,3 +69,11 @@ def test_the_round_window_has_its_own_stop(tmp_path):
     w.zip_done()                                        # then idle: the time to the next round counts down
     assert "next round starts in" in w.label.text()
     w.halt()
+    # owner 2026-12-12 (StarLite): the battery window is modal (exec) and blocked a window without it as parent:
+    # the round window is its child, still a window of its own
+    from PySide6.QtWidgets import QDialog
+    box = QDialog()
+    box.setModal(True)
+    child = ed.make_window(box)
+    assert child.isWindow() and child.parent() is box
+    child.halt()
