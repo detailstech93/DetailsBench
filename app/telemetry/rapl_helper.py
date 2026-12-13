@@ -10,6 +10,12 @@ Safety: the reader is the system's own /usr/bin/python3 (root-owned) with -I and
 never a file the user could change; each path is checked against the RAPL file names and must resolve inside
 /sys/devices (no link elsewhere); it reads, never writes. Declined or no pkexec: the run goes on and CPU package
 power is not recorded, as before.
+
+Remote mode (owner 2026-12-13): started once as Remote is switched on, the same helper also runs the app's own
+installs from the phone, no prompt at the PC. Only the system's package manager (root-owned, in /usr/bin or
+/usr/sbin: dnf, apt-get, zypper, pacman), only the app's install forms, only package names from the app's own list
+fixed on its command line at start (allowed_packages). Anything else is refused and asks with pkexec as before.
+Running the whole app as root was ruled out (Wayland refuses root GUI clients; vault Log 2026-12-13).
 """
 
 import json
@@ -22,10 +28,48 @@ from typing import Optional
 
 PYTHON = "/usr/bin/python3"
 CODE = r'''
-import json, os, re, sys
+import json, os, re, stat, subprocess, sys
 ok = re.compile(r"^/sys/class/powercap/intel-rapl:\d+(:\d+)?/(name|energy_uj|max_energy_range_uj|constraint_0_power_limit_uw)$")
+allow = set(json.loads(sys.argv[1])) if len(sys.argv) > 1 else set()
+name_ok = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+FORMS = {"dnf": [["install", "-y"]], "apt-get": [["update"], ["install", "-y"]],
+         "pacman": [["-S", "--noconfirm", "--needed"]], "zypper": [["--non-interactive", "install"]]}
+
+def install_ok(argv):
+    if not argv or not os.path.isabs(argv[0]):
+        return False
+    real = os.path.realpath(argv[0])
+    try:
+        st = os.stat(real)
+    except OSError:
+        return False
+    if (os.path.dirname(real) not in ("/usr/bin", "/usr/sbin", "/bin", "/sbin") or st.st_uid != 0
+            or st.st_mode & (stat.S_IWGRP | stat.S_IWOTH) or os.path.basename(argv[0]) not in FORMS):
+        return False
+    for form in FORMS[os.path.basename(argv[0])]:
+        rest = argv[1:]
+        if rest[:len(form)] != form:
+            continue
+        names = rest[len(form):]
+        if form == ["update"]:
+            return not names
+        return bool(names) and all(name_ok.match(n) and n in allow for n in names)
+    return False
+
 print(json.dumps({"ready": True}), flush=True)
 for line in sys.stdin:
+    if line.startswith("{"):
+        argv = json.loads(line).get("run") or []
+        if not install_ok(argv):
+            print(json.dumps({"error": "refused"}), flush=True)
+            continue
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
+            print(json.dumps({"code": done.returncode, "out": done.stdout[-4000:], "err": done.stderr[-4000:]}),
+                  flush=True)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            print(json.dumps({"error": str(e)}), flush=True)
+        continue
     path = line.strip()
     real = os.path.realpath(path)
     if not ok.match(path) or not real.startswith("/sys/devices/"):
@@ -40,8 +84,9 @@ for line in sys.stdin:
 
 
 class RaplHelper:
-    def __init__(self, popen=subprocess.Popen, which=shutil.which):
+    def __init__(self, popen=subprocess.Popen, which=shutil.which, allow=()):
         self.popen, self.which = popen, which
+        self.allow = sorted(allow)              # package names it may install (Remote mode); none for a run
         self.proc = None
         self.lock = threading.Lock()
 
@@ -53,7 +98,7 @@ class RaplHelper:
         if not os.path.exists(PYTHON):
             return f"{PYTHON} is not there"
         try:
-            self.proc = self.popen([pkexec, PYTHON, "-I", "-c", CODE], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.proc = self.popen([pkexec, PYTHON, "-I", "-c", CODE, json.dumps(self.allow)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, bufsize=1)
             first = self.proc.stdout.readline()     # waits for the password window
         except OSError as e:
@@ -74,6 +119,21 @@ class RaplHelper:
             raise PermissionError(reply.get("error") or "no reply")
         return reply["text"]
 
+    def run_root(self, argv):
+        """An install command the helper may run (its own check: the package manager, the app's install form, the
+        app's own package names), as subprocess.CompletedProcess; None when refused or ended: ask as before.
+        shortcut: power readings wait while an install runs (installs and runs rarely overlap); a second channel
+        if they ever must."""
+        with self.lock:
+            if self.proc is None or self.proc.poll() is not None:
+                return None
+            self.proc.stdin.write(json.dumps({"run": list(argv)}) + "\n")
+            self.proc.stdin.flush()
+            reply = json.loads(self.proc.stdout.readline() or "{}")
+        if "code" not in reply:
+            return None
+        return subprocess.CompletedProcess(argv, reply["code"], reply.get("out", ""), reply.get("err", ""))
+
     def stop(self):
         proc, self.proc = self.proc, None
         if proc is None:
@@ -92,13 +152,35 @@ _session: Optional[RaplHelper] = None
 _kept = False
 
 
+def allowed_packages() -> set:
+    """Every package name the app itself installs on Linux (any distribution): the only names the Remote helper may
+    install (owner 2026-12-13, vault "Plan - Remote root helper for installs")."""
+    from data.installers import INSTALLERS
+    from app.pro.passmark import NCURSES5_PACKAGES
+    from app.pro.geekbench import OPENCL_PACKAGES
+    from app.pro.linux_gl import WAYLAND_BUILDS
+    from app.ui.run_all import LIBATOMIC
+    names = {"mangohud", *NCURSES5_PACKAGES.values(), *OPENCL_PACKAGES.values(), *WAYLAND_BUILDS.values(),
+             *LIBATOMIC.values()}
+    for entry in INSTALLERS.values():
+        linux = entry.get("linux") if isinstance(entry, dict) else None
+        if isinstance(linux, dict):
+            names.update(v for v in (linux.get("packages") or {}).values() if isinstance(v, str))
+    return names
+
+
+def wanted(platform: str = sys.platform) -> bool:
+    """Remote mode: the helper also installs the app's packages, so any Linux user that is not root wants it."""
+    return platform.startswith("linux") and os.geteuid() != 0
+
+
 def keep(on: bool, running: bool = False) -> Optional[str]:
-    """Remote mode on: ask now (once) and keep the reader past each run. Off: stopped now, or by the end of the run
-    going on (running), which still reads it."""
+    """Remote mode on: ask now (once) and keep the helper past each run: CPU power and the app's own installs from
+    the phone. Off: stopped now, or by the end of the run going on (running), which still reads it."""
     global _kept
     _kept = on
-    if on and _session is None and needed():
-        return begin()
+    if on and _session is None and wanted():
+        return begin(RaplHelper(allow=allowed_packages()))
     if not on and not running:
         end()
     return None

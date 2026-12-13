@@ -87,9 +87,14 @@ def run_commands(commands: List[List[str]], runner: Callable = subprocess.run) -
     """Run each argv in order (no shell); stop at the first failure. pkexec 126/127 = prompt declined; sudo -A
     (app/install/linux_admin.py) says so on its error output."""
     from app.install.linux_admin import is_sudo
+    from app.telemetry import rapl_helper
     for argv in commands:
+        # owner 2026-12-13: with Remote mode on, the helper its password started runs the app's own installs (no
+        # prompt at the PC); anything it refuses asks as before
+        helper = rapl_helper.current() if argv and argv[0].endswith("pkexec") else None
+        res = helper.run_root(argv[1:]) if helper is not None else None
         try:
-            res = runner(argv, capture_output=True, text=True, timeout=900)
+            res = res or runner(argv, capture_output=True, text=True, timeout=900)
         except Exception as e:
             return f"failed: {e}"
         if res.returncode in (126, 127) and argv and argv[0].endswith("pkexec"):

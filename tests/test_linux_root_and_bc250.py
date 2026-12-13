@@ -75,12 +75,12 @@ def test_remote_mode_asks_for_the_cpu_power_password_once_as_it_is_switched_on(m
     class Helper:
         def stop(self):
             stopped.append(1)
-    monkeypatch.setattr(rapl_helper, "needed", lambda platform=None: True)
-    monkeypatch.setattr(rapl_helper, "begin", lambda helper=None: asked.append(1) or
+    monkeypatch.setattr(rapl_helper, "wanted", lambda platform=None: True)
+    monkeypatch.setattr(rapl_helper, "begin", lambda helper=None: asked.append(helper.allow) or
                         setattr(rapl_helper, "_session", Helper()))
     try:
         rapl_helper.keep(True)
-        assert asked == [1] and rapl_helper.kept() and rapl_helper.current() is not None
+        assert len(asked) == 1 and "glmark2" in asked[0] and rapl_helper.kept() and rapl_helper.current() is not None
         rapl_helper.end()                                   # a run ended: still kept for the next phone run
         assert rapl_helper.current() is not None and stopped == []
         rapl_helper.keep(False, running=True)               # off during a run: the run's end stops it
@@ -90,3 +90,70 @@ def test_remote_mode_asks_for_the_cpu_power_password_once_as_it_is_switched_on(m
     finally:
         rapl_helper.keep(False)
         rapl_helper.end(force=True)
+
+
+def _install_ok(allow, fake_os):
+    """The helper's own check, run from its fixed code with a stand-in os (the host here is not that Linux)."""
+    ns = {}
+    import json as _json
+    code = rapl_helper.CODE.split('print(json.dumps({"ready"')[0]
+    saved = sys.argv
+    sys.argv = ["-c", _json.dumps(sorted(allow))]
+    try:
+        exec(code, ns)
+    finally:
+        sys.argv = saved
+    ns["os"] = fake_os
+    return ns["install_ok"]
+
+
+def test_the_remote_helper_installs_only_the_apps_own_packages_with_the_system_package_manager():
+    """Owner 2026-12-13: one password as Remote turns on also covers installs from the phone; nothing else runs."""
+    import os as real_os
+    import stat
+
+    class FakeOs:
+        path = SimpleNamespace(isabs=lambda p: p.startswith("/"), realpath=lambda p: p,
+                               dirname=lambda p: p.rsplit("/", 1)[0], basename=lambda p: p.rsplit("/", 1)[-1])
+        owner, mode = 0, 0o755
+
+        def stat(self, p):
+            return SimpleNamespace(st_uid=self.owner, st_mode=stat.S_IFREG | self.mode)
+    fake = FakeOs()
+    ok = _install_ok({"glmark2", "vkmark"}, fake)
+    assert ok(["/usr/bin/dnf", "install", "-y", "glmark2", "vkmark"])
+    assert ok(["/usr/bin/apt-get", "update"])
+    assert not ok(["/usr/bin/dnf", "install", "-y", "glmark2", "evil"])             # not the app's package
+    assert not ok(["/usr/bin/dnf", "install", "-y", "/home/u/x.rpm"])                # a file, not a name
+    assert not ok(["/usr/bin/dnf", "remove", "-y", "glmark2"])                       # not an install form
+    assert not ok(["/usr/bin/dnf", "install", "-y", "--setopt=x", "glmark2"])
+    assert not ok(["/usr/bin/flatpak", "install", "glmark2"])                         # not a package manager
+    assert not ok(["/home/u/dnf", "install", "-y", "glmark2"])                       # not the system's
+    assert not ok(["dnf", "install", "-y", "glmark2"])
+    fake.mode = 0o777                                                                 # anyone could change it
+    assert not ok(["/usr/bin/dnf", "install", "-y", "glmark2"])
+    fake.mode, fake.owner = 0o755, 1000
+    assert not ok(["/usr/bin/dnf", "install", "-y", "glmark2"])
+    assert {"glmark2", "vkmark", "chromium", "ncurses-compat-libs", "mangohud"} <= rapl_helper.allowed_packages()
+    assert real_os.sep                                                                # (the real os is untouched)
+
+
+def test_installs_go_to_the_remote_helper_and_a_refusal_asks_as_before(monkeypatch):
+    from app.ui.frame_capture_panel import run_commands
+    ran = []
+
+    class Helper:
+        def __init__(self, answer):
+            self.answer = answer
+
+        def run_root(self, argv):
+            ran.append(("helper", argv))
+            return self.answer
+    runner = lambda argv, **k: ran.append(("pkexec", argv)) or subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(rapl_helper, "current", lambda: Helper(subprocess.CompletedProcess([], 0, "", "")))
+    assert run_commands([["/usr/bin/pkexec", "/usr/bin/dnf", "install", "-y", "glmark2"]], runner) == "done"
+    assert ran == [("helper", ["/usr/bin/dnf", "install", "-y", "glmark2"])]
+    ran.clear()
+    monkeypatch.setattr(rapl_helper, "current", lambda: Helper(None))               # refused: the prompt as before
+    assert run_commands([["/usr/bin/pkexec", "/usr/bin/dnf", "install", "-y", "x"]], runner) == "done"
+    assert [w for w, _ in ran] == ["helper", "pkexec"]
