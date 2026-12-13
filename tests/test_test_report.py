@@ -113,6 +113,9 @@ def test_an_ai_test_on_the_cpu_charts_the_cpu_instead_of_the_idle_graphics_card(
 def test_the_graphics_driver_settings_are_shown_for_graphics_tests_only():
     cpu = render_test_report(_ycruncher())
     assert "Driver settings changed" not in cpu and "PC and conditions" in cpu and "<details open><summary>PC" in cpu
+    import re      # owner 2026-12-13: the top line counts the same rows as "PC and conditions" (it said 8 vs 7)
+    counts = set(re.findall(r"all (\d+) checks OK", cpu))
+    assert len(counts) <= 1
     gpu = render_test_report(_export([_run(i, 400.0, kind="gpu", name="gravitymark_d3d12", unit="FPS", gpu_load=97.0)
                                       for i in (1, 2, 3)], kind="gpu", name="gravitymark_d3d12", mean=400.0))
     assert "Driver settings changed" in gpu

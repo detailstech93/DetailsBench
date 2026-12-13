@@ -228,7 +228,8 @@ def _header(t: _Test) -> str:
     pill = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
             "none": ("bad", "No result")}[level]
     if level == "trusted" and len(t.done) > 1:
-        checks = f" · all {len(t.items)} checks OK" if t.items else ""
+        shown = _shown_items(t)        # owner 2026-12-13: the same count as "PC and conditions" (8 vs 7)
+        checks = f" · all {len(shown)} checks OK" if shown else ""
         why = f"{len(t.done)} runs within {t.cv or 0:.1f}% · nothing else busy{checks}"
     else:
         why = "; ".join(t.verdict["reasons"][:3])
@@ -535,7 +536,7 @@ def _efficiency(t: _Test) -> str:
 
 
 def _pc(t: _Test) -> str:
-    items = [i for i in t.items if not (t.kind in NO_GPU_KINDS and str(i.get("name")).startswith("Driver settings"))]
+    items = _shown_items(t)
     rows = "".join(f'<tr><td>{esc(i.get("name"))}</td><td>{esc(i.get("value"))}</td>'
                    f'<td class="{"" if i.get("ok") else "warn"}">{"OK" if i.get("ok") else "Check"}</td></tr>'
                    + ("" if i.get("ok") or not i.get("advice") else
@@ -555,6 +556,11 @@ def _pc(t: _Test) -> str:
     state = f"{bad} to check" if bad else f"all {len(items)} checks OK" if items else ""
     return (f'<details open><summary>PC and conditions <span class="r">{state}</span></summary>'
             f'<div class="in"><table>{rows}</table></div></details>')
+
+
+def _shown_items(t: "_Test") -> list:
+    """The rest-check rows the report shows: a CPU or drive test leaves out the graphics driver settings."""
+    return [i for i in t.items if not (t.kind in NO_GPU_KINDS and str(i.get("name")).startswith("Driver settings"))]
 
 
 def _before(t: _Test) -> str:
