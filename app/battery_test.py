@@ -381,7 +381,7 @@ def summarize(lines: List[dict]) -> Optional[dict]:
             parts.setdefault(k, []).append(v)
     design = start.get("design_mwh")
     return {"mode": mode, "started": start.get("started"), "done": done, "why": why, "hours": life,
-            "measured_hours": hours, "used_percent": used_pct, "used_wh": used_wh, "watts": watts,
+            "measured_hours": hours, "used_percent": used_pct, "start_percent": first["percent"], "used_wh": used_wh, "watts": watts,
             "drain_per_hour": used_pct / hours, "rounds": len(rounds),
             "round_seconds": statistics.median(rounds) if rounds else None,
             "wear_percent": 100.0 * (1 - start["full_mwh"] / design) if design and start.get("full_mwh") else None,

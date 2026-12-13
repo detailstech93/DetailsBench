@@ -187,6 +187,12 @@ def test_library_package_needs_trust_and_lines_up_in_compare():
     assert pk.battery_package(found, HW, pick=bt.QUICK)[0]["test"]["id"] == "battery_quick"
     assert pk.battery_package(found, HW)[0]["test"]["id"] == "battery_quick"
     assert pk.battery_package(found[1:], HW, pick=bt.FULL) == (None, "no finished full run yet")
+    # owner 2026-12-13: the start is kept, and a comparison says when two full runs started at another %
+    full98 = dict(full, start_percent=98.01)
+    p98 = pk.battery_package([full98], HW, pick=bt.FULL)[0]
+    assert p98["run"]["battery"]["start_percent"] == 98.01
+    p100 = dict(p98, run={"battery": dict(p98["run"]["battery"], start_percent=100.0)})
+    assert "another battery start: 100 % / 98 %" in compare.run_notes([p98, p100])
 
 
 def test_add_to_library_asks_first(tmp_path, monkeypatch):

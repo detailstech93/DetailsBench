@@ -282,6 +282,9 @@ def run_notes(present: List[Mapping]) -> List[str]:
         checks.insert(0, ("screen", _screen))
         checks.append(("Mesa", lambda p: (p.get("run") or {}).get("mesa")))
         checks.insert(1, ("size drawn at", lambda p: (p.get("run") or {}).get("drawn_at")))
+    if group == "battery":              # owner 2026-12-13: a full run's start (98 % reads ~2 % shorter than 100 %)
+        checks.append(("battery start", lambda p: (lambda v: f"{v:.0f} %" if v is not None else None)(
+            ((p.get("run") or {}).get("battery") or {}).get("start_percent"))))
     if group == "storage":
         checks.append(("file system", lambda p: (p.get("run") or {}).get("file_system")))
     if group == "ai":

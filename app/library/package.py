@@ -281,8 +281,9 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
         "test": {"id": test_id, "name": name, "group": "battery", "version": "2", "unit": "h", "settings": settings,
                  "fingerprint": fingerprint_of(test_id, settings)},
         "attribution": attr,
+        # owner 2026-12-13: a full run started below 100 % says so (the StarLite's charger stops at 98 %)
         "run": {"battery": {k: runs[0].get(k) for k in ("watts", "drain_per_hour", "wear_percent", "round_seconds",
-                                                        "brightness")}},
+                                                        "brightness", "start_percent")}},
         "result": {"mean": mean, "median": statistics.median(hours), "min": min(hours), "max": max(hours),
                    "stdev": statistics.stdev(hours) if len(hours) > 1 else None, "cv_percent": cv,
                    "runs": len(hours), "accuracy": accuracy(len(hours), cv),
