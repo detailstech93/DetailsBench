@@ -53,7 +53,7 @@ def test_run_again_for_drivers_only_in_cpu_tests():
     export = {"manifest": {"conditions": {"driver_cpu_idle": 0.3}},
               "runs": [run("cpu", 1, 0.4, 3.0), run("cpu", 2, 1.6, 3.0), run("cpu", 3, 0.5, 14.0)]}
     flagged = busy_runs(export, "t")
-    assert len(flagged) == 2 and flagged[0].startswith("run 2: drivers 1.6%") and "0.3% at rest" in flagged[0]
+    assert len(flagged) == 2 and flagged[0].startswith("run 2: drivers 1.6%") and "0.5% the other runs" in flagged[0]
     assert flagged[1].startswith("run 3:") and "busiest core 14%" in flagged[1]
     for kind in ("gpu", "storage", "game"):              # there the graphics / drive drivers are the work itself
         export["runs"] = [run(kind, 1, 5.0, 40.0)]
@@ -193,3 +193,19 @@ def test_compare_says_when_conditions_differ():
     assert run_notes([a, pkg("gpu")]) == ["Windows features not recorded for some (older results)",
                                           "driver time at rest not recorded for some (older results)",
                                           "driver settings not recorded for some (older results)"]
+
+
+def test_the_drivers_baseline_is_the_same_test_under_the_same_load():
+    """Owner 2026-12-13 (StarLite N350, Fedora, 1000 ticks a second): y-cruncher 1.2 % in every run against 0.1 % at
+    rest was flagged; the kernel's share rises with the load itself, so the baseline is the same test on this PC."""
+    rest = {"manifest": {"conditions": {"driver_cpu_idle": 0.1}}}
+    steady = dict(rest, runs=[run("cpu", i, 1.2, 2.0) for i in (1, 2, 3)])
+    assert busy_runs(steady, "t") == []                                 # the other runs: 1.2
+    earlier = [{"benchmark": "t", "earlier": [{"driver": [1.25, 1.2, 1.3]}]}]
+    one = dict(rest, runs=[run("cpu", 1, 1.2, 2.0)], earlier=earlier)
+    assert busy_runs(one, "t") == []                                    # this test's earlier runs here: 1.25
+    odd = dict(rest, runs=[run("cpu", 1, 1.2, 2.0), run("cpu", 2, 2.6, 2.0), run("cpu", 3, 1.2, 2.0)],
+               earlier=earlier)
+    assert busy_runs(odd, "t") == ["run 2: drivers 2.6% of the CPU, busiest core 2%, 1.2% this test's earlier runs here"]
+    alone = dict(rest, runs=[run("cpu", 1, 1.2, 2.0)])                  # nothing to compare but the rest
+    assert busy_runs(alone, "t")[0].endswith("0.1% at rest")

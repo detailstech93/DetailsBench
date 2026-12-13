@@ -187,23 +187,46 @@ DRIVER_ABOVE_REST = 1.0      # points over the drivers' share at rest (2026-12-0
 
 
 def _driver_busy(export: Mapping, name: str) -> List[str]:
-    """CPU tests only: the runs where drivers took the CPU (interrupts + DPCs / irq + softirq) more than at rest, or the
-    busiest core over its limit. In graphics, drive and game tests the drivers are part of the work (the graphics and
-    storage drivers), so they are not flagged there."""
+    """CPU tests only: the runs where drivers took the CPU (interrupts + DPCs / irq + softirq) more than the same test
+    usually does on this PC, or the busiest core over its limit. In graphics, drive and game tests the drivers are part
+    of the work (the graphics and storage drivers), so they are not flagged there.
+
+    The baseline is the same test under the same load (owner 2026-12-13, StarLite N350: y-cruncher 1.2 % in every run
+    against 0.1 % at rest): Linux stops the scheduler tick on idle CPUs and keeps it on busy ones (kernel NO_HZ docs,
+    1000 a second on Fedora), so the kernel's own share rises with the load itself, most on a slow CPU. In order: the
+    median of this test's earlier runs on this PC (3 or more), else the median of this session's runs (2 or more),
+    else the PC at rest. A run over the baseline + DRIVER_ABOVE_REST is flagged."""
+    # a share at the runs-differ limit or over is flagged whatever the baseline: drivers take CPU time from the test
+    # directly, so that much is the whole spread allowed between runs (and catches a driver busy in every run)
+    from app.automation.runner import CV_LIMIT_PERCENT
     from app.environment.conditions import DRIVER_CORE_LIMIT, DRIVER_LIMIT
     manifest = export.get("manifest")
     conditions = manifest.get("conditions") if isinstance(manifest, Mapping) else None
     rest = conditions.get("driver_cpu_idle") if isinstance(conditions, Mapping) else None
-    limit = DRIVER_LIMIT if not isinstance(rest, (int, float)) else max(DRIVER_LIMIT, rest + DRIVER_ABOVE_REST)
+    runs = [r for r in export.get("runs") or []
+            if r.get("benchmark_name") == name and not r.get("is_warmup") and r.get("benchmark_type") == "cpu"]
+    shares = [((r.get("metrics") or {}).get(DRIVER) or {}).get("value") for r in runs]
+    shares = [v for v in shares if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    before = [v for row in export.get("earlier") or [] if isinstance(row, Mapping) and row.get("benchmark") == name
+              for e in row.get("earlier") or [] if isinstance(e, Mapping)
+              for v in e.get("driver") or [] if isinstance(v, (int, float))]
+    if len(before) >= 3:
+        base, said = statistics.median(before), "this test's earlier runs here"
+    elif len(shares) >= 2:
+        base, said = statistics.median(shares), "the other runs"
+    elif isinstance(rest, (int, float)):
+        base, said = rest, "at rest"
+    else:
+        base, said = None, ""
+    limit = DRIVER_LIMIT if base is None else max(DRIVER_LIMIT, base + DRIVER_ABOVE_REST)
     out = []
-    for r in export.get("runs") or []:
-        if r.get("benchmark_name") != name or r.get("is_warmup") or r.get("benchmark_type") != "cpu":
-            continue
+    for r in runs:
         m = r.get("metrics") or {}
         whole, core = ((m.get(k) or {}).get("value") for k in (DRIVER, DRIVER_CORE))
-        if isinstance(whole, (int, float)) and whole > limit or isinstance(core, (int, float)) and core > DRIVER_CORE_LIMIT:
+        if (isinstance(whole, (int, float)) and (whole > limit or whole >= CV_LIMIT_PERCENT)
+                or isinstance(core, (int, float)) and core > DRIVER_CORE_LIMIT):
             out.append(f"run {r.get('run_index')}: drivers {whole or 0:.1f}% of the CPU, busiest core {core or 0:.0f}%"
-                       + (f", {rest:.1f}% at rest" if isinstance(rest, (int, float)) else ""))
+                       + (f", {base:.1f}% {said}" if base is not None else ""))
     return out
 
 

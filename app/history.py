@@ -148,6 +148,23 @@ def game_settings_issue(name: str, before: Optional[Mapping], now: Optional[Mapp
     return None
 
 
+def _driver_shares(db, runs: List[Mapping]) -> List[float]:
+    """The drivers' share of the CPU in each measured run (owner 2026-12-13: the baseline for report_set's drivers
+    check is the same test under the same load on this PC, not the PC at rest)."""
+    out = []
+    for r in runs:
+        if r.get("is_warmup") or r.get("status") != "completed" or not hasattr(db, "get_result_metrics"):
+            continue
+        try:
+            from app.metrics_summary import metrics_dict
+            v = (metrics_dict(db.get_result_metrics(r["id"])).get("tel_cpu_driver_avg") or {}).get("value")
+        except Exception:
+            v = None
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            out.append(float(v))
+    return out
+
+
 def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs: List[Mapping]) -> List[dict]:
     """One row per test of this session that has earlier results on this PC:
     {benchmark, unit, now: mean, earlier: [{session_id, name, created_at, mean, runs, version}], compare: {...}}."""
@@ -187,7 +204,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
                 continue
             found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
-                                "side": side})
+                                "driver": _driver_shares(db, group), "side": side})
     rows = []
     for name in sorted(n for n in wanted if found[n]):
         same = [e for e in found[name] if e["side"]["speculative"] == now_sides[name]["speculative"]]
