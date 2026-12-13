@@ -179,6 +179,14 @@ def test_library_package_needs_trust_and_lines_up_in_compare():
                  result=dict(pkg["result"], mean=7.0))
     row = next(r for r in compare.compare([pkg, other], [pkg["attribution"]["part_key"], "system:other"])["rows"])
     assert row["unit"] == "h" and not row["lower_is_better"] and row["best"] == 1
+    # owner 2026-12-13: the full run picked goes in, even with 3 trusted quick runs (it was never added before)
+    full = dict(_quick(5.29), mode=bt.FULL, started="2026-12-12T23:27:23")
+    found = [full, _quick(5.0), _quick(5.1), _quick(4.95)]
+    pkg, why = pk.battery_package(found, HW, pick=bt.FULL)
+    assert why is None and pkg["test"]["id"] == "battery_full" and pkg["result"]["mean"] == 5.29
+    assert pk.battery_package(found, HW, pick=bt.QUICK)[0]["test"]["id"] == "battery_quick"
+    assert pk.battery_package(found, HW)[0]["test"]["id"] == "battery_quick"
+    assert pk.battery_package(found[1:], HW, pick=bt.FULL) == (None, "no finished full run yet")
 
 
 def test_add_to_library_asks_first(tmp_path, monkeypatch):

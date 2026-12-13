@@ -239,7 +239,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
 
 
 def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = None,
-                    now: Optional[str] = None) -> Tuple[Optional[dict], Optional[str]]:
+                    now: Optional[str] = None, pick: Optional[str] = None) -> Tuple[Optional[dict], Optional[str]]:
     """Plan 3.4: the battery test as a library result of the whole laptop (the system part). Quick: the trusted
     middle of the last 3 quick runs at one brightness (app/battery_test.trust); full: the newest full run.
     (package, None) or (None, why not)."""
@@ -250,7 +250,10 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
         return None, "the laptop's parts could not be read"
     # owner 2026-12-12: only the everyday test; the old idle runs never go to the library
     full = [r for r in found if r["mode"] == bt.FULL and r["done"] and r.get("work") == bt.EVERYDAY]
-    if (bt.trust(found) or "").startswith("Trusted"):
+    # owner 2026-12-13: the row picked says which (a full run was never added while 3 trusted quick runs existed)
+    if pick == bt.FULL and not full:
+        return None, "no finished full run yet"
+    if pick != bt.FULL and (bt.trust(found) or "").startswith("Trusted"):
         runs = bt.trusted_runs(found)
         test_id, name = "battery_quick", "Battery life (quick, 95 to 75 %)"
     elif full:

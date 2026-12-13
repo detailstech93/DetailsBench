@@ -252,7 +252,10 @@ class BatteryDialog(QDialog):
             return self._say("No results library folder is chosen (Advanced, Library folder).")
         if capture is None:
             from app.environment.hardware import capture
-        pkg, why = pk.battery_package(self.found, capture(), {"name": "DetailsBench"})
+        item = self.list.currentItem()
+        row = item.data(0, Qt.UserRole) if item is not None else None
+        pick = self.found[row]["mode"] if isinstance(row, int) and 0 <= row < len(self.found) else None
+        pkg, why = pk.battery_package(self.found, capture(), {"name": "DetailsBench"}, pick=pick)
         if pkg is None:
             return self._say(f"Nothing to add: {why}.")
         text = (f"Add {pkg['test']['name']}: {bt.hours_text(pkg['result']['mean'])} "
