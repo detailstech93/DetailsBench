@@ -119,3 +119,10 @@ def test_ai_runs_with_and_without_mtp_are_never_compared(tmp_path):
     assert speculative(note("Model: google/gemma-4-12b-qat Q4_0")) == "MTP off"
     assert speculative(note("Model: qwen/qwen3.8-27b; Speculative: MTP off")) == "MTP off"
     assert speculative(note("Model: my/own-model Q4_0")) is None
+
+
+def test_power_label_from_runs_else_the_start_check():
+    from app.history import power_label
+    assert power_label([0, 0]) == "charger" and power_label([100]) == "battery" and power_label([100, 0]) == "mixed"
+    assert power_label([None], "on battery (87%)") == "battery" and power_label([], "plugged in") == "charger"
+    assert power_label([]) is None

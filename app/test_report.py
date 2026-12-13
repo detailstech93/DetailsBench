@@ -224,6 +224,7 @@ class _Test:
 
 
 def _header(t: _Test) -> str:
+    from app.trust import power
     level = t.verdict["level"]
     pill = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
             "none": ("bad", "No result")}[level]
@@ -249,7 +250,8 @@ def _header(t: _Test) -> str:
     plan = next((str(i.get("value")) for i in t.items if i.get("name") == "Power plan"), "")
     where = [f"Session #{esc(session.get('id'))}", esc("" if str(session.get("name") or "").startswith(("Automated", t.title)) else session.get("name") or ""), _day(session.get("created_at")),
              esc(str(t.env.get("cpu") or "").replace("(R)", "").replace("(TM)", "")),
-             esc(" ".join(str(t.env.get(k)) for k in ("os_name",) if t.env.get(k))), esc(plan)]
+             esc(" ".join(str(t.env.get(k)) for k in ("os_name",) if t.env.get(k))), esc(plan),
+             esc(power(t.export, t.name)["text"])]
     badges = ""
     if session.get("is_test"):
         badges += '<p class="flag bad">TEST DATA - not real results</p>'

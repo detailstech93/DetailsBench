@@ -296,3 +296,17 @@ def test_lhm_amd_gpu_reading():
     assert lhm_amd_gpu_reading(sensors) == {"gpu0_load": (95.0, "%"), "gpu0_sm_clock": (2000.0, "MHz"),
                                             "gpu0_temperature": (64.0, "C"), "gpu0_power": (12.0, "W")}
     assert lhm_amd_gpu_reading(sensors[-1:]) == {}
+
+
+def test_each_reading_says_battery_or_charger_where_there_is_a_battery():
+    from types import SimpleNamespace
+    from app.telemetry.sources import PsutilSource
+    mem = SimpleNamespace(percent=10.0, total=8 * 2**30, available=4 * 2**30)
+
+    def ps(battery):
+        return SimpleNamespace(virtual_memory=lambda: mem, sensors_battery=lambda: battery,
+                               cpu_times=lambda: None)
+    read = lambda b: PsutilSource(ps(b), platform_name="win32", clock=lambda: 0.0).read()
+    assert read(SimpleNamespace(power_plugged=False))["on_battery"] == (100.0, "%")
+    assert read(SimpleNamespace(power_plugged=True))["on_battery"] == (0.0, "%")
+    assert "on_battery" not in read(None)                                   # a desktop

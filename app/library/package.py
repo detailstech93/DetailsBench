@@ -16,7 +16,7 @@ from typing import Callable, List, Mapping, Optional, Tuple
 
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
-from app.trust import verdict
+from app.trust import power, verdict
 
 FORMAT = "detailsbench.library.package"
 FORMAT_VERSION = 1
@@ -179,7 +179,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             settings["prompt_book"] = ai_run["prompt_book"]     # llama-benchy on another version of its book
         attr = attribute(test_id, group, hw, ai_run=ai_run, note=note,
                          drive=settings.get("drive"), flags=flags_of(environment, manifest.get("conditions"),
-                                                                     emulated))
+                                                                     emulated, power(export, test_id)["source"]))
         if not attr["library"]:
             left.append((test_id, attr["why_not"]))
             continue
@@ -224,6 +224,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "max": stats.get("max"), "stdev": stats.get("stdev"), "cv_percent": cv,
                        "runs": len(measured), "accuracy": accuracy(len(measured), cv),
                        "trust": verdict(export, test_id)["text"],
+                       "power": power(export, test_id)["source"],          # battery / charger / mixed
                        "noisy": cv is not None and cv > NOISY_CV,
                        "scores": [r["score"] for r in measured],
                        "measured_at": [r.get("timestamp") for r in measured],

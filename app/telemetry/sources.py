@@ -320,6 +320,11 @@ class PsutilSource:
             if load is not None:
                 out["cpu_load"] = (round(load, 1), "%")
             self._load_since = now
+        # owner 2026-12-13: battery or charger is a test condition (laptops often lower power limits on battery),
+        # recorded in every reading so each run says which it had; average = share of the run on battery
+        battery = getattr(self.ps, "sensors_battery", lambda: None)()
+        if battery is not None and battery.power_plugged is not None:
+            out["on_battery"] = (0.0 if battery.power_plugged else 100.0, "%")
         if self._linux():
             temps = []
             for chip, entries in (getattr(self.ps, "sensors_temperatures", lambda: {})() or {}).items():

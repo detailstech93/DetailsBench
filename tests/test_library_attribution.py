@@ -152,3 +152,12 @@ def test_flags_stop_the_ranking():
 
 def test_every_named_test_has_a_known_part():
     assert all(v["part"] in (None, "cpu", "gpu", "memory", "storage", "system") for v in TEST_PARTS.values())
+
+
+def test_on_battery_flag_follows_the_tests_own_runs():
+    """Owner 2026-12-13: started on battery, plugged in later: a test measured on the charger goes to the library."""
+    from app.library.attribution import flags_of
+    start = {"items": [{"name": "Power", "value": "on battery (87%)"}]}
+    assert flags_of({}, start, power="charger") == []
+    assert flags_of({}, start, power="mixed") == ["on battery"] == flags_of({}, start, power="battery")
+    assert flags_of({}, start) == ["on battery"]                           # older runs: the start check

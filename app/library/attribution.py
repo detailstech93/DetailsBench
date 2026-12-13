@@ -162,7 +162,7 @@ def ai_device(test_id: str, ai_run: Optional[Mapping], note: Optional[str]) -> d
 
 
 def flags_of(environment: Optional[Mapping] = None, conditions: Optional[Mapping] = None,
-             emulated: bool = False) -> List[str]:
+             emulated: bool = False, power: Optional[str] = None) -> List[str]:
     """Why a result is not compared with the others: it ran somewhere that changes scores."""
     env = environment or {}
 
@@ -172,6 +172,11 @@ def flags_of(environment: Optional[Mapping] = None, conditions: Optional[Mapping
     flags = [w for w, name in (("WSL", "is_wsl"), ("virtual machine", "is_virtual_machine")) if on(name)]
     if emulated:
         flags.append("emulated")
+    # owner 2026-12-13: what the test's own runs ran on (trust.power); the check before the session when unknown
+    if power is not None:
+        if power in ("battery", "mixed"):
+            flags.append("on battery")
+        return flags
     for item in (conditions or {}).get("items") or []:
         if item.get("name") == "Power" and "battery" in str(item.get("value", "")):
             flags.append("on battery")

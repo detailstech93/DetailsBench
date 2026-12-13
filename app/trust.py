@@ -27,6 +27,24 @@ def _value(run: Mapping, key: str):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
+def power(export: Mapping, name: str) -> dict:
+    """{"source": charger | battery | mixed | None, "text": the report's line}: what each measured run ran on (owner
+    2026-12-13: always said at the top, neither right nor wrong); "" on a desktop."""
+    from app.history import POWER_KEY, power_label, start_power
+    runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name and not r.get("is_warmup")
+            and r.get("status") == "completed"]
+    known = {r.get("run_index"): _value(r, POWER_KEY) for r in runs if _value(r, POWER_KEY) is not None}
+    source = power_label(list(known.values()), start_power(export.get("manifest")))
+    if source is None:
+        return {"source": None, "text": ""}
+    if source == "mixed":
+        on = [str(i) for i, v in sorted(known.items(), key=lambda x: x[0] or 0) if v > 0]
+        text = f"Power changed: battery in run{'s' if len(on) > 1 else ''} {', '.join(on)}, charger in the rest"
+    else:
+        text = f"On {source}" + ("" if known else " (at the start)")
+    return {"source": source, "text": text}
+
+
 def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
     from app.automation.runner import CV_LIMIT_PERCENT
@@ -66,7 +84,9 @@ def verdict(export: Mapping, name: str) -> dict:
     measured_quiet = {name_: not busy and all(_value(r, key) is not None for r in done)
                       for name_, key in (("Other programs at rest", OTHER + "avg"), ("Drivers at rest", DRIVER))}
     reasons += [f"before the run: {i.get('name')}" for i in items if isinstance(i, Mapping) and not i.get("ok")
-                and not measured_quiet.get(i.get("name"))]
+                and not measured_quiet.get(i.get("name")) and i.get("name") != "Power"]   # power: said, not judged
+    if power(export, name)["source"] == "mixed":
+        reasons.append("power changed between runs")
     if any(r.get("is_manual") for r in done):
         reasons.append("typed score")
     if name in _emulated(export):

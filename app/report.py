@@ -1386,12 +1386,13 @@ def _header_section(export: Mapping) -> str:
     used = (_mapping(export.get("manifest")) or {}).get("benchmarks") or []
     titles = {**{str(b.get("name")): str(b.get("display_name")) for b in used     # the badges name each test
                  if isinstance(b, Mapping) and b.get("display_name")}, **_game_titles(export)}
-    from app.trust import AGAIN, verdict
+    from app.trust import AGAIN, power, verdict
     for name in _tested_names(export):        # one trust line per test, above the numbers (plan 4.2)
         v = verdict(export, name)
         if v["level"] != AGAIN:               # Run again: the badge below says it, with each run
+            on = power(export, name)["text"]        # battery or charger, always said (owner 2026-12-13)
             parts.append(f'<p class="badge trust {v["level"]}">{esc(_label(name, _emulated(export), titles))}: '
-                         f'{esc(v["text"])}</p>')
+                         f'{esc(v["text"])}{esc(" · " + on) if on else ""}</p>')
     for name in _tested_names(export):        # seen at once, above the numbers (owner, 2026-11-12)
         busy = busy_runs(export, name)
         if busy:

@@ -148,16 +148,36 @@ def game_settings_issue(name: str, before: Optional[Mapping], now: Optional[Mapp
     return None
 
 
-def _driver_shares(db, runs: List[Mapping]) -> List[float]:
+POWER_KEY = "tel_on_battery_avg"         # % of the run on battery (app/telemetry/sources.PsutilSource)
+
+
+def power_label(shares, start=None) -> Optional[str]:
+    """"charger", "battery" or "mixed" from each run's share of time on battery; without readings, the check before
+    the session ("on battery (87%)" / "plugged in"); None on a desktop. Owner 2026-12-13: a test condition, not a
+    fault (laptops often lower power limits on battery), so results are compared only with the same power."""
+    known = [v for v in shares if v is not None]
+    if known:
+        return "charger" if all(v == 0 for v in known) else "battery" if all(v == 100 for v in known) else "mixed"
+    if start:
+        return "battery" if str(start).startswith("on battery") else "charger"
+    return None
+
+
+def start_power(manifest: Optional[Mapping]) -> Optional[str]:
+    items = (((manifest or {}).get("conditions") or {}).get("items")) or []
+    return next((str(i.get("value")) for i in items if isinstance(i, Mapping) and i.get("name") == "Power"), None)
+
+
+def _driver_shares(db, runs: List[Mapping], key: str = "tel_cpu_driver_avg") -> List[float]:
     """The drivers' share of the CPU in each measured run (owner 2026-12-13: the baseline for report_set's drivers
-    check is the same test under the same load on this PC, not the PC at rest)."""
+    check is the same test under the same load on this PC, not the PC at rest). Any other run reading with key."""
     out = []
     for r in runs:
         if r.get("is_warmup") or r.get("status") != "completed" or not hasattr(db, "get_result_metrics"):
             continue
         try:
             from app.metrics_summary import metrics_dict
-            v = (metrics_dict(db.get_result_metrics(r["id"])).get("tel_cpu_driver_avg") or {}).get("value")
+            v = (metrics_dict(db.get_result_metrics(r["id"])).get(key) or {}).get("value")
         except Exception:
             v = None
         if isinstance(v, (int, float)) and not isinstance(v, bool):
@@ -181,6 +201,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
     if not wanted:
         return []
     found: Dict[str, List[dict]] = {n: [] for n in wanted}
+    now_power = {n: power_label(_driver_shares(db, grouped[n], POWER_KEY), start_power(manifest)) for n in wanted}
     sessions = [s for s in db.search_sessions(include_test=True)
                 if s["id"] != session.get("id") and bool(s.get("is_test")) == is_test
                 and str(s.get("created_at") or "") < str(session.get("created_at") or "")
@@ -202,6 +223,9 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             mean = (side["summary"].get("stats") or {}).get("mean")
             if mean is None:
                 continue
+            power = power_label(_driver_shares(db, group, POWER_KEY), start_power(other_manifest))
+            if power and now_power[name] in ("charger", "battery") and power != now_power[name]:
+                continue                    # battery vs charger: not the same conditions (owner 2026-12-13)
             found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
                                 "driver": _driver_shares(db, group), "side": side})

@@ -60,3 +60,22 @@ def test_a_busy_rest_is_forgiven_when_the_runs_were_measured_quiet():
     assert verdict(export(quiet, items=rest), "t")["level"] == TRUSTED
     unmeasured = [run(1), run(2), run(3)]                       # no reading during the runs: the rest row counts
     assert verdict(export(unmeasured, items=rest), "t")["text"] == "Use with care: before the run: Other programs at rest"
+
+
+def test_battery_or_charger_is_said_never_judged_and_a_change_between_runs_is():
+    """Owner 2026-12-13: forgot the charger for part of a line; the top says which, no right or wrong."""
+    from app.trust import power
+
+    def on(i, share):
+        return dict(run(i), metrics={"tel_on_battery_avg": {"value": share}})
+    start = [{"name": "Power", "value": "on battery (87%)", "ok": False}]
+    battery = export([on(1, 100), on(2, 100), on(3, 100)], items=start)
+    assert power(battery, "t") == {"source": "battery", "text": "On battery"}
+    assert verdict(battery, "t")["level"] == TRUSTED
+    charger = export([on(1, 0), on(2, 0), on(3, 0)], items=start)                 # plugged in after the start check
+    assert power(charger, "t")["text"] == "On charger" and verdict(charger, "t")["level"] == TRUSTED
+    mixed = export([on(1, 100), on(2, 40), on(3, 0)], items=start)
+    assert power(mixed, "t")["text"] == "Power changed: battery in runs 1, 2, charger in the rest"
+    assert verdict(mixed, "t")["text"] == "Use with care: power changed between runs"
+    assert power(export([run(1)], items=start), "t")["text"] == "On battery (at the start)"   # older runs
+    assert power(export([run(1)]), "t") == {"source": None, "text": ""}                         # a desktop
