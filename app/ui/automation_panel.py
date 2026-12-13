@@ -21,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
-from PySide6.QtCore import QThread, Qt, Signal, Slot
+from PySide6.QtCore import QThread, QTimer, Qt, Signal, Slot
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QCheckBox, QDialog, QGroupBox, QHBoxLayout, QHeaderView, QLabel, QMessageBox,
@@ -37,6 +37,7 @@ from app.telemetry import sources as telemetry_sources
 
 logger = logging.getLogger(__name__)
 RETRIES = 1                 # a failed measured run is run once more (Tests screen and Automated runs plans)
+LONG_ASK_SECONDS = 120      # owner 2026-12-13: nobody at the PC in a long line: the question goes on by itself
 EXTRA_RUNS = 2              # at most this many extra runs when the scores vary a lot
 
 STOP_SHORTCUT = "Ctrl+Shift+X"
@@ -712,6 +713,19 @@ class AutomationPanel(QGroupBox):
         box.setDefaultButton(QMessageBox.Yes)
         self.long_question = (text, answer, box)
         box.finished.connect(lambda _code: self.answer_long(box.standardButton(box.clickedButton()) == QMessageBox.Yes))
+        box.left = LONG_ASK_SECONDS
+        box.countdown = QTimer(box)
+
+        def tick():
+            box.left -= 1
+            if box.left <= 0:
+                box.countdown.stop()
+                self.answer_long(True)
+            else:
+                box.setInformativeText(f"Goes on by itself in {box.left} s.")
+        box.countdown.timeout.connect(tick)
+        box.setInformativeText(f"Goes on by itself in {box.left} s.")
+        box.countdown.start(1000)
         box.open()
 
     def answer_long(self, go_on: bool) -> bool:

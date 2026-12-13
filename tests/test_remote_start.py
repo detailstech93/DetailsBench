@@ -901,6 +901,13 @@ def test_a_long_tests_question_is_answered_at_the_pc_or_on_the_phone(qapp):
     panel.ask("MLPerf: one run took 47 min", answer)
     panel.long_question[2].button(QMessageBox.Yes).click()  # answered at the PC
     assert answer["done"].is_set() and answer["go_on"] is True and api.answer_windows("Go on")[0] is False
+    answer = {"done": threading.Event(), "go_on": False}
+    panel.ask("MLPerf: one run took 47 min", answer)                # owner 2026-12-13: nobody answers
+    box = panel.long_question[2]
+    assert "Goes on by itself in 120 s" in box.informativeText()
+    box.left = 1
+    box.countdown.timeout.emit()
+    assert answer["done"].is_set() and answer["go_on"] is True and panel.long_question is None
 
 
 def test_the_phone_warns_before_running_a_model_that_most_likely_does_not_fit():

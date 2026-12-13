@@ -86,11 +86,14 @@ def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
         def show_marks(self, marks):
             self.marks = marks
     page, panel = Page(), SimpleNamespace()
-    window = SimpleNamespace(tests_page=page, status_label=SimpleNamespace(setText=lambda t: None))
+    status = {"text": ""}
+    label = SimpleNamespace(setText=lambda t: status.update(text=t), text=lambda: status["text"])
+    window = SimpleNamespace(tests_page=page, status_label=label)
     resting(window, ["cinebench_2026"], panel)(30)
     assert page.busy and page.marks == {"cinebench_2026": "running"} and panel.rest_left == 30
+    assert status["text"].startswith("Measuring the PC at rest")
     rest_done(window)
-    assert not page.busy
+    assert not page.busy and status["text"] == ""       # owner 2026-12-13: the countdown does not stay up
     page.busy = True                    # a run going on locked it: measuring does not unlock it
     resting(window, [], panel)(5)
     rest_done(window)

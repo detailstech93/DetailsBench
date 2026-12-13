@@ -283,7 +283,9 @@ class PortalShortcut:
     """open(): asks the desktop for Ctrl+Shift+X (it asks the owner the first time); on_press() runs, on the reader
     thread, at each press while open; close() gives the keys back. Never raises: why() says what did not work."""
 
-    def __init__(self, on_press: Callable[[], None], bus_factory=None, timeout: float = 60.0):
+    # owner 2026-12-13: GNOME's "Add Keyboard Shortcuts" waits for the owner, who may answer late or be away;
+    # open() runs on its own thread (global_stop), so it waits for the answer with no limit
+    def __init__(self, on_press: Callable[[], None], bus_factory=None, timeout: Optional[float] = None):
         self.on_press = on_press
         self.bus_factory = bus_factory or (lambda on_signal: Bus(on_signal))
         self.timeout = timeout
@@ -305,7 +307,7 @@ class PortalShortcut:
         path = self.bus.call(*PORTAL, SHORTCUTS, method, sig, args)[0]
         with self.cond:
             if not self.cond.wait_for(lambda: path in self.responses, timeout):
-                raise TimeoutError(f"{method}: the desktop did not answer within {int(timeout)} s")
+                raise TimeoutError(f"{method}: the desktop did not answer within {timeout:g} s")
             code, results = self.responses.pop(path)
         if code != 0:
             raise PermissionError(f"{method}: {'refused' if code == 1 else 'failed'} on the desktop")

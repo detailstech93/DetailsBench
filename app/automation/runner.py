@@ -22,8 +22,9 @@ started while the screen is locked: it is stored as "skipped" with the reason in
 
 Long first run (owner, 2026-11-17: MLPerf Llama 3.1 8B on the GEEKOM's Vega 8 was still in its warm-up after 32
 min): when a test's first run (its warm-up) takes over LONG_FACTOR times its usual time (data/test_catalog.py
-expected_minutes), a line of several tests skips its other runs and says why; a single test asks whether to go on
-(ask_long; no one to ask: it goes on).
+expected_minutes, or this PC's own time when it has one) and its other runs would add over LONG_EXTRA_MINUTES, a line
+of several tests keeps one counted run, skips the rest and says why; a single test asks whether to go on (ask_long;
+no one to ask, or no answer in 2 min: it goes on) (owner 2026-12-13: nothing waits for a person).
 
 Skip (owner, 2026-10-20): skip_test() ends only the test going on (or, during a pause, the one about to run) and
 the plan goes on with the next test. Its run in progress is ended like a stopped one; one row "skipped" says how
@@ -57,6 +58,7 @@ class PlanItem:
 
 
 LONG_FACTOR = 2.0               # a first run over twice the test's usual time is too long for a line of tests
+LONG_EXTRA_MINUTES = 30         # ...and only when its other runs would add more than this (owner 2026-12-13)
 CV_LIMIT_PERCENT = 3.0          # coefficient of variation above which the scores are called uneven (owner, 2026-11-04)
 RETRY_STATUSES = ("failed", "timed_out")
 # the memory does not grow by trying again, nor does a model get an MTP head (app/ai/llama_benchy.NO_MTP_HEAD_ERROR)
@@ -329,13 +331,20 @@ class AutomationRunner:
         """After a test's first run: True when its other runs are skipped because that run took too long."""
         from data.test_catalog import expected_minutes
         wl = item.workload
-        usual = expected_minutes(wl.id)
         rest = sum(1 for s in schedule[position + 1:] if s[0] is item)
-        if (not usual or not rest or result.status != "completed" or not result.duration_seconds
-                or sum(r.workload_id == wl.id for r in summary.records) != 1
-                or result.duration_seconds <= LONG_FACTOR * usual * 60):
+        if (not rest or result.status != "completed" or not result.duration_seconds
+                or sum(r.workload_id == wl.id for r in summary.records) != 1):
             return False
+        # owner 2026-12-13: this PC's own time when it has one (the catalog's is a fast PC: y-cruncher 1B took 6 min
+        # on the StarLite's Intel N, "usual 3"); and only when the other runs would cost over LONG_EXTRA_MINUTES
+        try:
+            own = self.db.typical_run_seconds().get(wl.id)
+        except Exception:
+            own = None
+        usual = round(own / 60, 1) if own else expected_minutes(wl.id)
         took = result.duration_seconds / 60
+        if not usual or took <= LONG_FACTOR * usual or took * rest <= LONG_EXTRA_MINUTES:
+            return False
         text = (f"{wl.display_name}: one run took {took:.0f} min, over {LONG_FACTOR:g} times its usual {usual:g} "
                 f"min; its other {rest} run(s) would take about {took * rest:.0f} min more")
         if len({i.workload.id for i in self.plan}) == 1:
@@ -343,9 +352,21 @@ class AutomationRunner:
             self.on_progress(text + ("; going on" if go_on else "; skipped"))
             if go_on or self.stop_event.is_set():
                 return False
-        nxt = max([r.run_index for r in summary.records if r.workload_id == wl.id and not r.is_warmup] + [0]) + 1
-        self._store_skip(summary, item, nxt, f"Skipped: {text[len(wl.display_name) + 2:]}")
+        # owner 2026-12-13: a line keeps one counted run, so the test still has a result; only the runs after it go
+        keep = None
+        if all(r.is_warmup for r in summary.records if r.workload_id == wl.id):
+            keep = next((s for s in schedule[position + 1:] if s[0] is item and not s[2]), None)
+        nxt = max([r.run_index for r in summary.records if r.workload_id == wl.id and not r.is_warmup]
+                  + ([keep[1]] if keep else []) + [0]) + 1
+        if keep is not None:
+            schedule.remove(keep)
         self._drop_rest(schedule, position, item, skip=False)
+        if keep is not None:
+            schedule.insert(position + 1, keep)
+            self._store_skip(summary, item, nxt, f"Skipped after one counted run: {text[len(wl.display_name) + 2:]}")
+            self.on_step(position + 1, len(schedule), f"{wl.display_name}: one counted run, the rest skipped")
+            return False
+        self._store_skip(summary, item, nxt, f"Skipped: {text[len(wl.display_name) + 2:]}")
         self.on_step(position + 1, len(schedule), f"{wl.display_name}: skipped, its run was too long")
         return True
 

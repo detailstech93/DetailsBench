@@ -138,3 +138,8 @@ def test_linux_without_the_shortcut_says_how_to_stop_once_per_test(qapp):
     running[0] = True
     tick()
     assert shortcut.opened == 2 and len(told) == 2                      # the next test asks again
+
+
+def test_the_desktop_question_waits_for_the_owner_with_no_limit():
+    # owner 2026-12-13: GNOME showed "Add Keyboard Shortcuts"; the app gave up after 60 s and Add came too late
+    assert lh.PortalShortcut(lambda: None).timeout is None

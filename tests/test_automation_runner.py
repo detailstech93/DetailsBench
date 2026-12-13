@@ -430,11 +430,14 @@ def test_a_first_run_far_over_its_usual_time_skips_the_rest_in_a_line_and_asks_w
                               tmp_path / "o", ask_long=lambda text: pytest.fail("a line does not ask"))
     runner.run()
     rows = [(r["benchmark_name"], r["status"], r["note"]) for r in database.get_runs(sid)]
-    assert len(x.contexts) == 1 and rows[1][:2] == ("x", "skipped") and rows[2][:2] == ("y", "completed")
-    assert rows[1][2] == "Skipped: one run took 25 min, over 2 times its usual 10 min; its other 3 run(s) would " \
-                         "take about 75 min more"
+    # owner 2026-12-13: the line keeps one counted run after the long warm-up, so x still has a result
+    assert len(x.contexts) == 2 and rows[1][:2] == ("x", "completed") and rows[2][:2] == ("x", "skipped")
+    assert rows[3][:2] == ("y", "completed")
+    assert rows[2][2] == "Skipped after one counted run: one run took 25 min, over 2 times its usual 10 min; its " \
+                         "other 3 run(s) would take about 75 min more"
     asked = []
-    for answer, runs in ((True, 4), (False, 1)):
+    monkeypatch.setattr(database, "typical_run_seconds", lambda: {})     # no own time yet: the catalog's counts
+    for answer, runs in ((True, 4), (False, 2)):                        # No: one counted run is kept
         x = Scripted("x", [slow(1.0, 25)] * 4)
         sid2 = database.create_session("alone")
         AutomationRunner(database, sid2, [PlanItem(x, 3, 1)], tmp_path / "o",
@@ -444,4 +447,23 @@ def test_a_first_run_far_over_its_usual_time_skips_the_rest_in_a_line_and_asks_w
     x = Scripted("x", [slow(1.0, 15)] * 4)                      # under twice its usual time: nothing happens
     AutomationRunner(database, database.create_session("ok"), [PlanItem(x, 3, 1), PlanItem(Scripted("y", [ok(3.0)]), 1, 0)],
                      tmp_path / "o").run()
+    assert len(x.contexts) == 4
+
+
+def test_a_long_run_counts_this_pcs_own_time_and_only_when_the_rest_costs_over_30_min(db, tmp_path, monkeypatch):
+    """Owner 2026-12-13 (StarLite, Intel N): y-cruncher 1B took 6 min against the catalog's 3 and asked; nobody may
+    be asked or lose runs for a normal slow PC."""
+    from data import test_catalog
+    monkeypatch.setitem(test_catalog.TEST_INFO, "x", {"expected_minutes": 3})
+    database, sid = db
+
+    def slow(minutes):
+        return WorkloadResult(status="completed", score=1.0, unit="pts", duration_seconds=minutes * 60)
+    never = lambda text: pytest.fail("not asked")
+    x = Scripted("x", [slow(6)] * 4)                     # 3 more runs add 18 min: under 30, it just goes on
+    AutomationRunner(database, sid, [PlanItem(x, 3, 1)], tmp_path / "o", ask_long=never).run()
+    assert len(x.contexts) == 4
+    x = Scripted("x", [slow(12)] * 4)                    # 36 min more, but this PC's own time is 6 min: under 2x
+    AutomationRunner(database, database.create_session("own"), [PlanItem(x, 3, 1)], tmp_path / "o",
+                     ask_long=never).run()
     assert len(x.contexts) == 4

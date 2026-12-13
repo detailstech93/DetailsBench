@@ -1072,6 +1072,9 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
 
 def rest_done(window) -> None:
     """Measured: the screen is unlocked again (the start question that follows holds the window itself)."""
+    label = getattr(window, "status_label", None)
+    if label is not None and label.text().startswith("Measuring the PC at rest"):
+        label.setText("")                   # owner 2026-12-13: it still read "1 s left" during the second run
     page = getattr(window, "tests_page", None)
     if page is not None and getattr(page, "rest_locked", False):
         page.rest_locked = False
