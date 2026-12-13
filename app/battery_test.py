@@ -198,7 +198,7 @@ class BatteryTest:
             out.append("Unplug the charger: the test runs on the battery.")
         if s.get("percent") is None:
             out.append("The battery's charge cannot be read.")
-        elif s["percent"] < START_AT:
+        elif round(s["percent"]) < START_AT:   # owner 2026-12-13: 94.99 % reads "95 %" and must start
             out.append(f"Charge to {START_AT:.0f} % or more first (now {s['percent']:.0f} %), then unplug.")
         if self.adaptive() is True:
             out.append(ADAPTIVE)

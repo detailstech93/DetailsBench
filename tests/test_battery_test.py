@@ -44,6 +44,7 @@ def test_problems_before_start(tmp_path):
     out = make(tmp_path, bt.QUICK, low).problems()
     assert any("Unplug" in x for x in out) and any("95 %" in x for x in out)
     assert make(tmp_path, bt.QUICK, drain()).problems() == []
+    assert make(tmp_path, bt.QUICK, drain(start=94.99)).problems() == []   # shown as 95 %, so it starts
 
 
 def test_quick_run_ends_at_75_and_works_out_the_whole_battery(tmp_path):
