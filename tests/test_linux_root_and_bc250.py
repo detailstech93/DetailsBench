@@ -157,3 +157,15 @@ def test_installs_go_to_the_remote_helper_and_a_refusal_asks_as_before(monkeypat
     monkeypatch.setattr(rapl_helper, "current", lambda: Helper(None))               # refused: the prompt as before
     assert run_commands([["/usr/bin/pkexec", "/usr/bin/dnf", "install", "-y", "x"]], runner) == "done"
     assert [w for w, _ in ran] == ["helper", "pkexec"]
+
+
+def test_the_install_texts_say_no_password_when_the_remote_helper_installs(monkeypatch):
+    from app.ui import install_flow
+    cmd = [["/usr/bin/pkexec", "/usr/bin/dnf", "install", "-y", "glmark2"]]
+    plan = {"package": "glmark2", "family": "fedora"}
+    assert "asks for your password" in install_flow.linux_question("glmark2", plan, cmd)
+    monkeypatch.setattr(rapl_helper, "_session", SimpleNamespace(allow=["glmark2"]))
+    assert rapl_helper.no_password(cmd)
+    assert "no password: Remote mode's helper installs it" in install_flow.linux_question("glmark2", plan, cmd)
+    assert not rapl_helper.no_password([["/usr/bin/pkexec", "/usr/bin/dnf", "install", "-y", "other"]])
+    assert not rapl_helper.no_password([["/usr/bin/pkexec", "/usr/bin/flatpak", "install", "glmark2"]])

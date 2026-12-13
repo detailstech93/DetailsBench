@@ -169,6 +169,22 @@ def allowed_packages() -> set:
     return names
 
 
+def no_password(commands) -> bool:
+    """True when the Remote helper will run every one of these install commands itself, so no prompt comes at the PC
+    (for the texts; the helper still checks each command on its own side)."""
+    helper = _session
+    if helper is None or not helper.allow or not commands:
+        return False
+    for argv in commands:
+        if len(argv) < 3 or not argv[0].endswith("pkexec") or os.path.basename(argv[1]) not in (
+                "dnf", "apt-get", "zypper", "pacman"):
+            return False
+        names = [a for a in argv[2:] if not a.startswith("-") and a not in ("install", "update")]
+        if not set(names) <= set(helper.allow):
+            return False
+    return True
+
+
 def wanted(platform: str = sys.platform) -> bool:
     """Remote mode: the helper also installs the app's packages, so any Linux user that is not root wants it."""
     return platform.startswith("linux") and os.geteuid() != 0

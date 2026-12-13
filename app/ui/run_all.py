@@ -466,8 +466,11 @@ class RunAllFlow(QObject):
             return []
         names = sorted({package for _, package in found})
         commands, problem = self.linux_commands(family, names)
+        from app.telemetry import rapl_helper
+        asks = ("no password needed: Remote mode" if rapl_helper.no_password(commands) else
+                "enter your password once in the system prompt")
         self.state = RunState(True, 0, len(items), f"Installing the system packages first: {', '.join(names)} "
-                                                   "(enter your password once in the system prompt)...")
+                                                   f"({asks})...")
         result = problem or self.run_commands(commands)
         for item, _ in found:
             if result == "done":

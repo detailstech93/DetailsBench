@@ -116,6 +116,14 @@ def queueable(entry: TestEntry, host=None) -> bool:
 WINGET_NOTE = "\n\nWindows may show an administrator prompt on the PC during the install: someone must press Yes there."
 LINUX_NOTE = ("\n\nThe PC asks for your password during the install, in the system's own prompt: someone must type "
               "it at the PC. This page never asks for it or sends it.")
+# owner 2026-12-13: the password given as Remote mode was switched on covers the app's own packages
+REMOTE_NOTE = "\n\nNo password at the PC: Remote mode's helper installs it (the password given when Remote was switched on)."
+
+
+def password_text(commands) -> str:
+    from app.telemetry import rapl_helper
+    return ("no password: Remote mode's helper installs it" if rapl_helper.no_password(commands) else
+            "the system asks for your password (pkexec)")
 
 
 def linux_question(name: str, plan: dict, commands) -> str:
@@ -134,8 +142,7 @@ def linux_question(name: str, plan: dict, commands) -> str:
         from app.install.chrome_linux import question
         return question(Path(plan["package"])) + f"\n\nCommands:\n{shown}"
     return (f"Install {name} with your distribution's package manager?\n\n{shown}\n\nThe package "
-            f"{plan['package']!r} comes from your distribution's own servers; the system asks for your password "
-            f"(pkexec). This package name was not checked on a real {plan['family']} machine yet: if it is not "
+            f"{plan['package']!r} comes from your distribution's own servers; {password_text(commands)}. This package name was not checked on a real {plan['family']} machine yet: if it is not "
             f"found, nothing is installed.")
 
 
@@ -152,7 +159,9 @@ def question_text(entry: TestEntry, host=None, describe=winget.describe):
         commands, problem = plans.linux_commands(plan["family"], plan["package"])
         if problem:
             return None, problem
-        return linux_question(entry.name, plan, commands) + LINUX_NOTE, ""
+        from app.telemetry import rapl_helper
+        return linux_question(entry.name, plan, commands) + (REMOTE_NOTE if rapl_helper.no_password(commands) else
+                                                             LINUX_NOTE), ""
     if kind == "zip":
         from app.install import direct
         bad = direct.problem(plan)
@@ -258,7 +267,7 @@ class InstallFlow(QObject):
         what = plan.get("label") or plan["package"]
         boxed = any("distrobox" in os.path.basename(c[0]) for c in commands if c)
         self._show(f"Installing {what} in the distrobox (the first time takes a few minutes)..." if boxed else
-                   f"Installing {what} (enter your password in the system prompt)...")
+                   f"Installing {what} ({'no password needed: Remote mode' if 'Remote' in password_text(commands) else 'enter your password in the system prompt'})...")
 
         def work():
             from app.install import chrome_linux
