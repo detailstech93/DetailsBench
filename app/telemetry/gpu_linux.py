@@ -106,6 +106,31 @@ def busy(before: Dict[tuple, Tuple[int, dict]], after: Dict[tuple, Tuple[int, di
     return out
 
 
+def card_load(before: Dict[tuple, Tuple[int, dict]], after: Dict[tuple, Tuple[int, dict]],
+              seconds: float) -> Dict[str, float]:
+    """{card: % busy} between two reads: every client's time added per engine, the busiest engine kept (the whole
+    card's load, as Windows' GPU engine counters; programs of other users are not readable and are left out)."""
+    per: Dict[Tuple[str, str], float] = {}
+    if seconds <= 0:
+        return {}
+    for cid, (_, now) in after.items():
+        was = before.get(cid)
+        if not was:
+            continue
+        old = was[1]
+        for name, ns in now["engines"].items():
+            share = (ns - old["engines"].get(name, ns)) / (seconds * 1e9) * 100 / now["capacity"].get(name, 1)
+            per[(now["pdev"], name)] = per.get((now["pdev"], name), 0.0) + max(0.0, share)
+        for name, (cycles, total) in now["cycles"].items():
+            spent, span = cycles - old["cycles"].get(name, (cycles, total))[0], total - old["cycles"].get(name, (0, total))[1]
+            if span > 0:
+                per[(now["pdev"], name)] = per.get((now["pdev"], name), 0.0) + max(0.0, spent / span * 100)
+    out: Dict[str, float] = {}
+    for (pdev, _), share in per.items():
+        out[pdev] = max(out.get(pdev, 0.0), min(share, 100.0))
+    return out
+
+
 def memory_by_program(clients: Dict[tuple, Tuple[int, dict]]) -> Dict[int, int]:
     """{pid: bytes on the card}, all cards added."""
     out: Dict[int, int] = {}

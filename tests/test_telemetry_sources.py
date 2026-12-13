@@ -218,7 +218,7 @@ def test_psutil_linux_temperature_and_clock():
 def test_default_sources_per_platform():
     assert [s.name for s in default_sources("win32")] == ["psutil", "LibreHardwareMonitor", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs"]
-    assert [s.name for s in default_sources("linux")] == ["thermal zones", "psutil", "amdgpu", "nvidia-smi",
+    assert [s.name for s in default_sources("linux")] == ["thermal zones", "psutil", "Intel graphics", "amdgpu", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs", "RAPL",
                                                           "NVMe drives"]
 
@@ -326,3 +326,33 @@ def test_the_power_mode_is_read_on_windows_and_linux():
     assert power_mode(False, "linux", read=none, profile_of=lambda: "power-saver") == 1.0
     assert power_mode(False, "linux", read=none, profile_of=lambda: "custom") is None
     assert power_mode(False, "darwin") is None
+
+
+def test_intel_graphics_on_linux_load_clock_and_power():
+    """Owner 2026-12-13: glmark2 on the StarLite (i915) had no graphics readings."""
+    from app.telemetry.sources import IntelGpuSource
+    files = {"/drm/card1/gt_act_freq_mhz": "1350\n", "/rapl/intel-rapl:0:1/name": "uncore\n",
+             "/rapl/intel-rapl:0:0/name": "core\n", "/rapl/intel-rapl:0:1/energy_uj": "1000000"}
+    dirs = {"/drm": ["card1", "card1-eDP-1", "renderD128"], "/rapl": ["intel-rapl:0", "intel-rapl:0:0", "intel-rapl:0:1"]}
+
+    def read(path):
+        if path not in files:
+            raise OSError(path)
+        return files[path]
+    t = [0.0]
+    engine = [0]
+
+    def clients():
+        return {("0000:00:02.0", 1): (42, {"pdev": "0000:00:02.0", "engines": {"render": engine[0]},
+                                          "capacity": {}, "cycles": {}, "memory": 0})}
+    src = IntelGpuSource(root="/drm", rapl_root="/rapl", clock=lambda: t[0], listdir=lambda d: dirs[d],
+                         read_text=read, driver_of=lambda card: "i915", clients=clients)
+    src.pdev_of = lambda card: "0000:00:02.0"
+    assert src.available() == (True, "Intel graphics: load, clock, power")
+    assert src.read() == {"gpu0_sm_clock": (1350.0, "MHz")}           # the first read starts the window
+    t[0], engine[0] = 1.0, 600_000_000
+    files["/rapl/intel-rapl:0:1/energy_uj"] = "4000000"
+    out = src.read()
+    assert out["gpu0_load"] == (60.0, "%") and out["gpu0_power"] == (3.0, "W")
+    none = IntelGpuSource(root="/drm", listdir=lambda d: ["card0"], driver_of=lambda card: "amdgpu")
+    assert none.available()[0] is False

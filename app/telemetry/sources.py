@@ -578,6 +578,115 @@ class AmdGpuSource:
         return out
 
 
+class IntelGpuSource:
+    """Intel integrated graphics on Linux (owner 2026-12-13: glmark2 on the StarLite had no graphics readings), drivers
+    i915 and xe: load from the kernel's DRM fdinfo (every client's engine time, busiest engine), clock from the
+    driver's actual frequency file (no root), power from RAPL's "uncore" plane (PP1, the graphics power plane on
+    Intel client chips; root-only counters through the Remote/run reader). No separate graphics temperature: it
+    shares the CPU package's. Listed before amdgpu and nvidia-smi, so a graphics card is gpu0 where there is one."""
+    name = "Intel graphics"
+    CLOCKS = ("gt_act_freq_mhz", "device/tile0/gt0/freq0/act_freq")     # i915, xe
+
+    def __init__(self, root: str = DRM_ROOT, rapl_root: str = RAPL_ROOT, clock: Callable = time.monotonic,
+                 listdir: Callable[[str], list] = os.listdir, read_text: Optional[Callable[[str], str]] = None,
+                 driver_of: Optional[Callable[[str], str]] = None, clients: Optional[Callable] = None):
+        self.root, self.rapl_root, self.clock, self.listdir = root, rapl_root, clock, listdir
+        self.read_text = read_text or _read_text
+        self.read_energy = self.read_text
+        self.driver_of = driver_of or (lambda card: os.path.basename(os.path.realpath(f"{root}/{card}/device/driver")))
+        self.pdev_of = lambda card: os.path.basename(os.path.realpath(f"{root}/{card}/device"))
+        self.clients = clients
+        self._card: Optional[Tuple[str, str]] = None
+        self._uncore: Optional[str] = None
+        self._last = None                       # (time, clients, uncore energy)
+
+    def _find(self) -> Optional[Tuple[str, str]]:
+        try:
+            cards = sorted(n for n in self.listdir(self.root) if n.startswith("card") and n[4:].isdigit())
+        except OSError:
+            return None
+        for card in cards:
+            try:
+                if self.driver_of(card) in ("i915", "xe"):
+                    return card, self.pdev_of(card)
+            except OSError:
+                continue
+        return None
+
+    def _find_uncore(self) -> Optional[str]:
+        try:
+            names = sorted(self.listdir(self.rapl_root))
+        except OSError:
+            return None
+        for entry in names:
+            parts = entry.split(":")
+            if len(parts) == 3 and parts[0] == "intel-rapl":
+                try:
+                    if self.read_text(f"{self.rapl_root}/{entry}/name").strip() == "uncore":
+                        return entry
+                except OSError:
+                    continue
+        return None
+
+    def available(self) -> Tuple[bool, str]:
+        self._card = self._find()
+        if self._card is None:
+            return False, "no Intel graphics (i915 / xe)"
+        if self.clients is None:
+            from app.telemetry import gpu_linux
+            self.clients = gpu_linux.read_clients
+        self._uncore = self._find_uncore()
+        power = ""
+        if self._uncore:
+            try:
+                self._energy()
+                power = ", power"
+            except PermissionError:
+                from app.telemetry import rapl_helper
+                helper = rapl_helper.current()
+                if helper is not None:
+                    self.read_energy = helper.read_text
+                    power = ", power"
+                else:
+                    self._uncore = None         # root-only and no reader: graphics power not recorded
+            except (OSError, ValueError):
+                self._uncore = None
+        return True, f"Intel graphics: load, clock{power}"
+
+    def _energy(self) -> int:
+        return int(self.read_energy(f"{self.rapl_root}/{self._uncore}/energy_uj").strip())
+
+    def read(self) -> Reading:
+        out: Reading = {}
+        if self._card is None:
+            return out
+        card, pdev = self._card
+        for name in self.CLOCKS:
+            try:
+                mhz = float(self.read_text(f"{self.root}/{card}/{name}").strip())
+            except (OSError, ValueError):
+                continue
+            if mhz >= 0:
+                out["gpu0_sm_clock"] = (mhz, "MHz")
+            break
+        now = self.clock()
+        # shortcut: reads every program's fdinfo again (GpuProgramsSource does too); share one read if it shows in load
+        found = self.clients()
+        try:
+            energy = self._energy() if self._uncore else None
+        except (OSError, ValueError):
+            energy = None
+        last, self._last = self._last, (now, found, energy)
+        if last is None or now - last[0] <= 0:
+            return out
+        from app.telemetry import gpu_linux
+        load = gpu_linux.card_load(last[1], found, now - last[0]).get(pdev)
+        out["gpu0_load"] = (round(load if load is not None else 0.0, 1), "%")    # no busy client: idle
+        if energy is not None and last[2] is not None and energy >= last[2]:
+            out["gpu0_power"] = ((energy - last[2]) / 1e6 / (now - last[0]), "W")
+        return out
+
+
 HWMON_ROOT = "/sys/class/hwmon"
 BLOCK_ROOT = "/sys/block"
 
@@ -758,6 +867,7 @@ def default_sources(platform_name: str = sys.platform) -> list:
         sources.insert(1, LhmSource(settings=_provisioned_lhm_settings))
     elif platform_name.startswith("linux"):
         sources.insert(1, AmdGpuSource())           # after psutil, before nvidia-smi
+        sources.insert(1, IntelGpuSource())         # before amdgpu: a graphics card wins gpu0
         sources.insert(0, ThermalZoneSource())
         sources.append(RaplSource())
         sources.append(NvmeDriveSource())
