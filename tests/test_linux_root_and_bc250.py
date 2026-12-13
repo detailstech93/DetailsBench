@@ -64,3 +64,29 @@ def test_bc250_governor_item(tmp_path):
     assert on["ok"] and "running" in on["value"]
     (dev / "device").write_text("0x1681\n")                  # another AMD GPU: no row
     assert conditions.bc250_item(str(tmp_path)) is None
+
+
+def test_remote_mode_asks_for_the_cpu_power_password_once_as_it_is_switched_on(monkeypatch):
+    """Owner 2026-12-13: a run started from the phone asked for the password at the PC 30 s later, nobody there.
+    Remote mode asks as it is switched on and keeps the reader past each run; switched off, it ends (or with the run)."""
+    asked = []
+    stopped = []
+
+    class Helper:
+        def stop(self):
+            stopped.append(1)
+    monkeypatch.setattr(rapl_helper, "needed", lambda platform=None: True)
+    monkeypatch.setattr(rapl_helper, "begin", lambda helper=None: asked.append(1) or
+                        setattr(rapl_helper, "_session", Helper()))
+    try:
+        rapl_helper.keep(True)
+        assert asked == [1] and rapl_helper.kept() and rapl_helper.current() is not None
+        rapl_helper.end()                                   # a run ended: still kept for the next phone run
+        assert rapl_helper.current() is not None and stopped == []
+        rapl_helper.keep(False, running=True)               # off during a run: the run's end stops it
+        assert rapl_helper.current() is not None
+        rapl_helper.end()
+        assert rapl_helper.current() is None and stopped == [1]
+    finally:
+        rapl_helper.keep(False)
+        rapl_helper.end(force=True)

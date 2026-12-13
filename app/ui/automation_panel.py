@@ -379,7 +379,7 @@ class AutomationPanel(QGroupBox):
         if self.telemetry_box.isChecked():
             # Linux: CPU package power needs root since the CVE-2020-8694 fix: one password for the whole run
             from app.telemetry import rapl_helper
-            if rapl_helper.current() is None and rapl_helper.needed():
+            if rapl_helper.current() is None and not rapl_helper.kept() and rapl_helper.needed():
                 self.status_label.setText("Asking once for your password to read the CPU's power during this run...")
                 why = rapl_helper.begin()
                 if why:
@@ -669,7 +669,7 @@ class AutomationPanel(QGroupBox):
         from app.frames import admin_helper
         admin_helper.end()
         from app.telemetry import rapl_helper
-        rapl_helper.end()
+        rapl_helper.end(force=True)
 
     def _set_running(self, running: bool):
         self.run_btn.setEnabled(not running)

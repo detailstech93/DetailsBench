@@ -86,6 +86,26 @@ class RaplHelper:
 
 
 _session: Optional[RaplHelper] = None
+# owner 2026-12-13: a run started from the phone asked for the password at the PC 30 s later, with nobody there.
+# Remote mode asks once as it is switched on (the owner is at the PC then) and keeps the reader while it is on;
+# declined there: runs do not ask again until Remote is switched off.
+_kept = False
+
+
+def keep(on: bool, running: bool = False) -> Optional[str]:
+    """Remote mode on: ask now (once) and keep the reader past each run. Off: stopped now, or by the end of the run
+    going on (running), which still reads it."""
+    global _kept
+    _kept = on
+    if on and _session is None and needed():
+        return begin()
+    if not on and not running:
+        end()
+    return None
+
+
+def kept() -> bool:
+    return _kept
 
 
 def needed(platform: str = sys.platform) -> bool:
@@ -112,8 +132,11 @@ def current() -> Optional[RaplHelper]:
     return _session
 
 
-def end():
+def end(force: bool = False):
+    """The run is over (kept while Remote mode is on), or force: the app closes."""
     global _session
+    if _kept and not force:
+        return
     helper, _session = _session, None
     if helper is not None:
         helper.stop()

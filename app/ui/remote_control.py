@@ -780,6 +780,13 @@ class RemoteControl:
         except OSError as e:
             return False, f"Remote mode could not open port {port}: {e}"
         self.server = server
+        try:                                # Linux: the CPU power password now, while the owner is at the PC
+            from app.telemetry import rapl_helper
+            why = rapl_helper.keep(True)
+            if why:
+                logger.info("CPU package power not recorded while Remote mode is on: %s", why)
+        except Exception:
+            logger.exception("CPU power reader for Remote mode")
         try:
             from app.paths import save_setting
             save_setting(self.window.frame_panel.data_dir, SETTINGS_KEY, {"port": port, "local_only": local_only})
@@ -791,6 +798,9 @@ class RemoteControl:
         server, self.server = self.server, None
         if server is not None:
             server.stop()
+            from app.telemetry import rapl_helper
+            is_running = getattr(getattr(self.window, "automation_panel", None), "is_running", None)
+            rapl_helper.keep(False, running=bool(is_running and is_running()))
 
 
 def _muted(text: str) -> QLabel:
