@@ -286,3 +286,23 @@ def test_other_settings_reads_only_real_settings_not_fields_added_later():
     for settings in ({"stress_minutes": 10.0}, {"model": "qwen/qwen3.5-4b"}, {"comparable_to_native": False}):
         row, = compare.compare([old, with_settings("b", {"version": "6.4", **settings})], ["a", "b"])["rows"]
         assert "other settings: not the same test" in row["notes"]
+
+
+def test_battery_results_rank_only_with_battery_results_in_the_same_power_mode():
+    """Owner 2026-12-13 (replaces 'never on battery', 2026-10-21): battery has its own ranking, by power mode."""
+    def on(part, mean, power=None, mode=None, flags=()):
+        p = pkg(part, "render", mean, unit="s")
+        p["result"].update({"power": power, "power_mode": mode})
+        p["attribution"]["flags"] = list(flags)
+        return p
+    results = [on("a", 50, "charger"), on("b", 40), on("c", 90, "battery", "Balanced", ["on battery"]),
+               on("d", 70, "battery", "Balanced", ["on battery"]), on("e", 60, "battery", "Best performance"),
+               on("f", 10, "mixed"), on("g", 80, flags=["on battery"])]            # g: an older battery result
+    keys = dict(compare.tests(results))
+    assert keys[("render", "Windows", "s", "battery · Balanced")] == "Render (Windows, on battery · Balanced)"
+    plugged = compare.ranking(results, ("render", "Windows", "s"))
+    assert [p["name"] for p in plugged["parts"]] == ["B", "A"] and plugged["set_aside"] == 1      # f changed
+    balanced = compare.ranking(results, ("render", "Windows", "s", "battery · Balanced"))
+    assert [p["name"] for p in balanced["parts"]] == ["D", "C"] and balanced["title"].endswith("on battery · Balanced)")
+    assert [p["name"] for p in compare.ranking(results, ("render", "Windows", "s", "battery · mode unknown"))["parts"]] \
+        == ["G"]

@@ -70,7 +70,7 @@ def test_battery_or_charger_is_said_never_judged_and_a_change_between_runs_is():
         return dict(run(i), metrics={"tel_on_battery_avg": {"value": share}})
     start = [{"name": "Power", "value": "on battery (87%)", "ok": False}]
     battery = export([on(1, 100), on(2, 100), on(3, 100)], items=start)
-    assert power(battery, "t") == {"source": "battery", "text": "On battery"}
+    assert power(battery, "t") == {"source": "battery", "mode": None, "text": "On battery"}
     assert verdict(battery, "t")["level"] == TRUSTED
     charger = export([on(1, 0), on(2, 0), on(3, 0)], items=start)                 # plugged in after the start check
     assert power(charger, "t")["text"] == "On charger" and verdict(charger, "t")["level"] == TRUSTED
@@ -78,4 +78,18 @@ def test_battery_or_charger_is_said_never_judged_and_a_change_between_runs_is():
     assert power(mixed, "t")["text"] == "Power changed: battery in runs 1, 2, charger in the rest"
     assert verdict(mixed, "t")["text"] == "Use with care: power changed between runs"
     assert power(export([run(1)], items=start), "t")["text"] == "On battery (at the start)"   # older runs
-    assert power(export([run(1)]), "t") == {"source": None, "text": ""}                         # a desktop
+    assert power(export([run(1)]), "t") == {"source": None, "mode": None, "text": ""}                         # a desktop
+
+
+def test_the_power_mode_is_said_and_a_change_is_use_with_care():
+    from app.trust import power
+
+    def on(i, share, low, high=None):
+        high = low if high is None else high
+        return dict(run(i), metrics={"tel_on_battery_avg": {"value": share}, "tel_power_mode_min": {"value": low},
+                                     "tel_power_mode_max": {"value": high}, "tel_power_mode_avg": {"value": low}})
+    same = export([on(1, 100, 3.0), on(2, 100, 3.0), on(3, 100, 3.0)])
+    assert power(same, "t")["text"] == "On battery · Best performance" and verdict(same, "t")["level"] == TRUSTED
+    moved = export([on(1, 0, 2.0), on(2, 0, 2.0, 3.0), on(3, 0, 3.0)])
+    assert power(moved, "t")["text"] == "On charger · power mode changed"
+    assert verdict(moved, "t")["text"] == "Use with care: power mode changed"

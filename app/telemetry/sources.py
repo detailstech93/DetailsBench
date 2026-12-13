@@ -30,6 +30,7 @@ import time
 import urllib.error
 import urllib.request
 from typing import Callable, Dict, Optional, Tuple
+from pathlib import Path
 from urllib.parse import urlparse
 
 from app.telemetry.gpu_memory import GpuMemorySource
@@ -272,12 +273,56 @@ class LhmSource:
         return {**lhm_drive_reading(sensors), **lhm_amd_gpu_reading(sensors), **lhm_cpu_reading(sensors)}
 
 
+# owner 2026-12-13: the power mode is a test condition like battery/charger (Laptop Mag ranks plugged in, battery at
+# best performance and battery balanced apart). One number per reading, so a run's min = max says it never changed.
+POWER_MODES = {1.0: "Power saving", 2.0: "Balanced", 2.5: "Balanced performance", 3.0: "Best performance"}
+# Windows 11's power mode GUIDs (Microsoft, PowerGetUserConfiguredACPowerMode: fixed for the three default modes)
+WINDOWS_MODES = {"961cc777-2547-4f9d-8174-7d86181b8a7a": 1.0, "00000000-0000-0000-0000-000000000000": 2.0,
+                 "ded574b5-45a0-4f42-8737-46345c09c238": 3.0}
+# Linux: the kernel's platform_profile names (sysfs-platform_profile ABI) and power-profiles-daemon's
+LINUX_MODES = {"low-power": 1.0, "quiet": 1.0, "cool": 1.0, "power-saver": 1.0, "balanced": 2.0,
+               "balanced-performance": 2.5, "performance": 3.0}
+
+
+def power_mode(on_battery: bool, platform_name: str = sys.platform, windows=None, read=None,
+               profile_of=None) -> Optional[float]:
+    """The power mode now (POWER_MODES), None where unknown. Windows 11: the mode set for the current power source
+    (documented powrprof calls, no admin). Linux: the firmware platform profile, else power-profiles-daemon."""
+    try:
+        if platform_name == "win32":
+            if windows is None:
+                import ctypes
+                import uuid
+                raw = (ctypes.c_ubyte * 16)()
+                call = getattr(ctypes.WinDLL("powrprof"), "PowerGetUserConfiguredDCPowerMode" if on_battery
+                               else "PowerGetUserConfiguredACPowerMode")       # Windows 10 has none: unknown
+                if call(ctypes.byref(raw)) != 0:
+                    return None
+                windows = str(uuid.UUID(bytes_le=bytes(raw)))
+            return WINDOWS_MODES.get(windows.lower())
+        if platform_name.startswith("linux"):
+            try:
+                name = (read or (lambda p: Path(p).read_text(encoding="utf-8")))(
+                    "/sys/firmware/acpi/platform_profile").strip()
+            except OSError:
+                from app.environment.conditions import _power_profile
+                name = (profile_of or _power_profile)()
+            return LINUX_MODES.get(name)
+    except Exception:
+        return None
+    return None
+
+
 class PsutilSource:
     name = "psutil"
+    MODE_EVERY = 10.0                            # seconds between power mode reads (Linux may ask a service)
 
     MIN_LOAD_WINDOW = 0.5                        # seconds; a shorter window is noise
 
-    def __init__(self, psutil_module=None, platform_name: str = sys.platform, clock: Callable = time.monotonic):
+    def __init__(self, psutil_module=None, platform_name: str = sys.platform, clock: Callable = time.monotonic,
+                 mode_of: Optional[Callable] = None):
+        # the power mode is read from the system: only with the real psutil (a stand-in one in tests reads none)
+        self.mode_of = mode_of or (power_mode if psutil_module is None else (lambda *a: None))
         if psutil_module is None:
             import psutil as psutil_module
         self.ps = psutil_module
@@ -285,6 +330,8 @@ class PsutilSource:
         self.clock = clock
         self._load_since: Optional[float] = None
         self._times = None
+        self._mode_at: Optional[float] = None
+        self._mode: Optional[float] = None
 
     def _cpu_busy_since_last(self) -> Optional[float]:
         """CPU load from OUR OWN cpu_times() deltas. psutil.cpu_percent(None) keeps one window for the
@@ -325,6 +372,12 @@ class PsutilSource:
         battery = getattr(self.ps, "sensors_battery", lambda: None)()
         if battery is not None and battery.power_plugged is not None:
             out["on_battery"] = (0.0 if battery.power_plugged else 100.0, "%")
+        if self._mode_at is None or now - self._mode_at >= self.MODE_EVERY:
+            self._mode_at = now
+            self._mode = self.mode_of(bool(battery is not None and battery.power_plugged is False),
+                                      self.platform_name)
+        if self._mode is not None:
+            out["power_mode"] = (self._mode, "")
         if self._linux():
             temps = []
             for chip, entries in (getattr(self.ps, "sensors_temperatures", lambda: {})() or {}).items():

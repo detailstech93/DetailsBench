@@ -18,7 +18,19 @@ from app.library.package import fingerprint_of
 
 LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
 SKIP_KINDS = {"info", "stress"}                                          # text and load checks: no score to line up
-SET_ASIDE = ("WSL", "virtual machine", "emulated", "on battery")        # never in a ranking (owner, 2026-10-21)
+SET_ASIDE = ("WSL", "virtual machine", "emulated")        # never in a ranking (owner, 2026-10-21)
+CHARGER = "charger"
+
+
+def condition(p: Mapping) -> Optional[str]:
+    """The power the result was measured on, for its ranking (owner 2026-12-13, replacing "never on battery" of
+    2026-10-21): "charger" (desktops too), "battery · <mode>" ranked only with the same, None when it changed
+    between or during runs (in no ranking)."""
+    r = p.get("result") or {}
+    source = r.get("power") or ("battery" if "on battery" in (p["attribution"].get("flags") or []) else CHARGER)
+    if source == "mixed" or r.get("power_mode") == "changed":
+        return None
+    return CHARGER if source == CHARGER else f"battery · {r.get('power_mode') or 'mode unknown'}"
 # A stress test is compared by the power it drew (owner, 2026-10-27): its own score is a load check. No part is
 # "best" there: less power can be thriftier or held back by a lower limit.
 POWER = (("tel_cpu_package_power_avg", "CPU power, average"), ("tel_cpu_package_power_max", "CPU power, peak"),
@@ -197,22 +209,30 @@ def tests(results: List[Mapping]) -> List[tuple]:
             key = _test_key(p)
             by = {"cpu": " - processors", "gpu": " - graphics cards"}.get(p["attribution"].get("part"), "") \
                 if games.of(p) else ""
+            on = condition(p)
+            if on and on != CHARGER:            # its own ranking: battery results only, same power mode
+                out.setdefault(key + (on,), f"{_test_name(p)}{by} ({key[1] or 'OS not recorded'}, on {on})")
             out.setdefault(key, f"{_test_name(p)}{by} ({key[1] or 'OS not recorded'})")
     return sorted(out.items(), key=lambda kv: kv[1].lower())
 
 
 def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str, str]] = None) -> dict:
     """Every part with a result of the test on that OS, best first (its newest driver). Results run in WSL, a VM,
-    emulated or on battery are set aside, and counted."""
+    emulated, or whose power changed between runs are set aside and counted; battery results rank only with battery results in the same power mode (test_key[3])."""
     names = names or {}
     results = power(results)
     by_part: Dict[str, List[Mapping]] = {}
     aside = 0
+    test_key = tuple(test_key)
+    wanted = test_key[3] if len(test_key) > 3 else CHARGER
     for p in results:
-        if not _scorable(p) or _test_key(p) != tuple(test_key):
+        if not _scorable(p) or _test_key(p) != test_key[:3]:
             continue
-        if any(f in (p["attribution"].get("flags") or []) for f in SET_ASIDE):
+        on = condition(p)
+        if any(f in (p["attribution"].get("flags") or []) for f in SET_ASIDE) or on is None:
             aside += 1
+            continue
+        if on != wanted:                        # in its own ranking (charger, or battery in that mode)
             continue
         by_part.setdefault(p["attribution"]["part_key"], []).append(p)
     picks = {k: _pick(v) for k, v in by_part.items()}
@@ -221,9 +241,11 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
     order = sorted(picks, key=lambda k: picks[k]["result"]["mean"], reverse=not lower)
     parts = [{"key": k, "name": view.part_name([q for q in results if q["attribution"]["part_key"] == k], names)}
              for k in order]
-    rows = _rows(parts, {k: {tuple(test_key): picks[k]} for k in order}) if parts else []
+    rows = _rows(parts, {k: {test_key[:3]: picks[k]} for k in order}) if parts else []
     test = rows[0]["test"] if rows else str(test_key[0])
-    return {"mode": "ranking", "title": f"Ranking: {test} ({test_key[1] or 'OS not recorded'})", "parts": parts,
+    where = test_key[1] or 'OS not recorded'
+    return {"mode": "ranking", "title": f"Ranking: {test} ({where}{'' if wanted == CHARGER else ', on ' + wanted})",
+            "parts": parts,
             "rows": rows, "set_aside": aside,
             "pcs": [view.pc_name(picks[k], names, devices) for k in order]}
 
@@ -423,7 +445,7 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
         + {"os": "The same part on Windows and on Linux.",
            "drivers": "The same part on each driver it was tested with, oldest first.",
            "ranking": "Every part with a result of this test, best first. Results run in WSL, a virtual machine, "
-                      "emulated or on battery are left out."}.get(result.get("mode"),
+                      "emulated or with the power changed between runs are left out; battery results have their own ranking."}.get(result.get("mode"),
                                                                  "Windows results are compared with Windows, Linux "
                                                                  "with Linux.") + "</p>"
         + ("".join(blocks) or "<p>These parts have no results to compare.</p>")

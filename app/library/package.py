@@ -225,6 +225,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "runs": len(measured), "accuracy": accuracy(len(measured), cv),
                        "trust": verdict(export, test_id)["text"],
                        "power": power(export, test_id)["source"],          # battery / charger / mixed
+                       "power_mode": power(export, test_id)["mode"],       # Balanced... / changed / None
                        "noisy": cv is not None and cv > NOISY_CV,
                        "scores": [r["score"] for r in measured],
                        "measured_at": [r.get("timestamp") for r in measured],

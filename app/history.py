@@ -163,6 +163,18 @@ def power_label(shares, start=None) -> Optional[str]:
     return None
 
 
+MODE_KEY = "tel_power_mode_avg"           # POWER_MODES code of the run (app/telemetry/sources.power_mode)
+
+
+def mode_label(values) -> Optional[str]:
+    """The power mode the runs had ("Balanced"...), "changed" when they differ, None when not read."""
+    from app.telemetry.sources import POWER_MODES
+    known = {round(v, 2) for v in values if v is not None}
+    if not known:
+        return None
+    return POWER_MODES.get(known.pop(), "changed") if len(known) == 1 else "changed"
+
+
 def start_power(manifest: Optional[Mapping]) -> Optional[str]:
     items = (((manifest or {}).get("conditions") or {}).get("items")) or []
     return next((str(i.get("value")) for i in items if isinstance(i, Mapping) and i.get("name") == "Power"), None)
@@ -202,6 +214,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         return []
     found: Dict[str, List[dict]] = {n: [] for n in wanted}
     now_power = {n: power_label(_driver_shares(db, grouped[n], POWER_KEY), start_power(manifest)) for n in wanted}
+    now_mode = {n: mode_label(_driver_shares(db, grouped[n], MODE_KEY)) for n in wanted}
     sessions = [s for s in db.search_sessions(include_test=True)
                 if s["id"] != session.get("id") and bool(s.get("is_test")) == is_test
                 and str(s.get("created_at") or "") < str(session.get("created_at") or "")
@@ -226,6 +239,9 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             power = power_label(_driver_shares(db, group, POWER_KEY), start_power(other_manifest))
             if power and now_power[name] in ("charger", "battery") and power != now_power[name]:
                 continue                    # battery vs charger: not the same conditions (owner 2026-12-13)
+            mode = mode_label(_driver_shares(db, group, MODE_KEY))
+            if mode and now_mode[name] and "changed" not in (mode, now_mode[name]) and mode != now_mode[name]:
+                continue                    # another power mode (Balanced vs Best performance)
             found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
                                 "driver": _driver_shares(db, group), "side": side})

@@ -30,19 +30,24 @@ def _value(run: Mapping, key: str):
 def power(export: Mapping, name: str) -> dict:
     """{"source": charger | battery | mixed | None, "text": the report's line}: what each measured run ran on (owner
     2026-12-13: always said at the top, neither right nor wrong); "" on a desktop."""
-    from app.history import POWER_KEY, power_label, start_power
+    from app.history import MODE_KEY, POWER_KEY, mode_label, power_label, start_power
     runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name and not r.get("is_warmup")
             and r.get("status") == "completed"]
     known = {r.get("run_index"): _value(r, POWER_KEY) for r in runs if _value(r, POWER_KEY) is not None}
     source = power_label(list(known.values()), start_power(export.get("manifest")))
+    # a run whose lowest and highest mode differ changed during the run
+    modes = [v for r in runs for k in ("min", "max", "avg")
+             for v in [_value(r, MODE_KEY.replace("_avg", "_" + k))] if v is not None]
+    mode = mode_label(modes)
+    said = {None: "", "changed": "power mode changed"}.get(mode, mode)
     if source is None:
-        return {"source": None, "text": ""}
+        return {"source": None, "mode": mode, "text": said}
     if source == "mixed":
         on = [str(i) for i, v in sorted(known.items(), key=lambda x: x[0] or 0) if v > 0]
         text = f"Power changed: battery in run{'s' if len(on) > 1 else ''} {', '.join(on)}, charger in the rest"
     else:
         text = f"On {source}" + ("" if known else " (at the start)")
-    return {"source": source, "text": text}
+    return {"source": source, "mode": mode, "text": text + (f" · {said}" if said else "")}
 
 
 def verdict(export: Mapping, name: str) -> dict:
@@ -85,8 +90,11 @@ def verdict(export: Mapping, name: str) -> dict:
                       for name_, key in (("Other programs at rest", OTHER + "avg"), ("Drivers at rest", DRIVER))}
     reasons += [f"before the run: {i.get('name')}" for i in items if isinstance(i, Mapping) and not i.get("ok")
                 and not measured_quiet.get(i.get("name")) and i.get("name") != "Power"]   # power: said, not judged
-    if power(export, name)["source"] == "mixed":
+    on = power(export, name)
+    if on["source"] == "mixed":
         reasons.append("power changed between runs")
+    if on["mode"] == "changed":
+        reasons.append("power mode changed")
     if any(r.get("is_manual") for r in done):
         reasons.append("typed score")
     if name in _emulated(export):

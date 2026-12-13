@@ -306,7 +306,23 @@ def test_each_reading_says_battery_or_charger_where_there_is_a_battery():
     def ps(battery):
         return SimpleNamespace(virtual_memory=lambda: mem, sensors_battery=lambda: battery,
                                cpu_times=lambda: None)
-    read = lambda b: PsutilSource(ps(b), platform_name="win32", clock=lambda: 0.0).read()
+    read = lambda b: PsutilSource(ps(b), platform_name="win32", clock=lambda: 0.0,
+                                  mode_of=lambda on_battery, _: 1.0 if on_battery else 3.0).read()
     assert read(SimpleNamespace(power_plugged=False))["on_battery"] == (100.0, "%")
+    assert read(SimpleNamespace(power_plugged=False))["power_mode"] == (1.0, "")      # the battery's own mode
     assert read(SimpleNamespace(power_plugged=True))["on_battery"] == (0.0, "%")
     assert "on_battery" not in read(None)                                   # a desktop
+
+
+def test_the_power_mode_is_read_on_windows_and_linux():
+    from app.telemetry.sources import power_mode
+    assert power_mode(False, "win32", windows="DED574B5-45A0-4F42-8737-46345C09C238") == 3.0
+    assert power_mode(True, "win32", windows="00000000-0000-0000-0000-000000000000") == 2.0
+    assert power_mode(True, "win32", windows="961cc777-2547-4f9d-8174-7d86181b8a7a") == 1.0
+    assert power_mode(False, "linux", read=lambda p: "balanced-performance\n") == 2.5
+
+    def none(p):
+        raise OSError(p)
+    assert power_mode(False, "linux", read=none, profile_of=lambda: "power-saver") == 1.0
+    assert power_mode(False, "linux", read=none, profile_of=lambda: "custom") is None
+    assert power_mode(False, "darwin") is None
