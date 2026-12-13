@@ -51,3 +51,12 @@ def test_no_result_stress_and_run_again():
     assert v["level"] == AGAIN and v["text"].startswith("Run again: other programs were using")
     assert session_text(e).startswith("t: Run again")
     assert session_text(export([run(1), run(2), run(3)])) == ""
+
+
+def test_a_busy_rest_is_forgiven_when_the_runs_were_measured_quiet():
+    # owner 2026-12-13 (StarLite): Firefox open in the rest check, closed from the warm-up on; the runs read 0.4 %
+    rest = [{"name": "Other programs at rest", "ok": False}]
+    quiet = [dict(run(i), metrics={"tel_cpu_other_avg": {"value": 0.4}}) for i in (1, 2, 3)]
+    assert verdict(export(quiet, items=rest), "t")["level"] == TRUSTED
+    unmeasured = [run(1), run(2), run(3)]                       # no reading during the runs: the rest row counts
+    assert verdict(export(unmeasured, items=rest), "t")["text"] == "Use with care: before the run: Other programs at rest"

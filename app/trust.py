@@ -1,7 +1,8 @@
 """One trust line per test (owner's plan 4.2, 2026-12-03): every check the app already makes, joined into one verdict,
 the worst first, with at most three short reasons.
 
-- Trusted: 3+ measured runs done, spread within the limit, no Run again, every rest-check row OK, not slowed by heat.
+- Trusted: 3+ measured runs done, spread within the limit, no Run again, every rest-check row OK (a busy rest before the
+  runs is forgiven when the runs themselves were measured quiet), not slowed by heat.
 - Use with care: runs differ over the limit; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
   ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on.
@@ -59,7 +60,13 @@ def verdict(export: Mapping, name: str) -> dict:
         if key and any((_value(r, key) or 0) >= HEAT_SHARE for r in done):
             reasons.append(f"{label} slowed by heat")
     items = (((export.get("manifest") or {}).get("conditions") or {}).get("items")) or []
-    reasons += [f"before the run: {i.get('name')}" for i in items if isinstance(i, Mapping) and not i.get("ok")]
+    # owner 2026-12-13: Firefox open in the rest check, closed from the warm-up on: the runs themselves were measured
+    # quiet (busy_runs found nothing), so the rest row before them is no reason any more
+    from app.report_set import DRIVER, OTHER
+    measured_quiet = {name_: not busy and all(_value(r, key) is not None for r in done)
+                      for name_, key in (("Other programs at rest", OTHER + "avg"), ("Drivers at rest", DRIVER))}
+    reasons += [f"before the run: {i.get('name')}" for i in items if isinstance(i, Mapping) and not i.get("ok")
+                and not measured_quiet.get(i.get("name"))]
     if any(r.get("is_manual") for r in done):
         reasons.append("typed score")
     if name in _emulated(export):
