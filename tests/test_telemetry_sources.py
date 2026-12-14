@@ -388,6 +388,9 @@ def test_power_now_says_source_and_mode_and_waits_between_reads():
     assert sources.power_now(desk, lambda b: 2.0, clock=lambda: t[0]) == "Balanced"
     t[0] = 150.0
     assert sources.power_now(desk, lambda b: None, clock=lambda: t[0]) == ""
+    t[0] = 170.0                                   # Windows: the Control Panel plan beside the mode
+    assert sources.power_now(desk, lambda b: 3.0, clock=lambda: t[0], plan_of=lambda: "High performance") \
+        == "High performance plan · Best performance"
     sources._NOW.update(at=None, text="")
 
 

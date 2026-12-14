@@ -350,7 +350,8 @@ def power_parts(text: str) -> list:
 
 
 
-def power_now(psutil_module=None, mode_of=None, clock: Callable = time.monotonic, every: float = 10.0) -> str:
+def power_now(psutil_module=None, mode_of=None, clock: Callable = time.monotonic, every: float = 10.0,
+              plan_of: Optional[Callable] = None) -> str:
     """The power source and mode right now, shown all through a run on the PC and the phone (owner 2026-12-14):
     "On charger · Balanced"; a desktop says only its mode; "" where neither is known. Read at most every `every` s
     (Linux may ask a service)."""
@@ -369,6 +370,12 @@ def power_now(psutil_module=None, mode_of=None, clock: Callable = time.monotonic
     if on is not None:
         bits.append("On charger" if on else "On battery")
     mode = (mode_of or power_mode)(on is False)
+    if plan_of is None and real and sys.platform == "win32":
+        from app.environment.conditions import windows_plan_item
+        plan_of = lambda: (windows_plan_item() or {}).get("value")
+    plan = plan_of() if plan_of else None
+    if plan:                    # Windows: the Control Panel plan beside the mode; a non-Balanced plan locks the mode
+        bits.append(plan if plan.lower().endswith("plan") else plan + " plan")     # (owner 2026-12-14)
     if mode in POWER_MODES:
         bits.append(POWER_MODES[mode])
     _NOW.update(at=now, text=" · ".join(bits))
