@@ -354,6 +354,16 @@ def test_intel_graphics_on_linux_load_clock_and_power():
     files["/rapl/intel-rapl:0:1/energy_uj"] = "4000000"
     out = src.read()
     assert out["gpu0_load"] == (60.0, "%") and out["gpu0_power"] == (3.0, "W")
+    assert "gpu0_limit_power" not in out                              # no throttle files: nothing said
+    # owner 2026-12-14: the driver's throttle reasons say what held the clock down (i915; xe has its own path)
+    for reason in ("pl1", "pl2", "pl4", "vr_tdc", "thermal", "prochot", "ratl", "vr_thermalert"):
+        files[f"/drm/card1/gt/gt0/throttle_reason_{reason}"] = "1\n" if reason == "pl1" else "0\n"
+    out = src.read()
+    assert out["gpu0_limit_power"] == (1.0, "share") and out["gpu0_limit_heat"] == (0.0, "share")
+    files["/drm/card1/gt/gt0/throttle_reason_pl1"] = "0\n"
+    files["/drm/card1/gt/gt0/throttle_reason_prochot"] = "1\n"
+    out = src.read()
+    assert out["gpu0_limit_power"] == (0.0, "share") and out["gpu0_limit_heat"] == (1.0, "share")
     none = IntelGpuSource(root="/drm", listdir=lambda d: ["card0"], driver_of=lambda card: "amdgpu")
     assert none.available()[0] is False
 

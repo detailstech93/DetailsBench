@@ -648,6 +648,11 @@ class IntelGpuSource:
     shares the CPU package's. Listed before amdgpu and nvidia-smi, so a graphics card is gpu0 where there is one."""
     name = "Intel graphics"
     CLOCKS = ("gt_act_freq_mhz", "device/tile0/gt0/freq0/act_freq")     # i915, xe
+    # why the driver holds the clock down now (owner 2026-12-14: the StarLite's GPU stress fell to 79 % and the report
+    # said "nothing held it back"): i915 gt/gt0/throttle_reason_*, xe .../freq0/throttle/reason_*; 1 = active
+    THROTTLE = ("gt/gt0/throttle_reason_", "device/tile0/gt0/freq0/throttle/reason_")
+    LIMITS = (("limit_power", ("pl1", "pl2", "pl4", "vr_tdc")),
+              ("limit_heat", ("thermal", "prochot", "ratl", "vr_thermalert")))
 
     def __init__(self, root: str = DRM_ROOT, rapl_root: str = RAPL_ROOT, clock: Callable = time.monotonic,
                  listdir: Callable[[str], list] = os.listdir, read_text: Optional[Callable[[str], str]] = None,
@@ -731,6 +736,18 @@ class IntelGpuSource:
             if mhz >= 0:
                 out["gpu0_sm_clock"] = (mhz, "MHz")
             break
+        for base in self.THROTTLE:
+            got = {}
+            for key, reasons in self.LIMITS:
+                for reason in reasons:
+                    try:
+                        got[key] = got.get(key, False) or self.read_text(f"{self.root}/{card}/{base}{reason}").strip() == "1"
+                    except OSError:
+                        continue
+            if got:
+                for key, active in got.items():
+                    out[f"gpu0_{key}"] = (1.0 if active else 0.0, "share")    # its average: share of the time
+                break
         now = self.clock()
         # shortcut: reads every program's fdinfo again (GpuProgramsSource does too); share one read if it shows in load
         found = self.clients()
