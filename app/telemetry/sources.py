@@ -340,7 +340,10 @@ _NOW = {"at": None, "text": ""}
 # owner 2026-12-14: battery red, charger green; Balanced blue, Best performance purple (its own color), Power saving
 # amber (it slows the PC)
 POWER_COLORS = {"On battery": "#dc2626", "On charger": "#16a34a", "Balanced": "#2563eb",
-                "Balanced performance": "#2563eb", "Best performance": "#7c3aed", "Power saving": "#d97706"}
+                "Balanced performance": "#2563eb", "Best performance": "#7c3aed", "Power saving": "#d97706",
+                # Windows' Control Panel plans, the same colors (owner 2026-12-14)
+                "Balanced plan": "#2563eb", "High performance plan": "#7c3aed", "Ultimate Performance plan": "#7c3aed",
+                "Power saver plan": "#d97706"}
 
 
 def power_parts(text: str) -> list:

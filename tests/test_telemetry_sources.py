@@ -400,6 +400,8 @@ def test_power_parts_colors_each_part():
     assert power_parts("On charger · Best performance")[0] == ["On charger", "#16a34a"]
     assert power_parts("Balanced") == [["Balanced", "#2563eb"]]
     assert power_parts("") == []
+    assert power_parts("Balanced plan · Best performance") == [["Balanced plan", "#2563eb"], ["Best performance", "#7c3aed"]]
+    assert power_parts("Power saver plan")[0][1] == "#d97706"
 
 
 def test_plugged_reads_any_mains_supply_name(tmp_path):
