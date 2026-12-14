@@ -152,6 +152,7 @@ def test_download_content_uses_the_documented_commands_then_checks(tmp_path, mon
         if command[1] == "scenes":
             _cache(tmp_path, scenes=bb.SCENES)            # what the launcher leaves when it is done
         return 0, ""
+    monkeypatch.setattr(bb, "fast_download", lambda *a, **k: "not here")      # the host's OS does not matter
     monkeypatch.setattr(bb, "_run_logged", fake)
     monkeypatch.setattr(bb, "cache_parent", lambda: tmp_path / "cache")
     shown = []
@@ -169,6 +170,7 @@ def test_a_failed_download_says_so_and_where_the_output_is(tmp_path, monkeypatch
         log.write_text("47.63% 231 p/sERROR: There was an error while downloading the requested files.\n"
                        "ERROR: download error: read tcp: wsarecv: timed out\n", encoding="utf-8")
         return 1, ""
+    monkeypatch.setattr(bb, "fast_download", lambda *a, **k: "not here")      # the host's OS does not matter
     monkeypatch.setattr(bb, "_run_logged", dropped)
     out = bb.download_content(exe, parent=tmp_path / "p")
     assert not out.ok and tries == ["blender"] * bb.DOWNLOAD_TRIES and "after 3 tries" in out.message
@@ -227,3 +229,72 @@ def test_closing_the_app_stops_the_download_and_ends_our_children():
     finally:
         if child.poll() is None:
             child.kill()
+
+
+def test_linux_fetches_blender_and_scenes_from_download_blender_org(tmp_path):
+    """Owner 2026-12-15 (BC-250): the launcher's opendata.blender.org/cdn gave 285 KB/s, download.blender.org 57 MB/s."""
+    import hashlib
+    import io
+    import json
+    import tarfile
+
+    def tar(name, link=None):
+        buf = io.BytesIO()
+        with tarfile.open(fileobj=buf, mode="w:gz") as t:
+            data = b"x"
+            info = tarfile.TarInfo(f"{name}/file")
+            info.size = 1
+            t.addfile(info, io.BytesIO(data))
+            if link:
+                ln = tarfile.TarInfo(f"{name}/link")
+                ln.type, ln.linkname = tarfile.SYMTYPE, link
+                t.addfile(ln)
+        return buf.getvalue()
+    files = {"Blender5.2/blender-5.2.0-linux-x64.tar.xz": tar("blender-5.2.0-linux-x64", "file"),
+             "BlenderBenchmark2.0/scenes/monster.tar.bz2": tar("monster")}
+    sha = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
+    meta = {"message": {"blender_versions": [{
+        "label": "5.2.0", "operating_system": "linux", "architecture": "x64",
+        "url": bb.SLOW_CDN + "Blender5.2/blender-5.2.0-linux-x64.tar.xz",
+        "checksum": sha["Blender5.2/blender-5.2.0-linux-x64.tar.xz"], "size": len(files["Blender5.2/blender-5.2.0-linux-x64.tar.xz"]),
+        "available_scenes": [{"label": "monster", "url": bb.SLOW_CDN + "BlenderBenchmark2.0/scenes/monster.tar.bz2",
+                              "checksum": sha["BlenderBenchmark2.0/scenes/monster.tar.bz2"],
+                              "size": len(files["BlenderBenchmark2.0/scenes/monster.tar.bz2"])}]}]}}
+    asked = []
+
+    def opener(req, timeout=0):
+        url = req.full_url
+        asked.append(url)
+        body = json.dumps(meta).encode() if url == bb.METADATA_URL else files[url[len(bb.FAST):]]
+        return io.BytesIO(body)
+    shown = []
+    why = bb.fast_download("5.2.0", ["monster"], tmp_path, shown.append, opener=opener, os_key="linux", arch="x64")
+    assert why is None and all(u.startswith(bb.FAST) for u in asked[1:]) and len(asked) == 3
+    assert bb.missing_downloads("5.2.0", ["monster"], tmp_path) == []
+    assert any("100 %" in t for t in shown)
+
+    def stop(text):
+        raise KeyboardInterrupt
+    for d in (tmp_path / bb.CACHE_NAME).rglob("valid.launcher"):
+        d.unlink()
+    try:
+        bb.fast_download("5.2.0", ["monster"], tmp_path, stop, opener=opener, os_key="linux", arch="x64")
+        assert False, "Stop must go through"
+    except KeyboardInterrupt:
+        pass
+    assert bb.fast_download("5.2.0", [], tmp_path, shown.append, opener=opener, os_key="windows") == "only on Linux"
+
+
+def test_unpack_refuses_a_link_out_of_the_folder(tmp_path):
+    import io
+    import tarfile
+    buf = tmp_path / "bad.tar"
+    with tarfile.open(buf, "w") as t:
+        ln = tarfile.TarInfo("b/link")
+        ln.type, ln.linkname = tarfile.SYMTYPE, "../../etc/passwd"
+        t.addfile(ln)
+    try:
+        bb.unpack(buf, tmp_path / "out")
+        assert False
+    except ValueError:
+        pass

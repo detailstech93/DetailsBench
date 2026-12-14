@@ -23,6 +23,7 @@ report (app/report.py, Blender section). A scene without a result fails the run;
 """
 
 import json
+import logging
 import math
 import os
 import re
@@ -34,6 +35,8 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from app.automation.process import run_process, terminate_tree
 from app.automation.workload import RunContext, Workload, WorkloadResult
+
+logger = logging.getLogger(__name__)
 
 BLENDER_VERSION = "5.2.0"          # newest in `blender list` on 2026-10-18
 SCENES = ("monster", "junkshop", "classroom")
@@ -153,6 +156,96 @@ def _run_logged(command: List[str], log: Path, env: dict, cwd: str, timeout: flo
     return proc.returncode, ""
 
 
+METADATA_URL = "https://opendata.blender.org/benchmarks/metadata/"
+SLOW_CDN = "https://opendata.blender.org/cdn/"
+FAST = "https://download.blender.org/release/"
+
+
+def _arch() -> str:
+    import platform
+    return {"x86_64": "x64", "amd64": "x64", "aarch64": "arm64", "arm64": "arm64"}.get(platform.machine().lower(), "")
+
+
+def fast_items(metadata: dict, version: str, scenes, os_key: str, arch: str) -> List[Tuple[str, str, str, int]]:
+    """(folder, url, sha256, size) of Blender and the scenes on download.blender.org: the same files the launcher
+    takes from opendata.blender.org/cdn, which gave 285 KB/s against 57 MB/s here (owner 2026-12-15, BC-250)."""
+    entry = next((v for v in metadata["message"]["blender_versions"] if v.get("label") == version
+                  and v.get("operating_system") == os_key and v.get("architecture") == arch), None)
+    if entry is None:
+        return []
+    out = [("blender-versions", entry["url"], entry["checksum"], int(entry["size"]))]
+    out += [("scenes", sc["url"], sc["checksum"], int(sc["size"]))
+            for sc in entry.get("available_scenes") or [] if sc.get("label") in scenes]
+    return [(f, FAST + url[len(SLOW_CDN):], sha, size) for f, url, sha, size in out if url.startswith(SLOW_CDN)]
+
+
+def unpack(archive: Path, dest: Path) -> None:
+    """A tar into dest: files, folders and links that stay inside dest (Blender's Linux build has 79 links);
+    anything else stops it (ValueError)."""
+    import posixpath
+    import tarfile
+    with tarfile.open(archive, "r:*") as t:
+        members = t.getmembers()
+        for m in members:
+            inside = lambda path: not (posixpath.isabs(path) or posixpath.normpath(path).startswith(".."))
+            if not inside(m.name) or not (m.isfile() or m.isdir() or m.issym()) or \
+                    m.issym() and not inside(posixpath.join(posixpath.dirname(m.name), m.linkname)):
+                raise ValueError(f"{m.name}: not a plain file, folder or inside link")
+        t.extractall(dest, members=members)
+
+
+def fast_download(version: str, scenes, parent: Path, progress: Callable[[str], None],
+                  opener=None, os_key: Optional[str] = None, arch: Optional[str] = None) -> Optional[str]:
+    """Linux: Blender and the scenes fetched from download.blender.org and placed as the launcher leaves them (a
+    folder named by the file's SHA-256 from the launcher's own list, with valid.launcher beside). None when done,
+    else why (the launcher then downloads what is left). Stop / Skip raised by progress go through."""
+    import tarfile
+    import urllib.request
+    from app.frames.provision import download_verified
+    os_key, arch = os_key or _os_key(), arch if arch is not None else _arch()
+    if os_key != "linux":
+        return "only on Linux"
+    opener = opener or urllib.request.urlopen
+    try:
+        with opener(urllib.request.Request(METADATA_URL, headers={"User-Agent": "DetailsBench"}), timeout=30) as r:
+            items = fast_items(json.loads(r.read(4 * 1024 * 1024)), version, scenes, os_key, arch)
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return f"the launcher's list could not be read: {e}"
+    if not items:
+        return f"no Linux {arch} Blender {version} in the launcher's list"
+    cache = parent / CACHE_NAME
+    for folder, url, sha, size in items:
+        dest = cache / folder / sha
+        if (dest / "valid.launcher").is_file():
+            continue
+        name = url.rsplit("/", 1)[-1]
+        stopped = []
+
+        def each(done, total, name=name):
+            try:
+                progress(f"Downloading {name}... {done * 100 // max(total, 1)} %")
+            except BaseException as e:      # Stop / Skip: download_verified would only report it
+                stopped.append(e)
+                raise
+        archive = cache / f"{name}.download"
+        archive.unlink(missing_ok=True)     # our own leftover, not verified
+        why = download_verified(url, archive, size, sha, opener, progress=each, max_bytes=2 * 1024 ** 3)
+        if stopped:
+            raise stopped[0]
+        if why:
+            return f"{name}: {why}"
+        try:
+            dest.mkdir(parents=True, exist_ok=True)
+            progress(f"Unpacking {name}...")
+            unpack(archive, dest)
+            (dest / "valid.launcher").touch()
+        except (OSError, ValueError, tarfile.TarError) as e:
+            return f"{name}: unpacking failed: {e}"
+        finally:
+            archive.unlink(missing_ok=True)
+    return None
+
+
 def download_content(exe: Path, version: str = BLENDER_VERSION, scenes=SCENES, parent: Optional[Path] = None,
                      progress: Callable[[str], None] = lambda text: None, timeout: float = DOWNLOAD_TIMEOUT):
     """Blender and the scenes through the launcher's own download commands. Returns winget.Outcome."""
@@ -161,6 +254,13 @@ def download_content(exe: Path, version: str = BLENDER_VERSION, scenes=SCENES, p
     if not missing_downloads(version, scenes, parent):
         return Outcome(True, f"Blender {version} and the scenes are already in {parent / CACHE_NAME}.")
     parent.mkdir(parents=True, exist_ok=True)
+    if _os_key() == "linux":
+        why = fast_download(version, scenes, parent, progress)
+        if why is None and not missing_downloads(version, scenes, parent):
+            return Outcome(True, f"Blender {version} and the scenes are ready in {parent / CACHE_NAME} "
+                                 "(from download.blender.org, SHA-256 verified).")
+        if why:
+            logger.info("Blender: the fast download did not finish (%s); the launcher downloads the rest", why)
     env = launcher_env(parent)
     steps = (f"Downloading Blender {version}", "Downloading the test scenes (" + ", ".join(scenes) + ")")
     for command, step, name in zip(download_commands(str(exe), version, scenes), steps, ("blender", "scenes")):
