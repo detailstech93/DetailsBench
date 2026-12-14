@@ -147,7 +147,7 @@ LIVE = (("CPU load", ("cpu_load",), "%", None), ("CPU temperature", ("cpu_temper
         ("CPU clock", ("cpu_core_clock_avg", "cpu_clock_avg"), "GHz", None),
         ("CPU power", ("cpu_package_power",), "W", None),
         ("GPU load", ("gpu0_load",), "%", None), ("GPU temperature", ("gpu0_temperature",), "°C", None),
-        ("GPU power", ("gpu0_power",), "W", None), ("VRAM in use", ("gpu0_vram_used",), "GB", "gpu0_vram_total"),
+        ("GPU power", ("gpu0_power",), "W", None), ("VRAM in use", ("gpu0_vram_used", "gpumem0_dedicated"), "GB", "gpu0_vram_total"),
         ("RAM in use", ("ram_used_gib",), "GB", "ram_total_gib"),
         ("Drive temperature", ("drive_temperature",), "°C", None),
         ("Other programs", ("cpu_other",), "%", "of the CPU"), ("Whole PC", ("plug_power",), "W", "smart plug"))
@@ -179,8 +179,9 @@ def live_texts(reading: dict, missing: Optional[Dict[str, str]] = None) -> List[
             value /= 1000
         digits = 2 if unit == "GHz" else 1 if unit == "GB" else 0
         note = ""
-        if extra and extra in reading:
-            note = f"of {reading[extra][0]:.1f} {unit}"
+        total = extra if extra in reading or key == "gpu0_vram_used" else f"{key}_total"   # gpumem0_dedicated_total
+        if extra and total in reading:
+            note = f"of {reading[total][0]:.1f} {unit}"
         elif extra and not extra.startswith(("gpu0", "ram")):
             note = extra
         out.append((label, f"{value:.{digits}f} {unit}", note))

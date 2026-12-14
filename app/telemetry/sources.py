@@ -22,6 +22,7 @@
 
 import base64
 import json
+import errno
 import os
 import shutil
 import subprocess
@@ -579,12 +580,20 @@ class AmdGpuSource:
     name = "amdgpu"
 
     def __init__(self, root: str = DRM_ROOT, listdir: Callable[[str], list] = os.listdir,
-                 read_text: Optional[Callable[[str], str]] = None, read_bytes: Optional[Callable[[str], bytes]] = None):
+                 read_text: Optional[Callable[[str], str]] = None, read_bytes: Optional[Callable[[str], bytes]] = None,
+                 clients: Optional[Callable] = None, clock: Callable = time.monotonic,
+                 pdev_of: Optional[Callable[[str], str]] = None):
         self.root = root
         self.listdir = listdir
         self.read_text = read_text or _read_text
         self.read_bytes = read_bytes or (lambda path: open(path, "rb").read(4))
         self._found: Optional[list] = None          # [(device dir, hwmon dir or None, is_apu)], read once
+        # load from fdinfo where the driver refuses gpu_busy_percent (owner 2026-12-14: AMD BC-250, "Operation not
+        # supported": the board was taken for no AMD graphics, so no GPU readings at all)
+        self.clients, self.clock = clients, clock
+        self.pdev_of = pdev_of or (lambda device: os.path.basename(os.path.realpath(device)))
+        self._busy_file: dict = {}
+        self._last = None
 
     def _apu(self, device: str) -> bool:
         try:
@@ -605,8 +614,11 @@ class AmdGpuSource:
             device = f"{self.root}/{card}/device"
             try:
                 self.read_text(f"{device}/gpu_busy_percent")
-            except OSError:
-                continue                             # not an amdgpu device
+                self._busy_file[device] = True
+            except OSError as e:
+                if e.errno != errno.EOPNOTSUPP:
+                    continue                         # not an amdgpu device
+                self._busy_file[device] = False      # amdgpu without a load file: load from fdinfo
             try:
                 hw = sorted(n for n in self.listdir(f"{device}/hwmon") if n.startswith("hwmon"))
             except OSError:
@@ -627,13 +639,26 @@ class AmdGpuSource:
         found = self._find()
         if not found:
             return False, "no amdgpu graphics"
+        if not self._busy_file.get(found[0][0], True) and self.clients is None:
+            from app.telemetry import gpu_linux
+            self.clients = gpu_linux.read_clients
         return True, "AMD " + ("integrated graphics; chip power as CPU package power" if found[0][2]
                                else "graphics card") + ": load, clock, temperature, power"
+
+    def _fdinfo_load(self, device: str) -> Optional[float]:
+        if self.clients is None:
+            return None
+        from app.telemetry import gpu_linux
+        now, found = self.clock(), self.clients()
+        last, self._last = self._last, (now, found)
+        if last is None or now - last[0] <= 0:
+            return None
+        return round(gpu_linux.card_load(last[1], found, now - last[0]).get(self.pdev_of(device), 0.0), 1)
 
     def read(self) -> Reading:
         out: Reading = {}
         for device, hwmon, apu in self._find():
-            load = self._number(f"{device}/gpu_busy_percent")
+            load = self._number(f"{device}/gpu_busy_percent") if self._busy_file.get(device, True) else self._fdinfo_load(device)
             if load is not None:
                 out["gpu0_load"] = (load, "%")
             if hwmon is None:

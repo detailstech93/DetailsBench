@@ -437,3 +437,35 @@ def test_power_bar_links_and_settings_places():
     assert open_power_setting("mode", "linux", "ubuntu:GNOME", popen=ran.append)
     assert ran[-2:] == [["systemsettings", "kcm_powerdevilprofilesconfig"], ["gnome-control-center", "power"]]
     assert open_power_setting("mode", "linux", "XFCE", popen=ran.append) is False
+
+
+def test_amdgpu_without_a_load_file_reads_load_from_fdinfo():
+    """Owner 2026-12-14: the AMD BC-250 refuses gpu_busy_percent ("Operation not supported"): it was taken for no AMD
+    graphics, so This PC had no GPU load, temperature or power."""
+    import errno
+    from app.telemetry.sources import AmdGpuSource
+    files = _amd_files(2)
+    plain = files["read_text"]
+
+    def read(path):
+        if path == "/drm/card1/device/gpu_busy_percent":
+            raise OSError(errno.EOPNOTSUPP, "Operation not supported")
+        return plain(path)
+    times = iter([10.0, 12.0])
+    reads = iter([{("p", 1): (1, {"pdev": "0000:01:00.0", "engines": {"gfx": 0}, "capacity": {}, "cycles": {}})},
+                  {("p", 1): (1, {"pdev": "0000:01:00.0", "engines": {"gfx": 1_000_000_000}, "capacity": {}, "cycles": {}})}])
+    src = AmdGpuSource(root="/drm", listdir=files["listdir"], read_text=read, read_bytes=files["read_bytes"],
+                       clients=lambda: next(reads), clock=lambda: next(times), pdev_of=lambda d: "0000:01:00.0")
+    assert src.available()[0] is True
+    first = src.read()
+    assert "gpu0_load" not in first and first["gpu0_temperature"] == (66.0, "C")
+    assert src.read()["gpu0_load"] == (50.0, "%")       # 1 s busy in 2 s
+
+
+def test_this_pc_vram_tile_reads_amd_memory_on_linux():
+    """Owner 2026-12-14 (BC-250): VRAM in use said 'not read' though amdgpu gives mem_info_vram_used."""
+    from app.ui.this_pc_page import live_texts
+    tiles = {t[0]: t for t in live_texts({"gpumem0_dedicated": (0.4, "GiB"), "gpumem0_dedicated_total": (0.5, "GiB")})}
+    assert tiles["VRAM in use"][1:] == ("0.4 GB", "of 0.5 GB")
+    tiles = {t[0]: t for t in live_texts({"gpu0_vram_used": (11.4, "GiB"), "gpu0_vram_total": (23.6, "GiB")})}
+    assert tiles["VRAM in use"][1:] == ("11.4 GB", "of 23.6 GB")
