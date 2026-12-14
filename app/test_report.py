@@ -439,7 +439,7 @@ def _chart(t: _Test, key: str) -> str:
         lo, hi = 0.0, max(100.0, hi)
     else:
         pad = (hi - lo) * 0.08 or max(abs(hi) * 0.05, 1)
-        lo, hi = lo - pad, hi + pad
+        lo, hi = (lo - pad if lo - pad >= 0 or lo < 0 else 0.0), hi + pad   # memory, watts: never below 0 (2026-12-14)
 
     def x(s):
         return L + (W - L - R) * s / tmax

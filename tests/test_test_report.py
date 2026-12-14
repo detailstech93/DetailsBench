@@ -252,3 +252,16 @@ def test_an_ai_test_says_when_the_model_did_not_fit_on_the_card():
     page = render_test_report(_export(runs, kind="ai", name="llama_benchy", mean=33.0,
                                       metric_summaries={"llama_benchy": split}))
     assert "All on the graphics card?" not in page
+
+
+def test_a_chart_of_values_from_zero_never_shows_a_negative_axis():
+    """Owner 2026-12-14: the VRAM chart's axis started at -0.2 GiB (the model loads from 0)."""
+    runs = [_run(i, 33.0, kind="ai", name="llama_benchy", unit="tok/s", gpu_load=95.0) for i in (1, 2, 3)]
+    for r in runs:
+        r["series"]["tel_gpu0_vram_used"] = _series([0.0, 0.0, 6.0, 13.0, 13.0, 13.0, 13.0, 13.0, 13.0, 13.0], "GiB")
+    page = render_test_report(_export(runs, kind="ai", name="llama_benchy", mean=33.0))
+    part = page[page.index('aria-label="GPU memory used (VRAM)"'):]
+    part = part[:part.index("</svg>")]
+    import re
+    axis = re.findall(r'class="ax" text-anchor="end">([^<]*)<', part)
+    assert axis and axis[0] == "0.0" and not any(a.startswith("-") for a in axis)
