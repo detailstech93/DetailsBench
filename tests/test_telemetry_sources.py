@@ -379,3 +379,11 @@ def test_power_now_says_source_and_mode_and_waits_between_reads():
     t[0] = 150.0
     assert sources.power_now(desk, lambda b: None, clock=lambda: t[0]) == ""
     sources._NOW.update(at=None, text="")
+
+
+def test_power_parts_colors_each_part():
+    from app.telemetry.sources import power_parts
+    assert power_parts("On battery · Power saving") == [["On battery", "#dc2626"], ["Power saving", "#d97706"]]
+    assert power_parts("On charger · Best performance")[0] == ["On charger", "#16a34a"]
+    assert power_parts("Balanced") == [["Balanced", "#2563eb"]]
+    assert power_parts("") == []

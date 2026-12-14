@@ -714,7 +714,17 @@ function showState(s) {
   $("barText").textContent = p == null ? "" : p + "%";
   $("elapsed").textContent = s.elapsed ? "Time: " + s.elapsed : "";
   $("left").textContent = s.left ? "Left: " + s.left : "";
-  $("power").textContent = s.running && s.power ? "Power: " + s.power : "";
+  $("power").textContent = "";
+  if (s.running && s.power && s.power.length) {
+    $("power").append("Power: ");
+    s.power.forEach(function (p, i) {
+      if (i) $("power").append(" · ");
+      const b = document.createElement("b");
+      b.textContent = p[0];
+      if (p[1]) b.style.color = p[1];
+      $("power").append(b);
+    });
+  }
   $("battery").textContent = s.battery || "";
   $("kdeInput").textContent = s.kde_input || "";
   showPlan(s.tests);

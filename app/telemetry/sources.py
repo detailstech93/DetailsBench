@@ -314,6 +314,16 @@ def power_mode(on_battery: bool, platform_name: str = sys.platform, windows=None
 
 
 _NOW = {"at": None, "text": ""}
+# owner 2026-12-14: battery red, charger green, Balanced / Best performance blue; Power saving amber (it slows the PC)
+POWER_COLORS = {"On battery": "#dc2626", "On charger": "#16a34a", "Balanced": "#2563eb",
+                "Balanced performance": "#2563eb", "Best performance": "#2563eb", "Power saving": "#d97706"}
+
+
+def power_parts(text: str) -> list:
+    """[[part, color], ...] of a power_now() line ("" color where none is set)."""
+    return [[part, POWER_COLORS.get(part, "")] for part in text.split(" · ") if part]
+
+
 
 
 def power_now(psutil_module=None, mode_of=None, clock: Callable = time.monotonic, every: float = 10.0) -> str:

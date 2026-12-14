@@ -275,6 +275,7 @@ class TestsPage(QWidget):
         self.percent_label.setStyleSheet("font-weight: bold;")
         self.elapsed_label = look.mark(QLabel(""), "sub")
         self.power_label = look.mark(QLabel(""), "sub")       # battery or charger, power mode (2026-12-14)
+        self.power_label.setTextFormat(Qt.RichText)
         self.record_btn = QPushButton("Enter the score...")
         self.record_btn.setVisible(False)
         self.record_btn.clicked.connect(self._record)
@@ -921,8 +922,9 @@ class TestsPage(QWidget):
                 self.progress_bar.setValue(percent)
             self.percent_label.setText("" if percent is None else f"{percent} %")
             self.progress_label.setText(progress_line(state))
-            from app.telemetry.sources import power_now
-            self.power_label.setText(power_now())
+            from app.telemetry.sources import power_now, power_parts
+            self.power_label.setText(" · ".join(f'<b style="color:{c}">{t}</b>' if c else t
+                                                 for t, c in power_parts(power_now())))
             if self.can_add() != self.taking:
                 self.set_busy(True)             # the plan has started (or ended): ticking and Queue next follow
             else:
