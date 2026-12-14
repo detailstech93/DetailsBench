@@ -12,7 +12,8 @@ def test_commands_make_the_box_once_install_and_export(monkeypatch):
     assert why is None
     assert out[0] == ["/usr/bin/distrobox", "create", "--yes", "--name", "detailsbench", "--image",
                       "registry.fedoraproject.org/fedora-toolbox:44"]
-    assert out[1][-4:] == ["dnf", "install", "-y", "glmark2"] and "sudo" in out[1]
+    assert out[1][-8:] == ["dnf", "install", "-y", "glmark2", *distrobox.GRAPHICS] and "sudo" in out[1]
+    assert "mesa-libEGL" in distrobox.GRAPHICS and "mesa-libEGL" not in out[2]    # the box's own, never exported
     assert out[2][:6] == ["/usr/bin/distrobox", "enter", "detailsbench", "--", "sh", "-c"]
     assert out[2][-1] == "glmark2" and "distrobox-export --bin" in out[2][6]
     again, _ = distrobox.commands(["fio"], which, exists=lambda: True, os_release={"VERSION_ID": "44"})

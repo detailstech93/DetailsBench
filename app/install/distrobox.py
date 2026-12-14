@@ -32,6 +32,11 @@ EXPORT = ('mkdir -p "$HOME/.local/bin" "$HOME/.local/lib/detailsbench"; '
           'esac; done; done')
 
 
+# the box's own graphics libraries: the toolbox image has no EGL / OpenGL loader, so glmark2 there said "Error loading
+# EGL library" (owner 2026-12-14, BC-250). Installed in the box only, never exported or copied to the host.
+GRAPHICS = ["mesa-libEGL", "mesa-libGL", "mesa-dri-drivers", "mesa-vulkan-drivers"]
+
+
 def immutable(flag: str = OSTREE_FLAG) -> bool:
     """A read-only rpm-ostree system (Bazzite, Silverblue, Kinoite, Aurora, Bluefin)."""
     return os.path.exists(flag)
@@ -64,7 +69,7 @@ def commands(packages: List[str], which: Callable[[str], Optional[str]] = shutil
     if not db:
         return [], "this is a read-only system and distrobox is not installed"
     out = [] if exists() else [[db, "create", "--yes", "--name", BOX, "--image", image(os_release)]]
-    out.append([db, "enter", BOX, "--", "sudo", "dnf", "install", "-y", *packages])
+    out.append([db, "enter", BOX, "--", "sudo", "dnf", "install", "-y", *packages, *GRAPHICS])
     out.append([db, "enter", BOX, "--", "sh", "-c", EXPORT, "sh", *packages])
     return out, None
 
