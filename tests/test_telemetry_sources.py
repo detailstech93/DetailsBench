@@ -356,3 +356,26 @@ def test_intel_graphics_on_linux_load_clock_and_power():
     assert out["gpu0_load"] == (60.0, "%") and out["gpu0_power"] == (3.0, "W")
     none = IntelGpuSource(root="/drm", listdir=lambda d: ["card0"], driver_of=lambda card: "amdgpu")
     assert none.available()[0] is False
+
+
+def test_power_now_says_source_and_mode_and_waits_between_reads():
+    from types import SimpleNamespace
+    from app.telemetry import sources
+    sources._NOW.update(at=None, text="")
+    t = [100.0]
+    batt = SimpleNamespace(sensors_battery=lambda: SimpleNamespace(power_plugged=False))
+    asked = []
+    mode = lambda on_battery: asked.append(on_battery) or 3.0
+    assert sources.power_now(batt, mode, clock=lambda: t[0]) == "On battery · Best performance"
+    assert asked == [True]
+    plugged = SimpleNamespace(sensors_battery=lambda: SimpleNamespace(power_plugged=True))
+    t[0] = 105.0                                   # within 10 s: the last line, nothing read
+    assert sources.power_now(plugged, mode, clock=lambda: t[0]) == "On battery · Best performance"
+    t[0] = 111.0
+    assert sources.power_now(plugged, lambda b: 2.0, clock=lambda: t[0]) == "On charger · Balanced"
+    desk = SimpleNamespace(sensors_battery=lambda: None)
+    t[0] = 130.0
+    assert sources.power_now(desk, lambda b: 2.0, clock=lambda: t[0]) == "Balanced"
+    t[0] = 150.0
+    assert sources.power_now(desk, lambda b: None, clock=lambda: t[0]) == ""
+    sources._NOW.update(at=None, text="")

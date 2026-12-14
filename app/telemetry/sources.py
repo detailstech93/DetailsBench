@@ -313,6 +313,32 @@ def power_mode(on_battery: bool, platform_name: str = sys.platform, windows=None
     return None
 
 
+_NOW = {"at": None, "text": ""}
+
+
+def power_now(psutil_module=None, mode_of=None, clock: Callable = time.monotonic, every: float = 10.0) -> str:
+    """The power source and mode right now, shown all through a run on the PC and the phone (owner 2026-12-14):
+    "On charger · Balanced"; a desktop says only its mode; "" where neither is known. Read at most every `every` s
+    (Linux may ask a service)."""
+    now = clock()
+    if _NOW["at"] is not None and now - _NOW["at"] < every:
+        return _NOW["text"]
+    bits = []
+    try:
+        if psutil_module is None:
+            import psutil as psutil_module
+        battery = psutil_module.sensors_battery()
+    except Exception:
+        battery = None
+    if battery is not None:
+        bits.append("On charger" if battery.power_plugged else "On battery")
+    mode = (mode_of or power_mode)(battery is not None and not battery.power_plugged)
+    if mode in POWER_MODES:
+        bits.append(POWER_MODES[mode])
+    _NOW.update(at=now, text=" · ".join(bits))
+    return _NOW["text"]
+
+
 class PsutilSource:
     name = "psutil"
     MODE_EVERY = 10.0                            # seconds between power mode reads (Linux may ask a service)

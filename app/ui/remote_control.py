@@ -566,6 +566,9 @@ class RemoteApi:
             if s.running and s.total:
                 what = {"game": "Game", "download": "Install"}.get(out["skip_what"], "Run")
                 out["step"] = f"{what} {min(s.done + 1, s.total)} of {s.total}"
+            if s.running:
+                from app.telemetry.sources import power_now
+                out["power"] = power_now()        # battery or charger, power mode (owner 2026-12-14)
         started = getattr(panel, "plan_started_at", None)
         if started is not None and (running or panel.is_running() or getattr(panel, "plan_ended_at", None)):
             ended = None if running else getattr(panel, "plan_ended_at", None)
