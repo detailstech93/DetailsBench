@@ -50,6 +50,18 @@ def power(export: Mapping, name: str) -> dict:
     return {"source": source, "mode": mode, "text": text + (f" · {said}" if said else "")}
 
 
+def power_html(text: str) -> str:
+    """The power line, escaped, each source and mode in its color (owner 2026-12-14: battery red, charger green,
+    Balanced / Best performance blue, Power saving amber), the same as on the run screens."""
+    import html
+    import re
+    from app.telemetry.sources import POWER_COLORS
+    colors = {**POWER_COLORS, "battery": POWER_COLORS["On battery"], "charger": POWER_COLORS["On charger"]}
+    words = sorted(colors, key=len, reverse=True)
+    pattern = re.compile(r"\b(" + "|".join(re.escape(w) for w in words) + r")\b")
+    return pattern.sub(lambda m: f'<b style="color:{colors[m.group(1)]}">{m.group(1)}</b>', html.escape(text))
+
+
 def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
     from app.automation.runner import CV_LIMIT_PERCENT

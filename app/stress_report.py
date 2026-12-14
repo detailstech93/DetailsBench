@@ -193,12 +193,12 @@ def _header(t: _Test, run: Mapping) -> str:
     earlier = " · ".join(f"{e['mean']:,.{dec}f}" for e in _earlier_means(t)[:5])
     before = f'<p class="line sub">Earlier on this PC: {esc(earlier)} {esc(t.unit)}</p>' if earlier else ""
     session = t.export.get("session") or {}
-    from app.trust import power
-    when = " · ".join(x for x in (_day(session.get("created_at")), f"{minutes:.0f} minutes" if minutes else "",
-                                  power(t.export, t.name)["text"]) if x)
+    from app.trust import power, power_html
+    when = " · ".join(x for x in (esc(_day(session.get("created_at"))), f"{minutes:.0f} minutes" if minutes else "",
+                                  power_html(power(t.export, t.name)["text"])) if x)
     return (f'<div class="card"><p class="title">{esc(t.title)}'
             + (f' <span class="dn">{esc(t.detail)}</span>' if t.detail else "") + "</p>"
-            f'<p class="sub">{esc(when)} · Session #{esc(session.get("id"))}</p>'
+            f'<p class="sub">{when} · Session #{esc(session.get("id"))}</p>'
             f'<p class="verdict {"bad" if bad else "ok"}">{esc(verdict)}</p><p class="line">{esc(why)}</p>'
             f'<div class="tiles runs">{"".join(tiles)}</div>'
             + (f'<p class="line sub">{esc(sub)}</p>' if sub else "") + before + "</div>")
