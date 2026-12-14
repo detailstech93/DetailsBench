@@ -201,3 +201,29 @@ def test_skip_during_the_launcher_download_ends_the_launcher(tmp_path):
         bb._run_logged([sys.executable, "-c", "import time; time.sleep(60)"], tmp_path / "log.txt", None,
                        str(tmp_path), 120, progress)
     assert time.monotonic() - started < 30
+
+
+def test_closing_the_app_stops_the_download_and_ends_our_children():
+    """Owner 2026-12-14 (BC-250): after the app closed, Blender's launcher kept downloading."""
+    import subprocess
+    import sys
+    from app.ui.main_window import end_downloads
+
+    class Flow:
+        stopped = False
+
+        def busy(self):
+            return True
+
+        def _stop(self):
+            Flow.stopped = True
+
+    class Window:
+        install_flow = Flow()
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        end_downloads(Window(), wait=0.5)
+        assert Flow.stopped and child.wait(timeout=15) is not None
+    finally:
+        if child.poll() is None:
+            child.kill()

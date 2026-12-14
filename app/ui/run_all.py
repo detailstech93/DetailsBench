@@ -502,6 +502,8 @@ class RunAllFlow(QObject):
             name = item.entry.name
 
             def progress(text):         # "Downloading Blender 5.2.0... 70 %" moves the bar too (Fedora, 2026-10-22)
+                if cancel.is_set():     # Skip / Stop end Blender's launcher too (owner 2026-12-14, BC-250)
+                    raise Stopped()
                 self.state = RunState(True, self.state.done, self.state.total, f"{name}: {text}",
                                       fraction=text_share(text) or 0.0)
             outcome = then[1](direct.target_folder(item.plan) / item.plan["exe"], progress)

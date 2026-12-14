@@ -319,6 +319,31 @@ def _game_is_open(app_id) -> bool:
         return True
 
 
+def end_downloads(window, wait: float = 5.0) -> None:
+    """Closing the app ends a download going on (owner 2026-12-14, BC-250: Blender's launcher kept downloading after
+    the app closed, then a second one ran beside it): Stop, then our own children still running are ended. An installer
+    is never cut off while the app is open; when the app closes, what is left of it would have nobody to watch it."""
+    import time
+    import psutil
+    from app.automation.process import terminate_tree
+    for name in ("install_flow", "run_all_flow"):
+        flow = getattr(window, name, None)
+        if flow is not None and getattr(flow, "busy", lambda: False)():
+            try:
+                flow._stop()
+            except Exception:
+                logger.exception("Stopping %s at close", name)
+    deadline = time.monotonic() + wait
+    try:
+        me = psutil.Process()
+        while me.children() and time.monotonic() < deadline:
+            time.sleep(0.2)                 # the download's own Stop ends it first
+        for child in me.children():
+            terminate_tree(child.pid)
+    except psutil.Error:
+        pass
+
+
 class MainWindow(QMainWindow):
     """Main application window for DetailsBench."""
     error_seen = Signal(str)        # an error the app did not catch, from any thread (app/app_log.py)
@@ -1525,6 +1550,7 @@ class MainWindow(QMainWindow):
         if hasattr(self, "global_stop"):
             self.global_stop.close()           # the stop hotkey goes back to Windows
         self.automation_panel.shutdown()   # emergency stop; only our own child processes end
+        end_downloads(self)
         self.frame_panel.shutdown()        # same for a running PresentMon capture
         if self._scan_worker is not None and self._scan_worker.isRunning():
             logger.info("Waiting for scan worker to finish before shutdown...")
