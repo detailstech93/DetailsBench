@@ -174,6 +174,7 @@ def test_a_stress_test_says_its_verdict_and_charts_its_steadiness_as_the_app_jud
     page = render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
     assert "NOT stable" in page and "CPU steadiness" in page and "CPU work" in page and "RAM" in page
     assert "Stable needs 97 %" in page and "not measured in this run (no smart plug set)" in page
+    assert "10 minutes · High performance" in page      # the plan at the top, as other reports (2026-12-14)
     for bad in ("<script", "http://", "https://", "src="):
         assert bad not in page
 

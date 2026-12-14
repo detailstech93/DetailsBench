@@ -194,8 +194,9 @@ def _header(t: _Test, run: Mapping) -> str:
     before = f'<p class="line sub">Earlier on this PC: {esc(earlier)} {esc(t.unit)}</p>' if earlier else ""
     session = t.export.get("session") or {}
     from app.trust import power, power_html
+    plan = next((str(i.get("value")) for i in t.items if i.get("name") == "Power plan"), "")   # as other reports
     when = " · ".join(x for x in (esc(_day(session.get("created_at"))), f"{minutes:.0f} minutes" if minutes else "",
-                                  power_html(power(t.export, t.name)["text"])) if x)
+                                  esc(plan), power_html(power(t.export, t.name)["text"])) if x)
     return (f'<div class="card"><p class="title">{esc(t.title)}'
             + (f' <span class="dn">{esc(t.detail)}</span>' if t.detail else "") + "</p>"
             f'<p class="sub">{when} · Session #{esc(session.get("id"))}</p>'
