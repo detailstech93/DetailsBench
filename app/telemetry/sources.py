@@ -313,6 +313,29 @@ def power_mode(on_battery: bool, platform_name: str = sys.platform, windows=None
     return None
 
 
+def plugged(battery, platform_name: str = sys.platform, root: str = "/sys/class/power_supply") -> Optional[bool]:
+    """Charger connected? Linux: any mains / USB supply online in sysfs, whatever its name. psutil looks only at
+    "AC0" / "AC" and else trusts the battery's status, and a full battery the firmware lets run down to ~95 % on the
+    charger says "Discharging" (StarLite ADP1, owner 2026-12-14: "battery" in runs while plugged in)."""
+    if battery is None:
+        return None
+    if platform_name.startswith("linux"):
+        try:
+            found = []
+            for d in Path(root).iterdir():
+                kind = (d / "type").read_text(encoding="utf-8").strip()
+                if kind == "Mains" or kind.startswith("USB"):
+                    try:
+                        found.append((d / "online").read_text(encoding="utf-8").strip() == "1")
+                    except OSError:
+                        pass
+            if found:
+                return any(found)
+        except OSError:
+            pass
+    return battery.power_plugged
+
+
 _NOW = {"at": None, "text": ""}
 # owner 2026-12-14: battery red, charger green, Balanced / Best performance blue; Power saving amber (it slows the PC)
 POWER_COLORS = {"On battery": "#dc2626", "On charger": "#16a34a", "Balanced": "#2563eb",
@@ -334,15 +357,17 @@ def power_now(psutil_module=None, mode_of=None, clock: Callable = time.monotonic
     if _NOW["at"] is not None and now - _NOW["at"] < every:
         return _NOW["text"]
     bits = []
+    real = psutil_module is None
     try:
-        if psutil_module is None:
+        if real:
             import psutil as psutil_module
         battery = psutil_module.sensors_battery()
     except Exception:
         battery = None
-    if battery is not None:
-        bits.append("On charger" if battery.power_plugged else "On battery")
-    mode = (mode_of or power_mode)(battery is not None and not battery.power_plugged)
+    on = plugged(battery) if real else (battery.power_plugged if battery is not None else None)
+    if on is not None:
+        bits.append("On charger" if on else "On battery")
+    mode = (mode_of or power_mode)(on is False)
     if mode in POWER_MODES:
         bits.append(POWER_MODES[mode])
     _NOW.update(at=now, text=" · ".join(bits))
@@ -359,6 +384,7 @@ class PsutilSource:
                  mode_of: Optional[Callable] = None):
         # the power mode is read from the system: only with the real psutil (a stand-in one in tests reads none)
         self.mode_of = mode_of or (power_mode if psutil_module is None else (lambda *a: None))
+        self.plugged_of = plugged if psutil_module is None else (lambda b, *a: b.power_plugged)
         if psutil_module is None:
             import psutil as psutil_module
         self.ps = psutil_module
@@ -406,12 +432,12 @@ class PsutilSource:
         # owner 2026-12-13: battery or charger is a test condition (laptops often lower power limits on battery),
         # recorded in every reading so each run says which it had; average = share of the run on battery
         battery = getattr(self.ps, "sensors_battery", lambda: None)()
-        if battery is not None and battery.power_plugged is not None:
-            out["on_battery"] = (0.0 if battery.power_plugged else 100.0, "%")
+        on = self.plugged_of(battery, self.platform_name) if battery is not None else None
+        if on is not None:
+            out["on_battery"] = (0.0 if on else 100.0, "%")
         if self._mode_at is None or now - self._mode_at >= self.MODE_EVERY:
             self._mode_at = now
-            self._mode = self.mode_of(bool(battery is not None and battery.power_plugged is False),
-                                      self.platform_name)
+            self._mode = self.mode_of(on is False, self.platform_name)
         if self._mode is not None:
             out["power_mode"] = (self._mode, "")
         if self._linux():

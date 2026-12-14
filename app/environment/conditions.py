@@ -80,8 +80,10 @@ def _item(name: str, value: str, ok: bool, advice: str = "") -> dict:
 
 
 def battery_item(read=None) -> Optional[dict]:
+    on_mains = lambda b: b.power_plugged
     if read is None:
         import psutil
+        from app.telemetry.sources import plugged as on_mains       # a charger under any sysfs name (2026-12-14)
         read = getattr(psutil, "sensors_battery", lambda: None)
     try:
         b = read()
@@ -89,7 +91,7 @@ def battery_item(read=None) -> Optional[dict]:
         return None
     if b is None:
         return None                 # no battery: a desktop
-    if b.power_plugged is False:
+    if on_mains(b) is False:
         return _item("Power", f"on battery ({b.percent:.0f}%)", False,
                      "plug the charger in: many laptops slow down on battery")
     return _item("Power", "plugged in", True)

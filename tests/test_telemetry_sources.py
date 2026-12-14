@@ -387,3 +387,22 @@ def test_power_parts_colors_each_part():
     assert power_parts("On charger · Best performance")[0] == ["On charger", "#16a34a"]
     assert power_parts("Balanced") == [["Balanced", "#2563eb"]]
     assert power_parts("") == []
+
+
+def test_plugged_reads_any_mains_supply_name(tmp_path):
+    # StarLite 2026-12-14: ADP1 online while the full battery said "Discharging": on the charger
+    from types import SimpleNamespace
+    from app.telemetry.sources import plugged
+    for name, kind, online in (("ADP1", "Mains", "1"), ("BAT0", "Battery", "")):
+        d = tmp_path / name
+        d.mkdir()
+        (d / "type").write_text(kind + "\n")
+        if online:
+            (d / "online").write_text(online + "\n")
+    full = SimpleNamespace(power_plugged=False)
+    assert plugged(full, "linux", str(tmp_path)) is True
+    (tmp_path / "ADP1" / "online").write_text("0\n")
+    assert plugged(SimpleNamespace(power_plugged=True), "linux", str(tmp_path)) is False
+    assert plugged(full, "win32", str(tmp_path)) is False          # Windows: psutil's answer
+    assert plugged(full, "linux", str(tmp_path / "none")) is False  # no sysfs: psutil's answer
+    assert plugged(None, "linux", str(tmp_path)) is None
