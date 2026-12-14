@@ -245,7 +245,9 @@ def test_view_parts_and_rows(tmp_path):
     results = LibraryIndex(data / sync.INDEX).results()
     grouped = view.parts(results, {})
     assert [p["name"] for p in grouped["cpu"]] == ["Intel Core Ultra 9 275HX"]
-    assert grouped["cpu"][0]["results"] == 2 and grouped["gpu"] == [] and grouped["system"] == []
+    assert grouped["cpu"][0]["results"] == 2 and grouped["gpu"] == []
+    # the PC they ran on has a card too, though no device test ran on it (owner 2026-12-15, BC-250)
+    assert [p["results"] for p in grouped["system"]] == [2]
     rows = view.rows(results, grouped["cpu"][0]["key"])
     blender = next(r for r in rows if not r["stress"])
     assert blender["result"] == "101 points" and blender["pc"] == "Dell Inc. XPS 15"
@@ -529,3 +531,19 @@ def test_a_chromium_web_run_never_groups_with_google_chrome():
     old = pk.build_packages(export(runs=[run("speedometer", "web", 27.5, note="Browser: Chrome/157; Page: x")]))[0][0]
     assert "browser" not in a["test"]["settings"] and b["test"]["settings"]["browser"] == "Chromium"
     assert a["test"]["fingerprint"] == old["test"]["fingerprint"] != b["test"]["fingerprint"]
+
+
+def test_a_device_with_only_processor_and_card_results_gets_its_card_and_joins_its_imports():
+    """Owner 2026-12-15 (BC-250): its 7-Zip and glmark2 results were in the library but under no device."""
+    from app.library.index import device_name, same_devices
+    from app.library.view import parts
+    pc = {"unit_id": "f84e", "system_key": "system:build:f84e",
+          "device": {"maker": "Default string", "model": "AMD BC-250", "placeholder": True}}
+    assert device_name(pc) == "AMD BC-250"
+    pkg = lambda part, key: {"attribution": {"part": part, "part_key": key, "part_name": "x"}, "pc": pc,
+                             "created_at": "2026-12-14"}
+    cards = parts([pkg("cpu", "cpu:bc250"), pkg("gpu", "gpu:bc250")], {})["system"]
+    assert [(c["key"], c["name"], c["results"]) for c in cards] == [("system:build:f84e", "AMD BC-250", 2)]
+    systems = [("system:imported:amd-bc-250", "AMD BC-250"), ("system:build:f84e", "AMD BC-250"),
+               ("system:build:f84e", "AMD BC-250")]
+    assert same_devices(systems) == {"system:imported:amd-bc-250": "system:build:f84e"}

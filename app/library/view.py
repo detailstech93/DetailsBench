@@ -26,11 +26,13 @@ def parts(results: List[Mapping], names: Mapping[str, str]) -> Dict[str, List[di
     by_key: Dict[str, List[Mapping]] = {}
     for pkg in results:
         by_key.setdefault(pkg["attribution"]["part_key"], []).append(pkg)
-    devices, also = _device_keys(results), {}
+    devices, also, only = _device_keys(results), {}, {}
     for pkg in results:                     # a device's page holds all it ran (rows() below): counted with it
         device = pkg["pc"].get("system_key") or devices.get(pkg["pc"]["unit_id"])
         if device in by_key and device != pkg["attribution"]["part_key"]:
             also.setdefault(device, []).append(pkg)
+        elif device and device not in by_key:   # a device with no device test of its own (BC-250, 2026-12-15)
+            only.setdefault(device, []).append(pkg)
     out: Dict[str, List[dict]] = {k: [] for k, _ in KINDS}
     for key, pkgs in by_key.items():
         kind = pkgs[0]["attribution"]["part"]
@@ -41,6 +43,12 @@ def parts(results: List[Mapping], names: Mapping[str, str]) -> Dict[str, List[di
                           "deleted": sum(1 for p in pkgs + also.get(key, []) if p.get("deleted")),
                           "unnamed": "(not named yet)" in pkgs[0]["attribution"]["part_name"] and key not in names,
                           "kind": kind})
+    from app.library.index import device_name
+    for key, pkgs in only.items():
+        out["system"].append({"key": key, "name": names.get(key) or device_name(pkgs[0]["pc"]),
+                              "results": sum(1 for p in pkgs if not p.get("deleted")),
+                              "deleted": sum(1 for p in pkgs if p.get("deleted")), "unnamed": False,
+                              "kind": "system"})
     for kind in out:
         out[kind].sort(key=lambda p: p["name"].lower())
     return out

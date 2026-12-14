@@ -32,19 +32,30 @@ CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT);
 """
 
 
+NO_NAME = {"default string", "to be filled by o.e.m.", "system product name", "system manufacturer", "o.e.m."}
+
+
+def device_name(pc: dict) -> str:
+    """The device a result ran on, by its firmware's maker and model, leaving out placeholder words ("Default string"
+    on the BC-250); else its unit id."""
+    d = pc.get("device") or {}
+    words = [x for x in (d.get("maker"), d.get("model")) if x and x.strip().lower() not in NO_NAME]
+    return " ".join(dict.fromkeys(words)) or pc.get("unit_id") or ""
+
+
 def same_devices(systems) -> Dict[str, str]:
     """{imported device's key: the measured device's key} when an imported device has the name of exactly one measured
     device, so both are one device in the library (owner, 2026-11-15: the K10 was listed twice, once with the video
     imports). Nothing in the library's files changes."""
-    measured: Dict[str, List[str]] = {}
+    measured: Dict[str, set] = {}
     imported = []
     for key, name in systems:
         if key.startswith(IMPORTED):
             imported.append((key, name))
         else:
-            measured.setdefault((name or "").strip().lower(), []).append(key)
-    return {key: measured[n][0] for key, name in imported
-            for n in [(name or "").strip().lower()] if n and len(measured.get(n, [])) == 1}
+            measured.setdefault((name or "").strip().lower(), set()).add(key)
+    return {key: next(iter(measured[n])) for key, name in imported
+            for n in [(name or "").strip().lower()] if n and len(measured.get(n, ())) == 1}
 
 
 class LibraryIndex:
@@ -154,7 +165,14 @@ class LibraryIndex:
             query, args = query + " WHERE part = ?", [part]
         out = []
         with self._db() as db:
-            same = same_devices(db.execute("SELECT DISTINCT part_key, part_name FROM packages WHERE part = 'system'"))
+            systems = list(db.execute("SELECT DISTINCT part_key, part_name FROM packages WHERE part = 'system'"))
+            # a device with only processor or card results (the BC-250, 2026-12-15) is still the device its
+            # imported results name: matched by its firmware name
+            for (text,) in db.execute("SELECT json FROM packages WHERE part != 'system'"):
+                pc = json.loads(text).get("pc") or {}
+                if pc.get("system_key"):
+                    systems.append((pc["system_key"], device_name(pc)))
+            same = same_devices(systems)
             for key, same_as in db.execute("SELECT part_key, same_as FROM same ORDER BY path"):
                 same[key] = same_as         # a record in the library wins over the name; empty takes it back
             same = {k: v for k, v in same.items() if v}
