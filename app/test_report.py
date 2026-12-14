@@ -39,6 +39,7 @@ READINGS = {
     "gpu_clock": (("tel_gpu0_sm_clock",), "GPU clock", "GHz", 2, "gpu"),
     "gpu_mem": (("tel_gpu0_vram_used", "tel_gpumem0_dedicated"), "GPU memory used (VRAM)", "GiB", 1, "gpu"),
     "model_mem": (("tel_gpu_model_dedicated",), "Model's GPU memory", "GiB", 1, "gpu"),
+    "shared_mem": (("tel_gpu_model_shared", "tel_gpumem0_shared"), "Shared GPU memory (in the RAM)", "GiB", 1, "gpu"),
     "ram": (("tel_ram_used_gib",), "RAM used", "GiB", 1, "pc"),
     "fps": (("fps",), "Frames per second", "FPS", 0, "game"),
     "drive_busy": (("tel_drive_activity",), "Drive busy", "%", 0, "drive"),
@@ -53,7 +54,7 @@ CHARTS_OF = {
     "web": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
     "synthetic": ("cpu_power", "cpu_temp", "cpu_clock", "cpu_load"),
     "gpu": ("gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
-    "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "gpu_temp", "ram", "cpu_load", "cpu_power"),
+    "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "shared_mem", "gpu_temp", "ram", "cpu_load", "cpu_power"),
     "storage": ("drive_busy", "drive_temp", "cpu_load", "cpu_power"),
     "game": ("fps", "gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
 }
@@ -496,7 +497,10 @@ def chosen_charts(t: _Test) -> List[str]:
     wanted.append("plug")
     seen, out = set(), []
     for k in wanted:
-        if k not in seen and len(out) < MOST_CHARTS and t.series(READINGS[k][0]):
+        found = t.series(READINGS[k][0])
+        if k == "shared_mem" and not any(v >= 0.05 for _, pts in found for _, v in pts):
+            continue                      # a model all in the card's own memory: no shared chart (owner 2026-12-14)
+        if k not in seen and len(out) < MOST_CHARTS and found:
             seen.add(k)
             out.append(k)
     return out

@@ -228,3 +228,15 @@ def test_an_ai_test_charts_vram_and_both_powers():
 def test_on_this_pc_before_is_shown_also_the_first_time():
     page = render_test_report(_ycruncher())
     assert "On this PC before" in page and "first time here" in page
+
+
+def test_an_ai_test_charts_the_shared_gpu_memory_only_when_the_model_spilled_into_it():
+    """Owner 2026-12-14: Qwen4 35B had 10.5 GiB in the PC's memory and the report showed no shared chart."""
+    def runs(shared):
+        out = [_run(i, 33.0, kind="ai", name="llama_benchy", unit="tok/s", gpu_load=95.0) for i in (1, 2, 3)]
+        for r in out:
+            r["series"]["tel_gpu_model_shared"] = _series([shared] * 10, "GiB")
+        return out
+    spilled = chosen_charts(_Test(_export(runs(10.5), kind="ai", name="llama_benchy", mean=33.0)))
+    assert "shared_mem" in spilled and len(spilled) <= 8
+    assert "shared_mem" not in chosen_charts(_Test(_export(runs(0.0), kind="ai", name="llama_benchy", mean=33.0)))
