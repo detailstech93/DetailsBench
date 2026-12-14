@@ -98,7 +98,7 @@ def test_the_power_mode_is_said_and_a_change_is_use_with_care():
 def test_power_html_colors_source_and_mode():
     from app.trust import power_html
     out = power_html("On battery · Best performance")
-    assert '<b style="color:#dc2626">On battery</b>' in out and '<b style="color:#2563eb">Best performance</b>' in out
+    assert '<b style="color:#dc2626">On battery</b>' in out and '<b style="color:#7c3aed">Best performance</b>' in out
     mixed = power_html("Power changed: battery in runs 1, 2, charger in the rest · Power saving")
     assert '#dc2626">battery<' in mixed and '#16a34a">charger<' in mixed and '#d97706">Power saving<' in mixed
     assert power_html("Balanced performance") == '<b style="color:#2563eb">Balanced performance</b>'
