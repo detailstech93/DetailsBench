@@ -240,6 +240,11 @@ def installed(models: list, key: str, quant: str) -> Tuple[bool, str]:
     return True, ""
 
 
+# a saved value equal to LM Studio's own default changes nothing (owner 2026-12-14: the slider back at 0, still saved)
+# shortcut: only the defaults seen so far; another saved field counts as changed until its default is added here
+LMSTUDIO_DEFAULTS = {"llm.load.numCpuExpertLayersRatio": 0}
+
+
 def saved_settings(key: str, lms: Optional[Path] = None) -> str:
     """The settings the owner saved in LM Studio for this model ("Remember settings"), which `lms load` uses too
     (owner's laptop 2026-12-14: numCpuExpertLayersRatio 1 moved 8.6 GiB off the card), e.g. "numCpuExpertLayersRatio
@@ -256,7 +261,7 @@ def saved_settings(key: str, lms: Optional[Path] = None) -> str:
     for part in ("load", "operation"):
         fields = ((data.get(part) if isinstance(data, dict) else None) or {}).get("fields") or []
         found += [f"{str(f.get('key')).rsplit('.', 1)[-1]} = {json.dumps(f.get('value'))}" for f in fields
-                  if isinstance(f, dict) and f.get("key")]
+                  if isinstance(f, dict) and f.get("key") and LMSTUDIO_DEFAULTS.get(f["key"], object()) != f.get("value")]
     return "; ".join(found)
 
 

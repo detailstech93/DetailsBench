@@ -72,6 +72,9 @@ def test_lm_studio_saved_settings_are_read_and_warned(tmp_path, monkeypatch):
     read = model_set.real_saved_settings
     assert read("qwen/qwen4-35b-a3b", lms) == "numCpuExpertLayersRatio = 1"
     assert read("qwen/qwen3.8-27b", lms) == ""
+    cfg.write_text(json.dumps({"load": {"fields": [{"key": "llm.load.numCpuExpertLayersRatio", "value": 0}]}}))
+    assert read("qwen/qwen4-35b-a3b", lms) == ""            # back at LM Studio's default: nothing changed
+    cfg.write_text(json.dumps({"load": {"fields": [{"key": "llm.load.numCpuExpertLayersRatio", "value": 1}]}}))
     monkeypatch.setattr(model_set, "saved_settings", read)
     monkeypatch.setattr(model_set, "all_models", lambda data_dir=None: {"t": ("Qwen4 35B", "qwen/qwen4-35b-a3b", "Q4_K_M", "34 GB")})
     assert "numCpuExpertLayersRatio = 1" in model_set.saved_warning("t", lms)
