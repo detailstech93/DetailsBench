@@ -288,7 +288,8 @@ class RunAllFlow(QObject):
     def _show(self, text: str):
         self.state = RunState(True, 0, None, text)
         page = self.window.tests_page
-        page.watch(lambda: with_install_dot(self.state, (self._current() or None) and self._current().entry.id),
+        page.watch(lambda: with_install_dot(self.state, (self._current() or None) and self._current().entry.id,
+                                           self.queued_ids()),
                    self._stop, self._skip, skip_what="download")
 
     def _stop(self):

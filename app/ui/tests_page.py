@@ -49,9 +49,13 @@ class RunState:
     order: Optional[List[str]] = None       # a plan: the tests in the order they run (the number in each dot)
 
 
-def with_install_dot(state: RunState, test_id: Optional[str]) -> RunState:
-    """A blue blinking dot by the test whose app is downloading or installing now (owner, 2026-10-22)."""
-    return replace(state, marks={test_id: "installing"} if state.running and test_id else {})
+def with_install_dot(state: RunState, test_id: Optional[str], queued: List[str] = ()) -> RunState:
+    """A blue blinking dot by the test whose app is downloading or installing now (owner, 2026-10-22), and an amber
+    "in line" dot with its place by each download waiting behind it (owner 2026-12-14)."""
+    if not (state.running and test_id):
+        return replace(state, marks={})
+    marks = {test_id: "installing", **{q: "queued" for q in queued if q != test_id}}
+    return replace(state, marks=marks, order=[q for q in queued if q != test_id])   # place n = "in line n"
 
 
 def progress_percent(state: RunState) -> Optional[int]:
@@ -976,7 +980,7 @@ class TestsPage(QWidget):
             self.order = list(order)        # kept after the run, like the dots
         places = {wid: n for n, wid in enumerate(getattr(self, "order", []), 1)}
         for test_id, mark in list(marks.items()):
-            if mark == "installing":
+            if mark in ("installing", "queued"):
                 for other in getattr(self, "siblings", {}).get(test_id, []):
                     self.marks.setdefault(other, mark)
         lit = int(time.monotonic() * 2) % 2 == 0
@@ -1150,7 +1154,7 @@ MARK_COLOR = {"running": "#2e7d32", "installing": "#1e88e5", "ok": "#2e7d32", "f
 LEGEND = (("ok", "Done"), ("running", "Running now"), ("queued", "In line"),
           ("installing", "Downloading or installing now"), ("failed", "Failed"), ("skipped", "Skipped"))
 MARK_TEXT = {"running": "Running now", "installing": "Downloading or installing now", "ok": "Done: it has a score", "failed": "Failed: no score (see the report)",
-             "skipped": "Skipped", "queued": "In line: runs after the tests before it"}
+             "skipped": "Skipped", "queued": "In line: waits for the ones before it"}
 def resting(window, ids, panel=None) -> Callable[[int], None]:
     """While the PC is measured at rest before a run (30 s): the seconds left in the window's status line and the
     tests' dots blinking, as if the run had started (owner 2026-12-02: it looked as if nothing happened)."""

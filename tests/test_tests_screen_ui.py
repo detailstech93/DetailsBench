@@ -1112,3 +1112,12 @@ def test_linux_install_with_no_password_can_wait_in_line(monkeypatch):
     assert linux_needs_no_prompt(plan, lambda f, p: ([["/usr/bin/flatpak", "install", "--user", "-y", "x.flatpak"]], None))
     monkeypatch.setattr(rapl_helper, "no_password", lambda commands: True)      # Remote mode's helper installs it
     assert linux_needs_no_prompt(plan, prompt)
+
+
+def test_installs_in_line_get_an_amber_dot_with_their_place():
+    """Owner 2026-12-14: the next installs in line had no dot or number, only the button text."""
+    from app.ui.tests_page import RunState, with_install_dot
+    state = with_install_dot(RunState(True, 0, None, "Downloading V-Ray"), "vray", ["ycruncher", "passmark"])
+    assert state.marks == {"vray": "installing", "ycruncher": "queued", "passmark": "queued"}
+    assert state.order == ["ycruncher", "passmark"]       # numbered as the button: in line 1, 2
+    assert with_install_dot(RunState(False, 0, None, ""), "vray", ["x"]).marks == {}

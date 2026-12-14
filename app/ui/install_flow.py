@@ -422,7 +422,7 @@ class InstallFlow(QObject):
     def _show(self, text: str, cancellable: bool = False):
         self.cancellable = cancellable
         self.state = RunState(True, 0, None, text)
-        self.window.tests_page.watch(lambda: with_install_dot(self.state, self.entry and self.entry.id), self._stop,
+        self.window.tests_page.watch(lambda: with_install_dot(self.state, self.entry and self.entry.id, self.queued_ids()), self._stop,
                                      self._skip, skip_what="download")
         self._mark()
 
