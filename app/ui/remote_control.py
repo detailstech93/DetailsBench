@@ -602,6 +602,13 @@ class RemoteApi:
         if long and not out["windows_question"]:
             out["windows_question"] = {"title": "This test takes long", "choices": list(LONG_CHOICES),
                                        "text": long[0] + ". Go on and wait for all its runs?"}
+        check = getattr(panel, "check_question", None)      # the PC is not ready for the run (2026-12-14)
+        if check is not None and not out["windows_question"]:
+            from app.ui import check_dialog
+            items = getattr(check, "items", [])
+            found = check_dialog.problems(items)
+            out["windows_question"] = {"title": check_dialog.title(found), "choices": list(check_dialog.CHOICES),
+                                       "text": check_dialog.phone_text(found, len(items) - len(found))}
         if out["scanning"]:
             out["text"] = SCANNING_TEXT
         elif not running and not page.busy and getattr(w, "start_problem", ""):
@@ -662,6 +669,13 @@ class RemoteApi:
     def answer_windows(self, choice: str) -> Tuple[bool, str]:
         """The owner's tap on a Windows question over a game: clicked on the PC by the game's menu steps."""
         from app.frames import windows_prompt
+        from app.ui import check_dialog
+        panel = getattr(self.window, "automation_panel", None)
+        if getattr(panel, "check_question", None) is not None and choice in check_dialog.CHOICES:
+            if not self.main.run(lambda: panel.answer_check(choice)):
+                return False, "That question is no longer on the PC's screen."
+            logger.info("Before the run: %s tapped on the phone page", choice)
+            return True, f"{choice}: done."
         if choice in LONG_CHOICES:
             panel = self.window.automation_panel
             if not self.main.run(lambda: panel.answer_long(choice == LONG_CHOICES[0])):

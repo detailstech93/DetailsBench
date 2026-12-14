@@ -351,3 +351,28 @@ def test_a_run_that_left_a_result_page_to_type_from_is_not_a_failure():
                N(workload_id="fio", result=WorkloadResult("failed", error="no storage found")),
                N(workload_id="sevenzip_benchmark", result=WorkloadResult("completed", score=1.0))]
     assert failed_tests(records) == ["fio"]
+
+
+def test_asked_before_the_rest_check_and_a_check_asks_again(qapp, tmp_path, monkeypatch):
+    """Owner 2026-12-14: one Yes before the 30 s rest check; all OK starts by itself; a CHECK shows the simple
+    window: Check again measures again, Run anyway starts, Cancel runs nothing."""
+    from app.environment import conditions
+    from app.ui import check_dialog
+    reads = []
+    bad = {"name": "Background load", "value": "5% CPU in use", "ok": False, "advice": "Close other programs"}
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: reads.append(1) or
+                        {"read_at": "t", "items": [bad, {"name": "Power plan", "value": "Balanced", "ok": True}]})
+    panel, db = make_panel(tmp_path, [workload("selftest_a", "print('SCORE=1')")], confirm=False)
+    panel.set_checked("selftest_a")
+    assert panel.start_plan() is False and reads == []          # No: the PC is not even measured
+    panel.confirm = lambda text: True
+    answers = [check_dialog.AGAIN, check_dialog.CANCEL]
+    seen = []
+    panel.ask_check = lambda items: seen.append(check_dialog.problems(items)) or answers.pop(0)
+    assert panel.start_plan() is False and reads == [1, 1]      # measured twice, then cancelled
+    assert seen[0] == [{"name": "Background load", "what": "5% CPU in use", "fix": "Close other programs"}]
+    answers[:] = [check_dialog.RUN]
+    assert panel.start_plan() is True
+    finish(qapp, panel)
+    assert check_dialog.title(seen[0]) == "1 thing to check before the run"
+    assert check_dialog.phone_text(seen[0], 1).startswith("⚠ Background load: 5% CPU in use\n→ Close other programs")

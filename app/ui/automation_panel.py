@@ -559,22 +559,33 @@ class AutomationPanel(QGroupBox):
         if warnings:
             text += "\n\nWARNING: " + "\n".join(warnings)
         from app.environment import conditions as pc_now
+        # owner 2026-12-14: asked BEFORE the 30 s rest check; then it starts by itself when every check is OK, and
+        # only a CHECK stops it with a simple window (check_dialog): one Yes, then nobody has to stay at the PC
         self.asking = True
         try:
-            from app.ui.tests_page import resting
-            try:
-                now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
-            except Exception:                 # a check that fails must never stop a run
-                logger.exception("Could not read the PC's conditions")
-                now = None
-            self.rest_left = None                 # measured: the Tests screen says it waits for the answer
-            from app.ui.tests_page import rest_done
-            rest_done(self.window())
-            if now and now["items"]:
-                text += "\n\n" + pc_now.text(now["items"])
             confirmed = (confirm or self.confirm)(text)
+            now = None
+            while confirmed:
+                from app.ui.tests_page import resting
+                try:
+                    now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
+                except Exception:                 # a check that fails must never stop a run
+                    logger.exception("Could not read the PC's conditions")
+                    now = None
+                self.rest_left = None
+                from app.ui.tests_page import rest_done
+                rest_done(self.window())
+                from app.ui import check_dialog
+                if not check_dialog.problems((now or {}).get("items")):
+                    break
+                choice = self.ask_check(now["items"])
+                if choice == check_dialog.RUN:
+                    break
+                if choice == check_dialog.CANCEL:
+                    confirmed = False
         finally:
             self.asking = False
+            self.check_question = None
         if not confirmed:
             from app.ui.tests_page import rested
             rested(self.window(), False)
@@ -704,6 +715,16 @@ class AutomationPanel(QGroupBox):
             done.set()
 
     long_question = None                    # (text, answer, box) while a long test's question waits
+    check_question = None                   # the CHECK window before a run (check_dialog), also answered on the phone
+
+    def ask_check(self, items) -> str:
+        from app.ui import check_dialog
+        return check_dialog.ask(self, items, on_open=lambda d: setattr(self, "check_question", d))
+
+    def answer_check(self, choice: str) -> bool:
+        """The CHECK window's answer from the phone; False when it is not open."""
+        dialog, self.check_question = self.check_question, None
+        return dialog is not None and dialog.answer(choice)
 
     @Slot(str, object)
     def _on_long_asked(self, text: str, answer: dict):

@@ -136,7 +136,7 @@ input[type=checkbox] { accent-color:var(--amber); }
     <div id="power" class="muted"></div>
     <div id="battery" class="muted"></div>
     <div id="kdeInput" class="muted"></div>
-    <div id="winq" class="winq hidden"><b id="winqTitle">Windows asks at the PC</b><p id="winqText"></p>
+    <div id="winq" class="winq hidden"><b id="winqTitle">Windows asks at the PC</b><p id="winqText" style="white-space: pre-line"></p>
       <div class="row" id="winqButtons"></div></div>
     <div id="plan" class="plan hidden"></div>
     <div class="row" style="margin-top:12px">
@@ -690,7 +690,7 @@ function showWindowsQuestion(q) {
   $("winqText").textContent = q.text;
   $("winqButtons").replaceChildren(...q.choices.map((c) => {
     const b = el("button", c);
-    if (c === "Allow" || c === "Go on") b.className = "go";
+    if (c === "Allow" || c === "Go on" || c === "Check again") b.className = "go";
     b.onclick = async () => {
       try { $("message").textContent = (await (await call("/api/windows", { choice: c })).json()).text || ""; }
       catch (e) { if (e.message !== "code") $("message").textContent = "The PC does not answer."; }
