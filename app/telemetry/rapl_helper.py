@@ -215,12 +215,50 @@ def needed(platform: str = sys.platform) -> bool:
     return not ok and "root only" in why
 
 
+def responsive(fn):
+    """fn() in a thread while a Qt window keeps answering: the password window can stay open long, and GNOME calls a
+    window that does not answer for ~5 s "not responding" (owner 2026-12-14: a Python error-like window at each
+    run's password). Without a Qt application it just calls fn."""
+    try:
+        from PySide6.QtCore import QCoreApplication, QEventLoop
+    except ImportError:
+        return fn()
+    if QCoreApplication.instance() is None:
+        return fn()
+    import threading
+    out = {}
+
+    def call():
+        try:
+            out["value"] = fn()
+        except BaseException as e:          # raised again on the window's thread
+            out["error"] = e
+    worker = threading.Thread(target=call, daemon=True)
+    worker.start()
+    while worker.is_alive():
+        QCoreApplication.processEvents(QEventLoop.AllEvents, 50)
+        worker.join(0.05)
+    if "error" in out:
+        raise out["error"]
+    return out.get("value")
+
+
+_asking = False
+
+
 def begin(helper: Optional[RaplHelper] = None) -> Optional[str]:
     global _session
     if _session is not None:
         return None
     helper = helper or RaplHelper()
-    why = helper.start()
+    global _asking
+    if _asking:                             # the window answers clicks while the password waits: never ask twice
+        return "the password is already being asked"
+    _asking = True
+    try:
+        why = responsive(helper.start)
+    finally:
+        _asking = False
     if why is None:
         _session = helper
     return why

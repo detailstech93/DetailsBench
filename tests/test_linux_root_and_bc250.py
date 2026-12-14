@@ -169,3 +169,14 @@ def test_the_install_texts_say_no_password_when_the_remote_helper_installs(monke
     assert "no password: Remote mode's helper installs it" in install_flow.linux_question("glmark2", plan, cmd)
     assert not rapl_helper.no_password([["/usr/bin/pkexec", "/usr/bin/dnf", "install", "-y", "other"]])
     assert not rapl_helper.no_password([["/usr/bin/pkexec", "/usr/bin/flatpak", "install", "glmark2"]])
+
+
+def test_responsive_runs_the_call_and_passes_errors():
+    from app.telemetry import rapl_helper
+    assert rapl_helper.responsive(lambda: "why") == "why"
+    import pytest
+
+    def bad():
+        raise ValueError("x")
+    with pytest.raises(ValueError):
+        rapl_helper.responsive(bad)
