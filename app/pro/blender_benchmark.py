@@ -144,7 +144,11 @@ def _run_logged(command: List[str], log: Path, env: dict, cwd: str, timeout: flo
             if time.monotonic() > deadline:
                 terminate_tree(proc.pid)
                 return None, f"no end after {timeout / 60:.0f} min"
-            progress(_last_percent(log))
+            try:
+                progress(_last_percent(log))
+            except BaseException:               # Skip / Stop (the progress call raises): the launcher ends too
+                terminate_tree(proc.pid)
+                raise
             time.sleep(1.0)
     return proc.returncode, ""
 

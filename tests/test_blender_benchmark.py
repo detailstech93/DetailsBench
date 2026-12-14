@@ -182,3 +182,22 @@ def test_last_percent_reads_the_progress_bar(tmp_path):
     log = tmp_path / "l.txt"
     log.write_text("10 / 100 [--] 10.00% 3 p/s 57 / 100 [-----] 57.40%", encoding="utf-8")
     assert bb._last_percent(log) == "57 %" and bb._last_percent(tmp_path / "none") is None
+
+
+def test_skip_during_the_launcher_download_ends_the_launcher(tmp_path):
+    """Owner 2026-12-14 (BC-250): Skip this download did nothing while the launcher downloaded Blender."""
+    import sys
+    import time
+    import pytest
+    from app.pro import blender_benchmark as bb
+
+    class Skipped(Exception):
+        pass
+
+    def progress(_):
+        raise Skipped()
+    started = time.monotonic()
+    with pytest.raises(Skipped):
+        bb._run_logged([sys.executable, "-c", "import time; time.sleep(60)"], tmp_path / "log.txt", None,
+                       str(tmp_path), 120, progress)
+    assert time.monotonic() - started < 30

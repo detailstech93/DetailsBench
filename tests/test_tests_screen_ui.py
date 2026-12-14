@@ -1097,3 +1097,18 @@ def test_linux_power_mode_click_picks_a_profile_and_other_parts_open_their_place
     power_link(None, "power:mode", platform="win32", fallback=lambda kind: calls.append(("open", kind)))
     power_link(None, "power:source", platform="linux", fallback=lambda kind: calls.append(("open", kind)))
     assert calls == ["performance", ("open", "mode"), ("open", "source")]
+
+
+def test_linux_install_with_no_password_can_wait_in_line(monkeypatch):
+    """Owner 2026-12-14 (BC-250): on Bazzite the phone would not put installs in line (Linux packages never could)."""
+    from app.ui.install_flow import linux_needs_no_prompt
+    from app.telemetry import rapl_helper
+    plan = {"family": "fedora", "package": "vkmark"}
+    box = lambda f, p: ([["/usr/bin/distrobox", "enter", "detailsbench", "--", "sudo", "dnf", "install", "-y", p]], None)
+    prompt = lambda f, p: ([["/usr/bin/pkexec", "dnf", "install", "-y", p]], None)
+    monkeypatch.setattr(rapl_helper, "no_password", lambda commands: False)
+    assert linux_needs_no_prompt(plan, box) and not linux_needs_no_prompt(plan, prompt)
+    assert not linux_needs_no_prompt(plan, lambda f, p: ([], "no package"))
+    assert linux_needs_no_prompt(plan, lambda f, p: ([["/usr/bin/flatpak", "install", "--user", "-y", "x.flatpak"]], None))
+    monkeypatch.setattr(rapl_helper, "no_password", lambda commands: True)      # Remote mode's helper installs it
+    assert linux_needs_no_prompt(plan, prompt)

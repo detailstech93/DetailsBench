@@ -105,11 +105,26 @@ class Stopped(Exception):
         super().__init__(STOPPED)
 
 
+def linux_needs_no_prompt(plan: dict, commands_of=None) -> bool:
+    """A Linux package install with no password prompt at the PC can wait in line too (owner 2026-12-14, BC-250: on
+    Bazzite every package goes into the app's distrobox, and Remote mode's helper installs the app's own packages)."""
+    from app.install import plans
+    from app.telemetry import rapl_helper
+    commands, problem = (commands_of or plans.linux_commands)(plan["family"], plan["package"])
+    if problem or not commands:
+        return False
+    # the distrobox (its sudo is inside the box) and per-user installs (HandBrake's Flatpak --user) ask nothing
+    asks = any(os.path.basename(c[0]) in ("pkexec", "sudo") for c in commands if c)
+    return not asks or rapl_helper.no_password(commands)
+
+
 def queueable(entry: TestEntry, host=None) -> bool:
     """Can this install wait in line behind the one going on?"""
     from app.ui import tests_page
     try:
         plan = install_plan(entry, host)
+        if plan is not None and plan.get("kind") == "linux":
+            return linux_needs_no_prompt(plan)
         return plan is not None and plan.get("kind") in QUEUE_KINDS and not tests_page.needs_lmstudio(entry, host)
     except Exception:
         return False
@@ -310,7 +325,11 @@ class InstallFlow(QObject):
             outcome = self.direct.install(entry.name, plan, progress=downloaded)
             if outcome.ok and then:
                 exe = self.direct.target_folder(plan) / plan["exe"]
-                outcome = then[1](exe, self._progress)
+                def step(text):                 # Skip / Stop reach the step after the download too (owner 2026-12-14:
+                    if cancel.is_set():         # Blender's own download through its launcher could not be skipped)
+                        raise Stopped()
+                    self._progress(text)
+                outcome = then[1](exe, step)
             return outcome
         self.start_thread(lambda: self.finished.emit(self._safe(work, failed)))
         return True
