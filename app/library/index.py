@@ -185,6 +185,7 @@ class LibraryIndex:
                 pkg = json.loads(text)
                 key = same.get(pkg["attribution"].get("part_key"))
                 if key:
+                    pkg["attribution"]["joined_from"] = pkg["attribution"].get("part_key")    # its name stays
                     pkg["attribution"]["part_key"] = pkg["pc"]["system_key"] = key
                 pkg["deleted"] = gone.get(pkg["package_id"])
                 pkg["test"]["unit"] = canonical(pkg["test"].get("unit"))     # "pts" written before 2026-10-25

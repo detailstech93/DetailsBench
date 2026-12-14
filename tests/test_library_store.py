@@ -547,3 +547,7 @@ def test_a_device_with_only_processor_and_card_results_gets_its_card_and_joins_i
     systems = [("system:imported:amd-bc-250", "AMD Bc -250"), ("system:build:f84e", "AMD BC-250"),
                ("system:build:f84e", "AMD BC-250")]
     assert same_devices(systems) == {"system:imported:amd-bc-250": "system:build:f84e"}
+    from app.library.view import part_name
+    joined = {"attribution": {"part_key": "system:build:f84e", "part_name": "AMD Bc -250",
+                              "joined_from": "system:imported:amd-bc-250"}, "created_at": "2026-11-13"}
+    assert part_name([joined], {"system:imported:amd-bc-250": "AMD BC-250"}) == "AMD BC-250"

@@ -17,6 +17,9 @@ def part_name(pkgs: List[Mapping], names: Mapping[str, str]) -> str:
     key = pkgs[0]["attribution"]["part_key"]
     if names.get(key):
         return names[key]
+    given = [names[j] for p in pkgs for j in [p["attribution"].get("joined_from")] if j and names.get(j)]
+    if given:                       # the name given to the imported device it joined (BC-250, 2026-12-15)
+        return given[0]
     first = min(pkgs, key=lambda p: p.get("created_at") or "")
     return first["attribution"]["part_name"]
 
