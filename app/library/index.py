@@ -43,6 +43,11 @@ def device_name(pc: dict) -> str:
     return " ".join(dict.fromkeys(words)) or pc.get("unit_id") or ""
 
 
+def _plain(name: Optional[str]) -> str:
+    """Letters and digits only: the sheets' "AMD Bc -250" is the BC-250's "AMD BC-250"."""
+    return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+
+
 def same_devices(systems) -> Dict[str, str]:
     """{imported device's key: the measured device's key} when an imported device has the name of exactly one measured
     device, so both are one device in the library (owner, 2026-11-15: the K10 was listed twice, once with the video
@@ -53,9 +58,9 @@ def same_devices(systems) -> Dict[str, str]:
         if key.startswith(IMPORTED):
             imported.append((key, name))
         else:
-            measured.setdefault((name or "").strip().lower(), set()).add(key)
+            measured.setdefault(_plain(name), set()).add(key)
     return {key: next(iter(measured[n])) for key, name in imported
-            for n in [(name or "").strip().lower()] if n and len(measured.get(n, ())) == 1}
+            for n in [_plain(name)] if n and len(measured.get(n, ())) == 1}
 
 
 class LibraryIndex:

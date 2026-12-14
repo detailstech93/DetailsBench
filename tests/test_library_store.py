@@ -544,6 +544,6 @@ def test_a_device_with_only_processor_and_card_results_gets_its_card_and_joins_i
                              "created_at": "2026-12-14"}
     cards = parts([pkg("cpu", "cpu:bc250"), pkg("gpu", "gpu:bc250")], {})["system"]
     assert [(c["key"], c["name"], c["results"]) for c in cards] == [("system:build:f84e", "AMD BC-250", 2)]
-    systems = [("system:imported:amd-bc-250", "AMD BC-250"), ("system:build:f84e", "AMD BC-250"),
+    systems = [("system:imported:amd-bc-250", "AMD Bc -250"), ("system:build:f84e", "AMD BC-250"),
                ("system:build:f84e", "AMD BC-250")]
     assert same_devices(systems) == {"system:imported:amd-bc-250": "system:build:f84e"}
