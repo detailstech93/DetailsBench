@@ -984,6 +984,9 @@ class TestsPage(QWidget):
                 for other in getattr(self, "siblings", {}).get(test_id, []):
                     self.marks.setdefault(other, mark)
         lit = int(time.monotonic() * 2) % 2 == 0
+        # only the first blinking test is followed: Blender CPU and GPU both blink while it downloads, and following
+        # each in turn scrolled the list back on every tick (owner 2026-12-14, BC-250: the wheel could not scroll)
+        first_blink = None
         for test_id, item in self.items.items():
             mark = self.marks.get(test_id)
             blinks = mark in ("running", "installing")
@@ -1003,10 +1006,12 @@ class TestsPage(QWidget):
                 item.state.setText("In line" if mark == "queued" else MARK_TEXT[mark] if mark else "")
             if mark:
                 item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
-            if blinks and test_id != self.scrolled_to:
-                if isinstance(item, QTreeWidgetItem):
-                    self.tree.scrollToItem(item)   # follow the run once per test; the owner can still scroll away
-                self.scrolled_to = test_id
+            if blinks and first_blink is None:
+                first_blink = test_id
+                if test_id != self.scrolled_to:
+                    if isinstance(item, QTreeWidgetItem):
+                        self.tree.scrollToItem(item)   # follow the run once per test; the owner can still scroll away
+                    self.scrolled_to = test_id
 
     def refresh_power(self):
         from app.telemetry.sources import power_now, power_parts

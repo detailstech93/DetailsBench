@@ -845,3 +845,16 @@ def test_a_download_waiting_in_an_install_of_several_can_be_taken_out(qapp, monk
     assert installed == ["llama_benchy_qwen35_4b"]
     assert [ok for ok, _ in said] == [False, True, False]
     assert "taken out of the line" in said[1][1]
+
+
+def test_two_blinking_tests_do_not_pull_the_list_back_on_every_tick(qapp, monkeypatch):
+    """Owner 2026-12-14 (BC-250): while Blender (CPU and GPU) downloaded, the mouse wheel could not scroll the list."""
+    from app.ui import tests_page as tp
+    page = TestsPage(open_url=lambda url: None)
+    page.host = WIN_X64
+    page.set_entries([entry("fio", INSTALLED), entry("diskspd", INSTALLED), entry("cinebench", INSTALLED)])
+    scrolls = []
+    monkeypatch.setattr(page.tree, "scrollToItem", lambda item: scrolls.append(item))
+    for _ in range(4):
+        page.show_marks({"fio": "installing", "cinebench": "installing"})
+    assert len(scrolls) == 1 and page.scrolled_to == "fio"
