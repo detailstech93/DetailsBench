@@ -4,6 +4,9 @@ style sheet for the main window. Widgets ask for a look with a property, e.g. w.
 Dark is the mock-up itself (Details Tech brand tokens); light uses the same shapes with light surfaces."""
 
 from PySide6.QtWidgets import QApplication
+from pathlib import Path
+
+ARROW = (Path(__file__).with_name("arrow_down.svg")).as_posix()   # list boxes showed no arrow (2026-12-14)
 
 DARK = {"g": "#0F1114", "c": "#1A1D22", "l": "#2A2F36", "p": "#F2F0EB", "m": "#9BA1A9", "a": "#FFA51F",
         "s": "#7FA7C9", "r": "#E5484D", "b": "#22262C", "ok": "#5BB974"}
@@ -80,6 +83,7 @@ QCheckBox::indicator:disabled {{ border-color: {t['l']}; }}
 QComboBox, QLineEdit, QSpinBox {{ background: {t['b']}; color: {t['p']}; border: 1px solid {t['l']};
                                   border-radius: 6px; padding: 4px 10px; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
+QComboBox::down-arrow {{ image: url("{ARROW}"); width: 10px; height: 6px; }}
 QComboBox QAbstractItemView {{ background: {t['c']}; color: {t['p']}; border: 1px solid {t['l']};
                                selection-background-color: {t['l']}; }}
 QTreeWidget, QTableWidget, QListWidget, QTextEdit {{ background: {t['c']}; border: 1px solid {t['l']};

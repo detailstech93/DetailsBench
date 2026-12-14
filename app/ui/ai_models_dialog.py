@@ -6,12 +6,21 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from PySide6.QtWidgets import (
-    QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMessageBox,
+    QComboBox, QDialog, QDialogButtonBox, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMessageBox,
     QPushButton, QVBoxLayout,
 )
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 
 from app.ai import model_set
+
+
+class _OpensList(QLineEdit):
+    """The model box's text field: a click while it is empty shows the models LM Studio has on this PC."""
+    def mousePressEvent(self, event):
+        super().mousePressEvent(event)
+        box = self.parent()
+        if box.count() and not self.text():
+            QTimer.singleShot(0, box.showPopup)
 
 
 class AiModelsDialog(QDialog):
@@ -52,6 +61,7 @@ class AiModelsDialog(QDialog):
         row = QHBoxLayout()
         self.choice = QComboBox()
         self.choice.setEditable(True)
+        self.choice.setLineEdit(_OpensList(self.choice))     # a click in the empty box opens the list (2026-12-14)
         try:
             self.found = on_disk() if on_disk else model_set.on_disk(
                 model_set.list_models(model_set.lmstudio.lms_path()))

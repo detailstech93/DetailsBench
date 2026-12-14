@@ -349,3 +349,20 @@ def test_mtp_is_off_for_every_fixed_test(tmp_path, monkeypatch):
     loads = [c for c in old.calls if c[0] == "load"]
     assert r.status == "completed" and len(loads) == 2 and not any("speculative" in a for a in loads[1])
     assert "no MTP option" in json.loads((tmp_path / "old" / "ai_run.json").read_text(encoding="utf-8"))["speculative"]
+
+
+def test_a_click_in_the_empty_model_box_opens_the_list_of_models_on_this_pc(qapp, tmp_path):
+    """Owner 2026-12-14: the models LM Studio has show as a list; nobody has to type a key."""
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+    from app.ui import look
+    from app.ui.ai_models_dialog import AiModelsDialog
+    d = AiModelsDialog(data_dir=tmp_path, on_disk=lambda: [("qwen/qwen3-8b", "Q4_K_M", "Qwen3 8B", "5.0 GB")])
+    d.show()
+    opened = []
+    d.choice.showPopup = lambda: opened.append(1)
+    QTest.mouseClick(d.choice.lineEdit(), Qt.LeftButton)
+    QTest.qWait(30)
+    assert opened == [1] and d.choice.itemText(0) == "Qwen3 8B · Q4_K_M · 5.0 GB"
+    assert "down-arrow" in look.sheet() and look.Path(look.ARROW).exists()     # every list box shows its arrow
+    d.close()
