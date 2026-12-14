@@ -1085,3 +1085,15 @@ def test_a_clicked_result_opens_simple_cards_in_plain_words(qapp):
     assert d.cards[0].endswith("1 warm-up run came first and is not counted.")
     d.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_linux_power_mode_click_picks_a_profile_and_other_parts_open_their_place():
+    """Owner 2026-12-14 (BC-250, KDE, no battery): Balanced opened a settings page with no profile switch."""
+    from app.ui.tests_page import power_link
+    calls = []
+    power_link(None, "power:mode", platform="linux", choose=lambda: "performance", set_profile=calls.append,
+               fallback=lambda kind: calls.append(("open", kind)))
+    power_link(None, "power:mode", platform="linux", choose=lambda: None, set_profile=calls.append)   # menu closed
+    power_link(None, "power:mode", platform="win32", fallback=lambda kind: calls.append(("open", kind)))
+    power_link(None, "power:source", platform="linux", fallback=lambda kind: calls.append(("open", kind)))
+    assert calls == ["performance", ("open", "mode"), ("open", "source")]

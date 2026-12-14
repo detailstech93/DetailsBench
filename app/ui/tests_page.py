@@ -223,6 +223,44 @@ def open_power_setting(kind: str, platform: str = None, desktop: str = None, pop
     return False
 
 
+# Linux power profiles, set through the system's profile service (power-profiles-daemon or tuned-ppd), as the desktop's
+# own switch does; owner 2026-12-14: on the BC-250 (KDE, no battery) the settings page opened had no profile switch
+PROFILES = (("power-saver", "Power saving"), ("balanced", "Balanced"), ("performance", "Best performance"))
+
+
+def set_power_profile(name: str, run=None) -> bool:
+    import subprocess
+    try:
+        out = (run or subprocess.run)(["busctl", "set-property", "net.hadess.PowerProfiles", "/net/hadess/PowerProfiles",
+                                       "net.hadess.PowerProfiles", "ActiveProfile", "s", name],
+                                      capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return out.returncode == 0
+
+
+def power_link(parent, link: str, platform: str = None, choose=None, set_profile=set_power_profile, fallback=None) -> None:
+    """A click on the power bar: on Linux the mode is picked from a small menu (the owner's own click), the rest open
+    where they are set."""
+    import sys
+    kind = link.split(":", 1)[-1]
+    if (platform or sys.platform).startswith("linux") and kind == "mode":
+        if choose is None:
+            def choose():
+                from PySide6.QtGui import QCursor
+                from PySide6.QtWidgets import QMenu
+                menu = QMenu(parent)
+                for name, label in PROFILES:
+                    menu.addAction(label).setData(name)
+                picked = menu.exec(QCursor.pos())
+                return picked.data() if picked else None
+        name = choose()
+        if name:
+            set_profile(name)
+        return
+    (fallback or open_power_setting)(kind)
+
+
 class TestsPage(QWidget):
     __test__ = False        # not a pytest class
     run_requested = Signal(list)      # [TestEntry], all can_run()
@@ -428,7 +466,7 @@ class TestsPage(QWidget):
         self.power_bar = QLabel("")          # battery or charger, plan, mode: always shown, each opens its place
         self.power_bar.setTextFormat(Qt.RichText)
         self.power_bar.setToolTip("\n".join(POWER_TIPS.values()))
-        self.power_bar.linkActivated.connect(lambda link: open_power_setting(link.split(":", 1)[-1]))
+        self.power_bar.linkActivated.connect(lambda link: power_link(self, link))
         row.addWidget(self.power_bar)
         row.addWidget(self.games_info)
         row.addStretch(1)
