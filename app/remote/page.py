@@ -407,7 +407,7 @@ let installable = [], unfitNames = {};
 
 function showInfo(info) {
   installable = info.tests.filter((t) => t.install);
-  unfitNames = Object.fromEntries(info.tests.filter((t) => t.fit && !t.install).map((t) => [t.id, t.name]));
+  unfitNames = Object.fromEntries(info.tests.filter((t) => t.fit && !t.install).map((t) => [t.id, t.name + ": " + t.fit]));
   $("installMany").classList.toggle("hidden", installable.length < 2);
   const specs = $("specs");
   specs.replaceChildren();
@@ -829,8 +829,7 @@ $("start").onclick = async () => {
   else body.stress_minutes = parseInt($("stressMin").value, 10);
   // a model that most likely does not fit: warned before the run too (owner, 2026-11-19, every system)
   const big = ids.filter((id) => unfitNames[id]).map((id) => unfitNames[id]);
-  if (big.length && !confirm("WARNING: most likely does not fit on this computer: " + big.join(", ")
-      + ". It would most likely fail to load and give no score. Run anyway?")) {
+  if (big.length && !confirm("WARNING before the run:\n\n" + big.join("\n\n") + "\n\nRun anyway?")) {
     $("message").textContent = "Nothing was run."; return;
   }
   $("message").textContent = "Starting...";

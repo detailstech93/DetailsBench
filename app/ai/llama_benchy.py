@@ -463,6 +463,7 @@ class LlamaBenchyWorkload(Workload):
         ai_run = {**record, "tool": "llama-benchy", "tool_version": VERSION,
                   "tokenizer": tokenizer_used(log, getattr(self, "tokenizer", None) or self.model), "pp": self.pp, "tg": self.tg,
                   "sampling": SAMPLING, **({"speculative": self.speculative} if self.speculative else {}),
+                  **({"lmstudio_saved": self.lmstudio_saved} if getattr(self, "lmstudio_saved", None) else {}),
                   "depths": self.depths, "concurrency": self.concurrency, "prefix_caching": self.prefix_caching,
                   "runs": self.runs}
         changed = book_changed()

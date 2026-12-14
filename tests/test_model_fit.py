@@ -46,3 +46,32 @@ def test_the_download_question_warns_first_and_leaves_the_choice():
     assert text.startswith("Warning: this model most likely does not fit") and "lms get qwen/qwen3.8-27b" in text
     plain = model_set.install_text(big, fit=lambda size: "")
     assert plain.startswith("Download Qwen3.8 27B")
+
+
+def test_a_model_bigger_than_the_card_is_split_not_refused():
+    """Owner 2026-12-14: Qwen4 35B (34 GiB) on the 24 GB card: LM Studio kept 10.5 GiB in the PC's memory."""
+    text = model_fit.warning("34.4 GB", ram=95, card=24)
+    assert "PC's memory" in text and "compares only with PCs where it was split too" in text
+    m = lambda d, s: {"tel_gpu_model_dedicated_max": {"mean": d}, "tel_gpu_model_shared_max": {"mean": s}}
+    assert model_fit.split(m(11.42, 10.48)) is True and model_fit.split(m(16.65, 0.79)) is False
+    assert model_fit.split(m(0.5, 6.0)) is None and model_fit.split({}) is None      # no card of its own / unknown
+
+
+def test_lm_studio_saved_settings_are_read_and_warned(tmp_path, monkeypatch):
+    """`lms load` uses the model settings saved in LM Studio (Remember settings): numCpuExpertLayersRatio 1 moved
+    8.6 GiB off the card on the owner's laptop (2026-12-14)."""
+    import json
+    from app.ai import model_set
+    lms = tmp_path / "bin" / "lms.exe"
+    lms.parent.mkdir()
+    lms.write_text("")
+    cfg = tmp_path / ".internal" / "user-concrete-model-default-config" / "qwen" / "qwen4-35b-a3b.json"
+    cfg.parent.mkdir(parents=True)
+    cfg.write_text(json.dumps({"preset": "", "operation": {"fields": []},
+                               "load": {"fields": [{"key": "llm.load.numCpuExpertLayersRatio", "value": 1}]}}))
+    read = model_set.real_saved_settings
+    assert read("qwen/qwen4-35b-a3b", lms) == "numCpuExpertLayersRatio = 1"
+    assert read("qwen/qwen3.8-27b", lms) == ""
+    monkeypatch.setattr(model_set, "saved_settings", read)
+    monkeypatch.setattr(model_set, "all_models", lambda data_dir=None: {"t": ("Qwen4 35B", "qwen/qwen4-35b-a3b", "Q4_K_M", "34 GB")})
+    assert "numCpuExpertLayersRatio = 1" in model_set.saved_warning("t", lms)

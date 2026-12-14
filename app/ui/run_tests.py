@@ -734,11 +734,12 @@ def _save_plan(data_dir, entries: List[TestEntry], choice: RunChoice) -> Optiona
 
 def unfit_models(entries: List[TestEntry], fit=None) -> Dict[str, str]:
     """{test id: warning} of the fixed AI models that most likely do not fit here (app/ai/model_fit.py)."""
-    from app.ai.model_set import fit_warning
+    from app.ai.model_set import fit_warning, saved_warning
     found = {}
     for e in entries:
         try:
-            text = fit_warning(e.id, fit)
+            text = "\n".join(t for t in (fit_warning(e.id, fit).replace(" Download it anyway?", ""),
+                                          saved_warning(e.id)) if t)
         except Exception:               # a check that breaks never stops the run
             text = ""
         if text:
@@ -746,12 +747,15 @@ def unfit_models(entries: List[TestEntry], fit=None) -> Dict[str, str]:
     return found
 
 
-def ask_unfit(window, names: List[str]) -> Optional[str]:
-    """"without", "anyway" or None (cancel)."""
+def ask_unfit(window, names: List[str], texts: Optional[List[str]] = None) -> Optional[str]:
+    """"without", "anyway" or None (cancel). texts: each model's own warning (does not fit, LM Studio's saved
+    settings), shown under its name (owner 2026-12-14)."""
     from app.ui.long_question import ask_buttons
-    text = ("WARNING: " + ("this AI model most likely does" if len(names) == 1 else "these AI models most likely do")
-            + " not fit on this computer: " + ", ".join(names) + ".\nIt would most likely fail to load or be skipped "
-            "as not enough memory, and give no score (an estimate from the model's size and this computer's memory).")
+    if texts:
+        text = "WARNING before the run:\n\n" + "\n\n".join(f"{n}: {t}" for n, t in zip(names, texts))
+    else:
+        text = ("WARNING: " + ("this AI model most likely does" if len(names) == 1 else "these AI models most likely do")
+                + " not fit on this computer: " + ", ".join(names) + ".")
     return ask_buttons(window, "Run tests", text, [("Run without " + ("it" if len(names) == 1 else "them"), "without"),
                                                    ("Run anyway", "anyway"), ("Cancel", None)])
 
@@ -781,14 +785,15 @@ def start_tests(window, entries: List[TestEntry], ask=ask_choice, opener=open_re
         window.status_label.setText(f"Left out (they wait for a score typed by you; run each alone): {names}")
     big = unfit(entries)                # before the run too, not only before the download (owner, 2026-11-19)
     if big:
-        answer = ask_fit(window, [e.name for e in entries if e.id in big])
+        flagged = [e for e in entries if e.id in big]
+        answer = ask_fit(window, [e.name for e in flagged], [big[e.id] for e in flagged])
         if answer is None:
             window.status_label.setText("Nothing was run.")
             return False
         if answer == "without":
             entries = [e for e in entries if e.id not in big]
             if not entries:
-                window.status_label.setText("Nothing was run: only models that most likely do not fit were chosen.")
+                window.status_label.setText("Nothing was run: only AI models with a warning were chosen.")
                 return False
     automatic, others = split_entries(entries)
     lone_game = not automatic and len(others) == 1 and others[0].source == "steam"

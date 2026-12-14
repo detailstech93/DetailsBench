@@ -240,3 +240,15 @@ def test_an_ai_test_charts_the_shared_gpu_memory_only_when_the_model_spilled_int
     spilled = chosen_charts(_Test(_export(runs(10.5), kind="ai", name="llama_benchy", mean=33.0)))
     assert "shared_mem" in spilled and len(spilled) <= 8
     assert "shared_mem" not in chosen_charts(_Test(_export(runs(0.0), kind="ai", name="llama_benchy", mean=33.0)))
+
+
+def test_an_ai_test_says_when_the_model_did_not_fit_on_the_card():
+    runs = [_run(i, 33.0, kind="ai", name="llama_benchy", unit="tok/s", gpu_load=12.0) for i in (1, 2, 3)]
+    split = {"tel_gpu_model_dedicated_max": {"mean": 11.42}, "tel_gpu_model_shared_max": {"mean": 10.48}}
+    page = render_test_report(_export(runs, kind="ai", name="llama_benchy", mean=33.0,
+                                      metric_summaries={"llama_benchy": split}))
+    assert "All on the graphics card?" in page and "it did not fit" in page
+    split["tel_gpu_model_shared_max"]["mean"] = 0.79
+    page = render_test_report(_export(runs, kind="ai", name="llama_benchy", mean=33.0,
+                                      metric_summaries={"llama_benchy": split}))
+    assert "All on the graphics card?" not in page

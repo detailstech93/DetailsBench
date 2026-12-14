@@ -18,7 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
-from typing import Callable, Optional
+from typing import Callable, Mapping, Optional
 
 NEEDS = 1.2                 # model file x this = memory it needs loaded with a 4096-token context (estimate)
 SHARED_SHARE = 0.75         # of the computer's memory a model may use when the graphics share it
@@ -81,9 +81,11 @@ def warning(size: str, ram: Optional[float] = None, card: Optional[float] = None
     if card is not None:
         if need <= card:
             return ""
-        return (f"Warning: this model most likely does not fit. The test loads it entirely on the graphics card, "
-                f"which has {card:.0f} GB; the model is {model:g} GB and needs about {need:.0f} GB with its context "
-                f"(an estimate). It would most likely fail to load and give no score. Download it anyway?")
+        # owner 2026-12-14 (Qwen4 35B, 34 GiB on a 24 GB card): LM Studio does not refuse it, it splits it
+        return (f"Warning: this model most likely does not fit on the graphics card, which has {card:.0f} GB; the "
+                f"model is {model:g} GB and needs about {need:.0f} GB with its context (an estimate). LM Studio then "
+                "keeps part of it in the PC's memory, where the processor does that part: it runs slower, its runs "
+                "vary more, and it compares only with PCs where it was split too. Download it anyway?")
     if ram is None:
         return ""
     usable = ram * SHARED_SHARE
@@ -100,3 +102,22 @@ def warning_here(size: str) -> str:
     if size_gb(size) is None:
         return ""
     return warning(size, ram_gb(), card_gb())
+
+
+SPLIT_GIB = 2.0             # more of the model's own memory than this in the PC's memory: it did not fit on the card
+
+
+def split(metrics: Mapping) -> Optional[bool]:
+    """From a run's readings: True when the model did not fit on the graphics card (LM Studio kept part of it in the
+    PC's memory), False when it was all on the card, None when not known or there is no card of its own."""
+    def most(key):
+        v = ((metrics or {}).get(f"tel_gpu_model_{key}_max") or {}).get("mean")
+        return v if isinstance(v, (int, float)) else None
+    dedicated, shared = most("dedicated"), most("shared")
+    if dedicated is None or shared is None or dedicated < MIN_CARD_GB:
+        return None
+    return shared >= SPLIT_GIB
+
+
+SPLIT_TEXT = ("No: it did not fit. Part of the model ran in the PC's memory, done by the processor: slower, the runs "
+              "vary more; compare only with PCs where it was split too")

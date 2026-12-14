@@ -1171,6 +1171,8 @@ def _ai_settings(details: dict, metrics: Mapping) -> dict:
             out["Parallel requests LM Studio allows"] = value
         elif key == "Speculative":
             out["Speculative decoding (MTP)"] = value
+        elif key == "LM Studio saved":
+            out["LM Studio's saved settings for it"] = value
         else:
             out[key] = value
     return out
@@ -1297,6 +1299,9 @@ def _tiles_section(export: Mapping, heading: str, tests, explanation: str, readi
         model = model_memory_text(_mapping(metrics.get(name)) or {})
         if model:
             details["The model's program"] = model
+        from app.ai import model_fit
+        if model_fit.split(_mapping(metrics.get(name)) or {}):
+            details["All on the graphics card?"] = model_fit.SPLIT_TEXT
         kv = "".join(f"<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in details.items())
         if not readings:            # typed in by the owner: no readings were taken during the test
             blocks.append(f"<h3>{esc(engine)}</h3>" + f'<table class="kv">{kv}</table>')

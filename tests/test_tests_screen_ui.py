@@ -863,12 +863,12 @@ def test_a_run_with_a_model_that_most_likely_does_not_fit_asks_first(qapp):
     window = SimpleNamespace(status_label=SimpleNamespace(setText=lambda t: said.append(t)))
     said, asked = [], []
     got = run_tests.start_tests(window, [big, small], licenses=lambda w, e: e, unfit=lambda e: {big.id: "W"},
-                                ask_fit=lambda w, names: asked.append(names))
+                                ask_fit=lambda w, names, *_: asked.append(names))
     assert got is False and asked == [["Qwen3.8 27B"]] and said == ["Nothing was run."]
     said.clear()
     got = run_tests.start_tests(window, [big], licenses=lambda w, e: e, unfit=lambda e: {big.id: "W"},
-                                ask_fit=lambda w, names: "without")
-    assert got is False and "only models that most likely do not fit" in said[0]
+                                ask_fit=lambda w, names, *_: "without")
+    assert got is False and "only AI models with a warning" in said[0]
 
 
 def test_every_game_left_out_says_so_on_the_pc_and_the_phone(qapp, tmp_path, monkeypatch):

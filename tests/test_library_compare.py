@@ -306,3 +306,14 @@ def test_battery_results_rank_only_with_battery_results_in_the_same_power_mode()
     assert [p["name"] for p in balanced["parts"]] == ["D", "C"] and balanced["title"].endswith("on battery · Balanced)")
     assert [p["name"] for p in compare.ranking(results, ("render", "Windows", "s", "battery · mode unknown"))["parts"]] \
         == ["G"]
+
+
+def test_an_ai_model_split_between_card_and_memory_is_ranked_apart():
+    """Owner 2026-12-14: a model that did not fit on the card (or ran with LM Studio's saved settings) never shares a
+    ranking with one all on the card; a result without these keys keeps its old fingerprint."""
+    from app.library.package import fingerprint_of
+    base = {"model": "pcbm-llama_benchy_qwen38_27b"}
+    plain = fingerprint_of("llama_benchy_qwen38_27b", base)
+    split = fingerprint_of("llama_benchy_qwen38_27b", {**base, "model_placement": "split: graphics card + PC memory"})
+    saved = fingerprint_of("llama_benchy_qwen38_27b", {**base, "lmstudio_saved": "numCpuExpertLayersRatio = 1"})
+    assert len({plain, split, saved}) == 3

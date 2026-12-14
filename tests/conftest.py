@@ -234,3 +234,12 @@ def pytest_unconfigure(config):
         sys.stdout.flush()
         sys.stderr.flush()
         os._exit(config._exit_status)
+
+
+@pytest.fixture(autouse=True)
+def _no_lmstudio_saved_settings(monkeypatch, request):
+    """LM Studio's saved model settings are read from this computer's LM Studio (app/ai/model_set.py). Tests must not
+    depend on it: none here; tests/test_model_set.py reads its own files."""
+    from app.ai import model_set
+    monkeypatch.setattr(model_set, "real_saved_settings", model_set.saved_settings, raising=False)
+    monkeypatch.setattr(model_set, "saved_settings", lambda key, lms=None: "")

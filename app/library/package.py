@@ -69,7 +69,7 @@ def _settings(manifest: Mapping, test_id: str) -> dict:
 
 # what changes a score, the only fields of a test's settings its fingerprint reads (owner, 2026-11-17: architecture,
 # drive and the version are facts about the PC or have their own note; a field added later must not split a test)
-REAL_SETTINGS = ("model", "ai_model", "stress_minutes", "prompt_book", "browser")
+REAL_SETTINGS = ("model", "ai_model", "stress_minutes", "prompt_book", "browser", "model_placement", "lmstudio_saved")
 
 
 def fingerprint_of(test_id: str, settings: Mapping) -> str:
@@ -81,7 +81,7 @@ def fingerprint_of(test_id: str, settings: Mapping) -> str:
 
 
 AI_RUN_KEYS = ("tool", "tool_version", "model", "quantization", "arch", "backend", "device_type", "context_length",
-               "gpu_layers", "pp", "tg", "depths", "concurrency", "sampling", "speculative")
+               "gpu_layers", "pp", "tg", "depths", "concurrency", "sampling", "speculative", "lmstudio_saved")
 
 
 DRAWN_AT = re.compile(r"[Dd]rawn at:? (\d+x\d+)")
@@ -177,6 +177,13 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         ai_run = read_ai_run(test_id) if group == "ai" else None
         if (ai_run or {}).get("prompt_book"):
             settings["prompt_book"] = ai_run["prompt_book"]     # llama-benchy on another version of its book
+        if group == "ai":               # owner 2026-12-14: ranked apart, never with a model all on the card
+            from app.ai import model_fit
+            if model_fit.split((export.get("metric_summaries") or {}).get(test_id) or {}):
+                settings["model_placement"] = "split: graphics card + PC memory"
+            saved = (ai_run or {}).get("lmstudio_saved")
+            if saved and not str(saved).startswith("none"):
+                settings["lmstudio_saved"] = saved
         attr = attribute(test_id, group, hw, ai_run=ai_run, note=note,
                          drive=settings.get("drive"), flags=flags_of(environment, manifest.get("conditions"),
                                                                      emulated, power(export, test_id)["source"]))

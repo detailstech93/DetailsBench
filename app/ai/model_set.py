@@ -240,6 +240,35 @@ def installed(models: list, key: str, quant: str) -> Tuple[bool, str]:
     return True, ""
 
 
+def saved_settings(key: str, lms: Optional[Path] = None) -> str:
+    """The settings the owner saved in LM Studio for this model ("Remember settings"), which `lms load` uses too
+    (owner's laptop 2026-12-14: numCpuExpertLayersRatio 1 moved 8.6 GiB off the card), e.g. "numCpuExpertLayersRatio
+    = 1"; "" when none or not readable."""
+    lms = lms if lms is not None else lmstudio.lms_path()
+    if lms is None or not key:
+        return ""
+    path = Path(lms).parent.parent / ".internal" / "user-concrete-model-default-config" / f"{key}.json"
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return ""
+    found = [f"preset {data['preset']}"] if isinstance(data, dict) and data.get("preset") else []
+    for part in ("load", "operation"):
+        fields = ((data.get(part) if isinstance(data, dict) else None) or {}).get("fields") or []
+        found += [f"{str(f.get('key')).rsplit('.', 1)[-1]} = {json.dumps(f.get('value'))}" for f in fields
+                  if isinstance(f, dict) and f.get("key")]
+    return "; ".join(found)
+
+
+def saved_warning(test_id: str, lms: Optional[Path] = None) -> str:
+    """'' or the warning before the run: LM Studio's own saved settings change this fixed test."""
+    model = all_models().get(test_id)
+    saved = saved_settings(model[1], lms) if model else ""
+    return (f"LM Studio has saved settings for this model ({saved}); the test runs with them, not with LM Studio's "
+            "defaults, and compares only with runs that had the same. Reset them in LM Studio (My Models, the "
+            "model's settings) for a standard run." if saved else "")
+
+
 def fit_warning(test_id: str, fit: Optional[Callable[[str], str]] = None) -> str:
     """'' or why the model most likely does not fit on this computer (app/ai/model_fit.py)."""
     from app.ai import model_fit
@@ -401,6 +430,7 @@ class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
         short = self.memory_short()
         if short:
             return WorkloadResult(status="skipped", error=short)
+        self.lmstudio_saved = saved_settings(self.key, self.lms) or "none (LM Studio's defaults)"
         load = load_command(lms, self.key, self.model)
         code, text = self._lms_run(load, LOAD_SECONDS)
         self.speculative = "MTP off"
@@ -429,7 +459,8 @@ class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
             self._lms_run(unload_command(lms, self.model), 60)
         if result.status == "completed":
             parts = [("Model", f"{self.key} {self.quant}"), ("Context", str(CONTEXT)), ("GPU offload", "max"),
-                     ("Parallel", "1"), ("pp/tg", f"{PP}/{TG}"), ("Runs", str(RUNS)), ("Speculative", self.speculative)]
+                     ("Parallel", "1"), ("pp/tg", f"{PP}/{TG}"), ("Runs", str(RUNS)), ("Speculative", self.speculative),
+                     ("LM Studio saved", self.lmstudio_saved)]
             result.note = "; ".join(f"{k}: {v}" for k, v in parts)
         return result
 

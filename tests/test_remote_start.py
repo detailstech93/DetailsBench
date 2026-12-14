@@ -913,7 +913,7 @@ def test_a_long_tests_question_is_answered_at_the_pc_or_on_the_phone(qapp):
 def test_the_phone_warns_before_running_a_model_that_most_likely_does_not_fit():
     # owner, 2026-11-19: before the download and, once downloaded, before the run; on every system
     from app.remote.page import PAGE
-    assert "t.fit && !t.install" in PAGE and "most likely does not fit on this computer" in PAGE and "confirm(" in PAGE
+    assert "t.fit && !t.install" in PAGE and "WARNING before the run" in PAGE and "confirm(" in PAGE
 
 
 def test_a_phone_start_is_answered_at_once_and_starts_right_after(tmp_path, qapp):
