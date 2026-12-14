@@ -715,7 +715,7 @@ function showState(s) {
   $("elapsed").textContent = s.elapsed ? "Time: " + s.elapsed : "";
   $("left").textContent = s.left ? "Left: " + s.left : "";
   $("power").textContent = "";
-  if (s.running && s.power && s.power.length) {
+  if (s.power && s.power.length) {
     $("power").append("Power: ");
     s.power.forEach(function (p, i) {
       if (i) $("power").append(" · ");

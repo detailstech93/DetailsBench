@@ -171,6 +171,58 @@ def name_text(e: TestEntry) -> str:
     return f"{e.name}   ({features})" if features else e.name
 
 
+POWER_TIPS = {
+    "source": "Battery or charger. Click: the power settings.",
+    "plan": "Windows' power plan (Control Panel). High performance locks the power mode to Best performance. "
+            "Click: Power Options.",
+    "mode": "The power mode (Windows: Settings > System > Power, only with the Balanced plan; Linux: the power "
+            "profile). Click: where it is set.",
+}
+
+
+def power_kind(part: str) -> str:
+    return "source" if part.startswith("On ") else "plan" if part.endswith(" plan") else "mode"
+
+
+def power_bar_html(parts: list) -> str:
+    """The power line, each part a colored link to where it is set (owner 2026-12-14: always on Tests and Games)."""
+    import html
+    out = []
+    for text, color in parts:
+        style = f"color:{color}; text-decoration:none" if color else "text-decoration:none"
+        out.append(f'<a href="power:{power_kind(text)}" style="{style}"><b>{html.escape(text)}</b></a>')
+    return " · ".join(out)
+
+
+def open_power_setting(kind: str, platform: str = None, desktop: str = None, popen=None, open_url=None) -> bool:
+    """Opens where the power source / plan / mode is set; False where this system has no known place."""
+    import os
+    import subprocess
+    import sys
+    platform = platform or sys.platform
+    popen = popen or subprocess.Popen
+    open_url = open_url or (lambda url: QDesktopServices.openUrl(QUrl(url)))
+    try:
+        if platform == "win32":
+            if kind == "plan":
+                popen(["control.exe", "powercfg.cpl"])
+            else:
+                open_url("ms-settings:powersleep")      # System > Power (& battery): the power mode, battery
+            return True
+        if platform.startswith("linux"):
+            desktop = (desktop if desktop is not None else os.environ.get("XDG_CURRENT_DESKTOP", "")).upper()
+            if "KDE" in desktop:
+                popen(["systemsettings", "kcm_powerdevilprofilesconfig"])
+            elif "GNOME" in desktop:
+                popen(["gnome-control-center", "power"])
+            else:
+                return False
+            return True
+    except OSError:
+        return False
+    return False
+
+
 class TestsPage(QWidget):
     __test__ = False        # not a pytest class
     run_requested = Signal(list)      # [TestEntry], all can_run()
@@ -274,8 +326,6 @@ class TestsPage(QWidget):
         self.percent_label = QLabel("")
         self.percent_label.setStyleSheet("font-weight: bold;")
         self.elapsed_label = look.mark(QLabel(""), "sub")
-        self.power_label = look.mark(QLabel(""), "sub")       # battery or charger, power mode (2026-12-14)
-        self.power_label.setTextFormat(Qt.RichText)
         self.record_btn = QPushButton("Enter the score...")
         self.record_btn.setVisible(False)
         self.record_btn.clicked.connect(self._record)
@@ -293,7 +343,6 @@ class TestsPage(QWidget):
         box.addWidget(self.progress_bar, 3)
         box.addWidget(self.percent_label)
         box.addWidget(self.elapsed_label)
-        box.addWidget(self.power_label)
         for b in (self.record_btn, self.report_btn, self.skip_btn, self.stop_btn):
             box.addWidget(b)
         self.progress_box.setVisible(False)
@@ -376,6 +425,11 @@ class TestsPage(QWidget):
         self.ai_models_btn.setParent(self.tools_box)
         self.ai_models_btn.setVisible(False)    # owner 2026-12-08: the AI models are set under Advanced now
         row.addWidget(self.tools_box)
+        self.power_bar = QLabel("")          # battery or charger, plan, mode: always shown, each opens its place
+        self.power_bar.setTextFormat(Qt.RichText)
+        self.power_bar.setToolTip("\n".join(POWER_TIPS.values()))
+        self.power_bar.linkActivated.connect(lambda link: open_power_setting(link.split(":", 1)[-1]))
+        row.addWidget(self.power_bar)
         row.addWidget(self.games_info)
         row.addStretch(1)
         row.addWidget(self.hint)
@@ -398,6 +452,11 @@ class TestsPage(QWidget):
         self.taking = False
         self.scanning = False
         self.started_at: Optional[float] = None
+        self.power_timer = QTimer(self)          # the power bar, read every 10 s (power_now waits as long)
+        self.power_timer.setInterval(10_000)
+        self.power_timer.timeout.connect(self.refresh_power)
+        self.power_timer.start()
+        QTimer.singleShot(0, self.refresh_power)
         self.timer = QTimer(self)
         self.timer.setInterval(300)
         self.timer.timeout.connect(self.refresh_progress)
@@ -907,6 +966,13 @@ class TestsPage(QWidget):
                     self.tree.scrollToItem(item)   # follow the run once per test; the owner can still scroll away
                 self.scrolled_to = test_id
 
+    def refresh_power(self):
+        from app.telemetry.sources import power_now, power_parts
+        try:
+            self.power_bar.setText(power_bar_html(power_parts(power_now())))
+        except Exception:                   # never break the screen over it
+            self.power_bar.setText("")
+
     def refresh_progress(self):
         state = self.get_state()
         line = self.waiting() if state.running else {}
@@ -922,9 +988,6 @@ class TestsPage(QWidget):
                 self.progress_bar.setValue(percent)
             self.percent_label.setText("" if percent is None else f"{percent} %")
             self.progress_label.setText(progress_line(state))
-            from app.telemetry.sources import power_now, power_parts
-            self.power_label.setText(" · ".join(f'<b style="color:{c}">{t}</b>' if c else t
-                                                 for t, c in power_parts(power_now())))
             if self.can_add() != self.taking:
                 self.set_busy(True)             # the plan has started (or ended): ticking and Queue next follow
             else:
@@ -937,7 +1000,6 @@ class TestsPage(QWidget):
         self.progress_bar.setValue(100 if ended else self.progress_bar.value())
         self.percent_label.setText(f"{self.progress_bar.value()} %")
         self.progress_label.setText(state.text or "Finished.")
-        self.power_label.setText("")
         self.stop_btn.setEnabled(False)
         self.stop_btn.setText("Stop")
         self.skip_btn.setVisible(False)

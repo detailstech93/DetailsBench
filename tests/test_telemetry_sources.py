@@ -421,3 +421,19 @@ def test_plugged_reads_any_mains_supply_name(tmp_path):
     assert plugged(full, "win32", str(tmp_path)) is False          # Windows: psutil's answer
     assert plugged(full, "linux", str(tmp_path / "none")) is False  # no sysfs: psutil's answer
     assert plugged(None, "linux", str(tmp_path)) is None
+
+
+def test_power_bar_links_and_settings_places():
+    from app.ui.tests_page import open_power_setting, power_bar_html, power_kind
+    assert [power_kind(p) for p in ("On battery", "Balanced plan", "Best performance")] == ["source", "plan", "mode"]
+    html = power_bar_html([["On charger", "#16a34a"], ["Balanced plan", "#2563eb"], ["Best performance", "#7c3aed"]])
+    assert 'href="power:source" style="color:#16a34a' in html and 'href="power:plan"' in html
+    assert 'href="power:mode" style="color:#7c3aed' in html and html.count(" · ") == 2
+    ran, urls = [], []
+    assert open_power_setting("plan", "win32", popen=ran.append, open_url=urls.append)
+    assert open_power_setting("mode", "win32", popen=ran.append, open_url=urls.append)
+    assert ran == [["control.exe", "powercfg.cpl"]] and urls == ["ms-settings:powersleep"]
+    assert open_power_setting("mode", "linux", "KDE", popen=ran.append)
+    assert open_power_setting("mode", "linux", "ubuntu:GNOME", popen=ran.append)
+    assert ran[-2:] == [["systemsettings", "kcm_powerdevilprofilesconfig"], ["gnome-control-center", "power"]]
+    assert open_power_setting("mode", "linux", "XFCE", popen=ran.append) is False
