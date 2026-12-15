@@ -183,8 +183,10 @@ def lit_word(image_path, lines, menu, style: str = "bar", grid: bool = False) ->
         x, y, w, h = box
         hits = total = 0
         if style == "boxframe":         # the band above its words, where the frame's top side is (centred words)
+            # measured at 1080p; at 1440p Far Cry 6's frame is 32-37 px above the word (BC-250 2026-12-15)
+            k = max(1.0, image.height() / 1080)
             for px in range(x, min(image.width(), x + w), 3):
-                for py in range(max(0, y - 30), max(0, y - 16)):
+                for py in range(max(0, y - round(30 * k)), max(0, y - round(16 * k))):
                     total += 1
                     hits += image.pixelColor(px, py).lightness() > 200
             scores[item] = hits / total if total else 0.0

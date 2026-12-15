@@ -1414,3 +1414,19 @@ def test_rdr2_red_frame_is_found_at_1440p(tmp_path):
     image.fill(QColor(8, 8, 8))
     image.save(str(path))
     assert lit_word(path, lines, menu, style="redframe", grid=True) is None
+
+
+def test_far_cry_6_options_frame_is_found_at_1440p(tmp_path):
+    """BC-250 2026-12-15 (1440p): the white frame's top side was 32-37 px above BENCHMARK's words, past the 1080p
+    band (16-30 px): nothing was lit, 20 S keys went by and the run failed."""
+    from PySide6.QtGui import QColor, QImage
+    from app.frames.menu_steps import lit_word
+    image = QImage(400, 1440, QImage.Format.Format_RGB32)
+    image.fill(QColor(30, 25, 20))
+    lines = boxed(["Gamepad", "Gameplay", "Mouse"])
+    for y in range(100 - 37, 100 - 32):                          # above the second item's words (y 100)
+        for x in range(0, 200):
+            image.setPixelColor(x, y, QColor(240, 235, 225))
+    path = tmp_path / "screen.png"
+    image.save(str(path))
+    assert lit_word(path, lines, ["gamepad", "gameplay", "mouse"], style="boxframe") == "gameplay"
