@@ -588,3 +588,22 @@ def test_a_size_the_game_never_saved_takes_its_place_from_the_screens_modes(monk
     changes, refused = cp.plan(data, {"resolution": "1366x768"}, {})
     assert changes == [] and "position" in refused["resolution"]
     assert "1366x768" not in cp.choices(data, {})["resolution"]
+
+
+def test_fsr_frame_generation_runs_when_the_desktop_has_the_chosen_resolution(monkeypatch):
+    """BC-250 2026-12-15: 1440p chosen on a 1440p desktop with FSR frame generation; every run was refused."""
+    from types import SimpleNamespace
+    from app.games import screen_modes, settings_file
+    text = ("DP-1 connected primary 2560x1440+0+0\n   2560x1440     59.95*+\n   1920x1080     60.00\n"
+            "HDMI-1 disconnected\n")
+    assert screen_modes.current_from_xrandr(text) == "2560x1440"
+    assert screen_modes.current_from_xrandr("DP-1 connected\n   1920x1080 60.00 +\n") is None
+    why = "FSR frame generation has no full screen: the game runs at the desktop's resolution"
+    mod = SimpleNamespace(plan=lambda data, requested, known: ([], {"resolution": why}))
+    monkeypatch.setattr(screen_modes, "refusal", lambda *a: None)
+    monkeypatch.setattr(screen_modes, "resolutions", lambda: None)
+    holder = SimpleNamespace(requested={"resolution": "2560x1440", "frame_gen": "FSR x2"})
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "2560x1440")
+    assert settings_file.ForcedSettings._plan(holder, mod, {}, {}) == ([], {})
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
+    assert settings_file.ForcedSettings._plan(holder, mod, {}, {})[1] == {"resolution": why}

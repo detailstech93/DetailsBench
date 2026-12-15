@@ -500,6 +500,12 @@ class ForcedSettings:
         """The adapter's plan, plus a resolution the screens do not offer now refused (app/games/screen_modes.py)."""
         changes, refused = mod.plan(data, self.requested, known)
         refused = dict(refused)
+        # Cyberpunk's FSR frame generation runs borderless, at the desktop's resolution: no refusal when that is
+        # the one chosen (BC-250 2026-12-15: 1440p chosen on a 1440p desktop, every run refused)
+        if str(refused.get("resolution", "")).startswith("FSR frame generation"):
+            from app.games import screen_modes
+            if screen_modes.desktop_resolution() == str(self.requested.get("resolution")):
+                refused.pop("resolution")
         if "resolution" in self.requested and "resolution" not in refused:
             from app.games import screen_modes
             why = screen_modes.refusal(self.requested["resolution"], screen_modes.resolutions())

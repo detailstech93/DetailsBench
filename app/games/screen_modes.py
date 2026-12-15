@@ -149,8 +149,26 @@ def current_mode() -> Optional[str]:
 
 
 def desktop_resolution() -> Optional[str]:
-    """The main screen's resolution now, "1920x1080", or None when unknown."""
+    """The main screen's resolution now, "1920x1080", or None when unknown (Linux: xrandr's current mode)."""
+    if sys.platform.startswith("linux"):
+        import shutil
+        import subprocess
+        xrandr = shutil.which("xrandr")
+        if not xrandr:
+            return None
+        try:
+            done = subprocess.run([xrandr, "--query"], capture_output=True, timeout=10, shell=False)
+        except (OSError, subprocess.TimeoutExpired):
+            return None
+        return current_from_xrandr(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
     return (current_mode() or "").split(" ")[0] or None
+
+
+def current_from_xrandr(text: str) -> Optional[str]:
+    """The biggest mode shown now ("*") in `xrandr --query` output, "2560x1440", or None."""
+    shown = [(int(m.group(1)), int(m.group(2))) for m in map(XRANDR_MODE.match, text.splitlines())
+             if m and "*" in m.group(3)]
+    return "%dx%d" % max(shown, key=lambda s: s[0] * s[1]) if shown else None
 
 
 # ---- sizes bigger than the screen (owner 2026-12-02: 1440p / 4K on a smaller screen) -----------------------------
