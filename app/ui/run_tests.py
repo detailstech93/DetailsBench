@@ -109,7 +109,10 @@ class PresetBox(QGroupBox):
              "resolution": "Resolution", "ray_tracing": "Ray tracing"}
 
     # the Games screen's buttons: short words (owner 2026-12-15: easy for anyone); the row is named Upscaling there
-    SHORT = {("mode", "raw"): "Off", ("mode", "upscaling"): "On", ("mode", "upscaling_fg"): "On + frame generation"}
+    SHORT = {("mode", "raw"): "Off", ("mode", "upscaling"): "On", ("mode", "upscaling_fg"): "On + frame generation",
+             ("resolution", "1280x720"): "720p", ("resolution", "1920x1080"): "1080p",
+             ("resolution", "2560x1440"): "1440p", ("resolution", "3840x2160"): "4K"}
+    COMMON = ("1280x720", "1920x1080", "2560x1440", "3840x2160")
 
     def __init__(self, games: List[Tuple[str, str]], offered: Offered, initial: "presets.GamePreset",
                  gpu: str = "", parent=None, page: bool = False):
@@ -198,6 +201,7 @@ class PresetBox(QGroupBox):
                 seg = QHBoxLayout(self.notes[key])
                 seg.setContentsMargins(0, 0, 0, 0)
                 seg.setSpacing(6)
+                label.setWordWrap(False)                # "Ray tracing" on one line
                 combo.currentIndexChanged.connect(lambda _=0, k=key: self._buttons(k))     # set from code too
                 add(label, self.notes[key])
             else:
@@ -310,6 +314,8 @@ class PresetBox(QGroupBox):
         # owner, 2026-10-29: 2560x1440 was offered on a 1080p screen and the run stayed at 1080p
         res = [r for r in res if refusal(r, self.screens) is None]
         res = self._allowed("resolution", res[1:])
+        if self.page and res:       # owner 2026-12-15: only the well-known sizes on the Games screen
+            res = [r for r in res if r in self.COMMON] or res
         self._fill("resolution", [(r, presets.LABELS.get(r, r)) for r in res or []] + keep, p.resolution)
         rt = self._allowed("ray_tracing", list(presets.RAY_TRACING[1:]))
         self._fill("ray_tracing", [(v, presets.LABELS[v]) for v in rt or []] + keep, p.ray_tracing)
