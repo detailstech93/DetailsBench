@@ -111,8 +111,10 @@ class PresetBox(QGroupBox):
     # the Games screen's buttons: short words (owner 2026-12-15: easy for anyone); the row is named Upscaling there
     SHORT = {("mode", "raw"): "Off", ("mode", "upscaling"): "On", ("mode", "upscaling_fg"): "On + frame generation",
              ("resolution", "1280x720"): "720p", ("resolution", "1920x1080"): "1080p",
-             ("resolution", "2560x1440"): "1440p", ("resolution", "3840x2160"): "4K"}
-    COMMON = ("1280x720", "1920x1080", "2560x1440", "3840x2160")
+             ("resolution", "2560x1440"): "1440p", ("resolution", "3840x2160"): "4K",
+             ("resolution", "1920x1200"): "1920x1200 (16:10)", ("resolution", "3440x1440"): "3440x1440 (ultrawide)"}
+    # plus the two special cases games are often run at: 16:10 laptops / monitors and 21:9 ultrawide
+    COMMON = ("1280x720", "1920x1080", "1920x1200", "2560x1440", "3440x1440", "3840x2160")
 
     def __init__(self, games: List[Tuple[str, str]], offered: Offered, initial: "presets.GamePreset",
                  gpu: str = "", parent=None, page: bool = False):
