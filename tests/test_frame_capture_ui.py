@@ -758,3 +758,16 @@ def test_a_game_is_asked_before_the_rest_check_and_a_check_asks_like_the_tests(q
     p.ask_check = lambda items: order.append("check") or check_dialog.CANCEL
     p.benchmark_factory = fake_benchmark(seen=[])
     assert p.benchmark_game() is False and order == ["asked", "rest", "check"]
+
+
+def test_the_end_of_a_game_run_shows_only_the_numbers_and_the_rest_on_hover(qapp, panel):
+    """Owner 2026-12-15: every menu step filled the Games screen at the end of a run and hid the cards."""
+    from types import SimpleNamespace
+    from app.automation.runner import RunSummary
+    p, _, _ = panel
+    p.worker = SimpleNamespace(capture_message="4 of 4 runs reached the benchmark; run 0: 334 s recorded; menu "
+                                               "steps: saw 'options' at 107 s, held down 0.15 s")
+    p.last_session_id = 21
+    p._on_finished(RunSummary())
+    assert p.status_label.text() == "Session #21: no captures. 4 of 4 runs reached the benchmark."
+    assert "menu steps: saw 'options'" in p.status_label.toolTip()

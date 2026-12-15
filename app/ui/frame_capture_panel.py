@@ -133,6 +133,7 @@ def measured_span_text(spec) -> str:
             f"covers")
 
 
+
 class ProcessListWorker(QThread):
     ready = Signal(list)
 
@@ -1366,12 +1367,18 @@ class FrameCapturePanel(QGroupBox):
             text = f"Session #{self.last_session_id}: " + ("; ".join(parts) or "no captures")
             if summary.stopped:
                 text += f". Stopped; {summary.not_started} capture(s) not started."
+            short = text
             if getattr(self.worker, "capture_message", ""):
                 text += f". {self.worker.capture_message}"
+                # owner 2026-12-15: every menu step filled the Games screen and hid the cards; on screen only the
+                # numbers and the note's first words ("4 of 4 runs reached the benchmark"), the rest on hover
+                short += ". " + self.worker.capture_message.split(";")[0].rstrip(".") + "."
         else:
             text = (f"Session #{self.last_session_id}: {summary}" if self.last_session_id is not None
                     else str(summary))
-        self.status_label.setText(text)
+            short = text
+        self.status_label.setText(short if len(short) <= 400 else short[:399].rstrip() + "…")
+        self.status_label.setToolTip(text)
         self.on_session_changed()
         if self.on_game_finished is not None and isinstance(self.worker, GameBenchmarkWorker):
             callback, self.on_game_finished = self.on_game_finished, None      # one game, one callback
