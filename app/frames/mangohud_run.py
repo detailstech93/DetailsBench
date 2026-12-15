@@ -149,9 +149,20 @@ def start_detached(command: List[str], env: dict) -> None:
                      stderr=subprocess.DEVNULL, start_new_session=True)
 
 
-def logging_done(folder: Path, since: float) -> bool:
+def logging_done(folder: Path, since: float, settle: float = 0.0, now: Optional[Callable[[], float]] = None) -> bool:
+    """MangoHud ended its log: the newest log since then has its summary. A game that opens its graphics again
+    (RDR2 starting its benchmark, BC-250 2026-12-15) ends one log and starts another a moment later: settle, the
+    seconds a summary must be old with no newer log, so that is not taken for the end."""
     try:
-        return any(p.name.endswith("_summary.csv") and p.stat().st_mtime >= since for p in Path(folder).iterdir())
+        files = [p for p in Path(folder).iterdir() if p.suffix == ".csv" and p.stat().st_mtime >= since]
+        logs = [p for p in files if not p.name.endswith("_summary.csv")]
+        if not logs:
+            return any(p.name.endswith("_summary.csv") for p in files)
+        newest = max(logs, key=lambda p: p.stat().st_mtime)
+        summary = newest.with_name(newest.stem + "_summary.csv")
+        if not summary.exists():
+            return False
+        return (now or time.time)() - summary.stat().st_mtime >= settle
     except OSError:
         return False
 

@@ -1492,7 +1492,7 @@ class GameBenchmark:
                     device = self.drawing_device = mh.drawing_device(shared_logs, since - 2, own_exes)
                     if software_renderer(device):
                         break           # Fedora 2026-11-20: RDR2 on llvmpipe filled RAM and swap for 20 min
-                if mh.logging_done(shared_logs, since - 2):
+                if mh.logging_done(shared_logs, since - 2, settle=5):
                     break               # log_duration reached: MangoHud wrote its summary
                 elapsed = self.clock() - t0
                 if elapsed >= limit:

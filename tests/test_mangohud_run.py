@@ -415,3 +415,23 @@ def test_steam_processing_shaders_first_is_waited_for(tmp_path, monkeypatch):
     monkeypatch.setattr(game_benchmark, "steam_shaders_busy", lambda: False)
     _, cap = run(tmp_path / "b", late)
     assert cap.status == "failed" and "no game process appeared" in cap.message
+
+
+def test_a_game_that_opens_its_graphics_again_is_not_taken_for_the_logs_end(tmp_path):
+    """BC-250 2026-12-15: RDR2 ended its first MangoHud log (summary written) when it started its benchmark and began
+    another; the run took that summary for the end and closed the game before the benchmark."""
+    import os
+    from app.frames.mangohud_run import logging_done
+    first, second = tmp_path / "RDR2_19-31-12.csv", tmp_path / "RDR2_19-32-35.csv"
+    first.write_text("x")
+    (tmp_path / "RDR2_19-31-12_summary.csv").write_text("x")
+    for p, t in ((first, 100.0), (tmp_path / "RDR2_19-31-12_summary.csv", 101.0)):
+        os.utime(p, (t, t))
+    assert not logging_done(tmp_path, 50.0, settle=5, now=lambda: 103.0)      # too new: another log may follow
+    second.write_text("x")
+    os.utime(second, (104.0, 104.0))
+    assert not logging_done(tmp_path, 50.0, settle=5, now=lambda: 110.0)      # the newest log goes on
+    (tmp_path / "RDR2_19-32-35_summary.csv").write_text("x")
+    os.utime(tmp_path / "RDR2_19-32-35_summary.csv", (200.0, 200.0))
+    assert logging_done(tmp_path, 50.0, settle=5, now=lambda: 206.0)
+    assert logging_done(tmp_path, 50.0, now=lambda: 200.0)                    # no settle: at once
