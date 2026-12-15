@@ -1138,6 +1138,10 @@ class GameBenchmark:
         result.metrics["last_scene_fps"] = (round(fps, 2), "FPS")
         text = f"the game's own average covers only its last scene: the app measured that scene at {fps:.2f} FPS"
         game = (own or {}).get("avg")
+        if game and not 0.75 <= float(game) / fps <= 1.33:
+            # BC-250 2026-12-15: the screen read 42.2838 as 442.28; the same scene cannot differ that much
+            own.pop("avg")
+            return text + f"; the game's own average was misread from its screen ({float(game):g}), left out"
         if game:
             text += ", " + _match_text(fps, float(game)).split(", ", 1)[1]
         return text

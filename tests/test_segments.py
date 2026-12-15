@@ -284,3 +284,14 @@ def test_with_dlss_the_last_scene_begins_at_its_load_hitch_and_keeps_its_fast_st
     assert found[-1] == last                                                 # all of it, from the hitch to the cut
     assert end == pytest.approx(sum(frames[: len(frames) - 615]) / 1000.0)
     assert faded_scenes(frames, 0.0, 5, last_seconds=135) is None            # the cut is under 135 s in
+
+
+def test_a_misread_game_average_far_from_the_measured_scene_is_left_out():
+    """BC-250 2026-12-15: RDR2's 42.2838 was read from its screen as 442.28 and stored as the game's own average."""
+    from app.frames.game_benchmark import GameBenchmark
+    from app.automation.workload import WorkloadResult
+    r, own = WorkloadResult(status="completed", score=41.9), {"avg": 442.28}
+    text = GameBenchmark._last_scene_check(r, [1000 / 42.27] * 1000, own)
+    assert "misread" in text and "avg" not in own
+    GameBenchmark._add_own(r, own)
+    assert "game_avg_fps" not in r.metrics
