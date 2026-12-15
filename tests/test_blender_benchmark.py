@@ -298,3 +298,17 @@ def test_unpack_refuses_a_link_out_of_the_folder(tmp_path):
         assert False
     except ValueError:
         pass
+
+
+def test_closing_the_app_leaves_the_steam_it_started():
+    """Owner 2026-12-15 (BC-250): closing the app waited for Steam and then ended it."""
+    from types import SimpleNamespace
+    from app.ui import main_window
+    steam = SimpleNamespace(name=lambda: "steam", pid=1)
+    installer = SimpleNamespace(name=lambda: "blender-launcher", pid=2)
+    assert main_window.kept_at_close(steam)
+    import os
+    if hasattr(os, "getsid"):           # Linux: a child in its own session (started detached) is kept too
+        assert not main_window.kept_at_close(SimpleNamespace(name=lambda: "x", pid=os.getpid()))
+    else:
+        assert not main_window.kept_at_close(installer)

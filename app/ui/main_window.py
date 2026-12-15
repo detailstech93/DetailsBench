@@ -336,12 +336,28 @@ def end_downloads(window, wait: float = 5.0) -> None:
     deadline = time.monotonic() + wait
     try:
         me = psutil.Process()
-        while me.children() and time.monotonic() < deadline:
+        ours = lambda: [c for c in me.children() if not kept_at_close(c)]
+        while ours() and time.monotonic() < deadline:
             time.sleep(0.2)                 # the download's own Stop ends it first
-        for child in me.children():
+        for child in ours():
             terminate_tree(child.pid)
     except psutil.Error:
         pass
+
+
+def kept_at_close(proc, own_session=None) -> bool:
+    """A child the app started to outlive it: Steam with MangoHud, in its own session (owner 2026-12-15, BC-250:
+    closing the app waited 5 s for it and then ended Steam, and the next game run started Steam again)."""
+    import os
+    try:
+        if "steam" in proc.name().lower():
+            return True
+        if hasattr(os, "getsid"):
+            mine = own_session if own_session is not None else os.getsid(0)
+            return os.getsid(proc.pid) != mine
+    except Exception:
+        return False
+    return False
 
 
 class MainWindow(QMainWindow):
