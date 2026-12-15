@@ -941,3 +941,10 @@ def test_kde_without_input_permission_stops_games_from_the_phone(tmp_path, monke
     ok, _ = rc.remote_start(_window(tmp_path, [_entry("sevenzip_benchmark")]), ["sevenzip_benchmark"], 1, 0, 0,
                             launch=lambda *a, **k: True)
     assert ok                                   # tests without keys and clicks still start
+
+
+def test_a_summarys_links_to_the_reports_beside_it_open_on_the_phone():
+    """BC-250 2026-12-15: the run folder's "/" was sent as %2F, so the Summary's links lost the folder."""
+    from app.remote.page import PAGE
+    assert 'name.split("/").map(encodeURIComponent).join("/")' in PAGE
+    assert '"/report/" + encodeURIComponent(' not in PAGE

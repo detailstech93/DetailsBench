@@ -654,8 +654,11 @@ async function showReports(pick) {
   } catch (e) {}
 }
 
+// "<run folder>/Summary_x.html": each part encoded, the "/" kept, so the Summary's links to the reports beside it
+// ("glmark2_x.html") stay in its folder (owner 2026-12-15, BC-250: they opened /report/glmark2_x.html, "No report yet")
+function reportPath(name) { return name.split("/").map(encodeURIComponent).join("/"); }
 function openReport(name) {
-  const url = "/report/" + encodeURIComponent(name);
+  const url = "/report/" + reportPath(name);
   shownReport = name;
   $("reportOpen").href = url;
   const o = [...$("reportPick").options].find((x) => x.value === name);
@@ -664,7 +667,7 @@ function openReport(name) {
 }
 
 function loadFrame() {
-  if (shownReport) $("reportFrame").src = "/report/" + encodeURIComponent(shownReport) + "?t=" + Date.now();
+  if (shownReport) $("reportFrame").src = "/report/" + reportPath(shownReport) + "?t=" + Date.now();
 }
 
 // the report opens and closes with its button; the owner's choice is kept on this phone (owner, 2026-10-19)
