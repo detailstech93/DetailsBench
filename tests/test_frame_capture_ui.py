@@ -49,6 +49,7 @@ def panel(qapp, tmp_path):
     p.asked = []
     p.confirm = lambda text: (p.asked.append(text), True)[1]
     p.ask_presentmon_file = lambda: str(exe)
+    p.game_open = lambda folder: []         # never the host's programs
     return p, db, tmp_path
 
 
@@ -466,6 +467,22 @@ def test_linux_game_benchmark_asks_once_then_needs_steam_closed(qapp, tmp_path):
     assert spec.presentmon_path == "/usr/bin/mangohud"
     session = p.db.get_sessions(include_test=True)[-1]
     assert "MangoHud capture of Game.exe" in session["description"]
+
+
+def test_a_game_already_open_is_said_and_nothing_starts(qapp, panel, monkeypatch):
+    """Owner 2026-12-15 (BC-250): Steam updated itself and started SOTTR again on its own; the rest check then
+    measured the game as other programs. The game already open is named and nothing is started."""
+    from app.ui import frame_capture_panel as fcp
+    p, db, _ = panel
+    p.select_presentmon()
+    p.games = lambda: GAMES
+    p.refresh_games()
+    shown = []
+    monkeypatch.setattr(fcp.QMessageBox, "information", lambda *a: shown.append(a[2]))
+    p.game_open = lambda folder: ["SOTTR.exe"]
+    p.benchmark_factory = fake_benchmark(seen=[])
+    assert p.benchmark_game() is False and p.worker is None
+    assert "is already open (SOTTR.exe). Close it, then run again." in shown[0] and p.asked == []
 
 
 def test_benchmark_game_that_records_nothing_creates_no_session(qapp, panel):

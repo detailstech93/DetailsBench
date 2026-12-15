@@ -1100,6 +1100,15 @@ class FrameCapturePanel(QGroupBox):
         from app.ui.tests_page import RestStopped, rest_done, rested, resting
         # owner 2026-12-15: as the tests (2026-12-14): asked BEFORE the 30 s rest check, then it starts by itself;
         # only a CHECK stops it, with the tests' simple window
+        open_now = self.game_open(spec.install_path)
+        if open_now:
+            # owner 2026-12-15 (BC-250): Steam updated itself, started SOTTR again on its own, and the 30 s rest
+            # check then measured the game as "other programs". A game already open is said plainly instead.
+            say = (f"{spec.game_name} is already open ({', '.join(open_now)}). Close it, then run again. "
+                   "Nothing was started.")
+            self.status_label.setText(say)
+            QMessageBox.information(self, "Benchmark game", say)
+            return False
         if confirmed:
             logger.info("Game in a line of games, started without a question: %s", text)
         elif not self.confirm(text):
@@ -1153,6 +1162,11 @@ class FrameCapturePanel(QGroupBox):
         self.status_label.setText(f"Benchmarking {spec.game_name}...")
         self.worker.start()
         return True
+
+    def game_open(self, folder: str) -> List[str]:
+        """The names of the programs from the game's folder running now (none when it cannot be read)."""
+        from app.frames.game_close import processes_in_folder
+        return sorted({os.path.basename(i.exe) for i in processes_in_folder(folder).values()})
 
     def ask_check(self, items) -> str:
         from app.ui import check_dialog
