@@ -225,7 +225,15 @@ def test_skip_mid_run_ends_only_that_test(db, tmp_path):
 def test_skip_during_a_pause_skips_the_test_about_to_run(db, tmp_path):
     database, sid = db
     holder = {}
-    x = Scripted("x", [ok(1.0)], on_run=lambda ctx: threading.Timer(0.2, holder["runner"].skip_test).start())
+    def skip_in_the_pause():                 # once x's result is stored (a slow CI machine: x outlasted 0.2 s)
+        import time
+        for _ in range(500):
+            if database.get_runs(sid):
+                break
+            time.sleep(0.02)
+        time.sleep(0.2)
+        holder["runner"].skip_test()
+    x = Scripted("x", [ok(1.0)], on_run=lambda ctx: threading.Thread(target=skip_in_the_pause, daemon=True).start())
     y = Scripted("y", [ok(3.0), ok(4.0)])
     runner = AutomationRunner(database, sid, [PlanItem(x, 1, 0), PlanItem(y, 2, 0)], tmp_path / "o",
                               cooldown_seconds=30)
