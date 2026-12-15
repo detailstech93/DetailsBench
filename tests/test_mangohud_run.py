@@ -399,3 +399,19 @@ def test_a_game_on_the_cpu_is_stopped_as_soon_as_mangohud_names_it(tmp_path):
     assert cap.status == "failed" and cap.on_cpu and "llvmpipe" in cap.message, cap.message
     assert "stopped as soon as MangoHud named it" in cap.message and fakes.closed == [[7]]
     assert fakes.now[0] < 60                                              # not the 900 s it would have run
+
+
+def test_steam_processing_shaders_first_is_waited_for(tmp_path, monkeypatch):
+    """Owner 2026-12-15 (BC-250, SOTTR's first start): Steam compiled the shaders longer than the 300 s wait."""
+    from app.frames import game_benchmark
+    fakes = Fakes(tmp_path)
+    real = fakes.folder_procs
+    fakes.folder_procs = lambda: real() if fakes.now[0] >= 500 else {}
+    monkeypatch.setattr(game_benchmark, "steam_shaders_busy", lambda: fakes.now[0] < 480)
+    _, cap = run(tmp_path, fakes)
+    assert cap.status == "recorded", cap.message
+    late = Fakes(tmp_path / "b")
+    late.folder_procs = lambda: {}
+    monkeypatch.setattr(game_benchmark, "steam_shaders_busy", lambda: False)
+    _, cap = run(tmp_path / "b", late)
+    assert cap.status == "failed" and "no game process appeared" in cap.message

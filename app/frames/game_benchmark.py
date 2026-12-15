@@ -235,6 +235,16 @@ class WindowOutcome:
     frames: list = field(default_factory=list)    # frame times (ms) of the window: its FPS over time in the report
 
 
+def steam_shaders_busy() -> bool:
+    """Steam is processing a game's Vulkan shaders (fossilize_replay) before the game starts."""
+    try:
+        import psutil
+        return any((pr.info.get("name") or "").startswith("fossilize")
+                   for pr in psutil.process_iter(["name"]))
+    except Exception:
+        return False
+
+
 @dataclass
 class GameCapture:
     status: str                                   # "recorded" (windows below), "cancelled", "failed"
@@ -358,6 +368,7 @@ class GameBenchmark:
         self.exe_lister = exe_lister
         from app.frames import game_close
         self.folder_procs = folder_procs or (lambda: game_close.processes_in_folder(spec.install_path))
+        self.shaders_busy = steam_shaders_busy
         self.closer = closer or game_close.close_game
         self.close_named = None                 # tests: ends programs by name after a crash
         self._before: Optional[dict] = None
@@ -1438,6 +1449,12 @@ class GameBenchmark:
             if self.stop_event.is_set():
                 return GameCapture("cancelled", "stopped by user while the game was starting"
                                    + self._close_after_cancel(), command=command)
+            if self.clock() >= deadline - mh.LAUNCH_TIMEOUT_SECONDS / 2 and self.shaders_busy():
+                # Steam processing the game's Vulkan shaders first (owner 2026-12-15, BC-250: SOTTR's first start)
+                # can take longer than the wait: the wait goes on while it works
+                deadline = self.clock() + mh.LAUNCH_TIMEOUT_SECONDS / 2
+                self.on_progress(f"Steam is processing {spec.game_name}'s shaders first (only the first time); "
+                                 "the game starts after it...")
             if self.clock() >= deadline:
                 return GameCapture("failed", f"no game process appeared within {mh.LAUNCH_TIMEOUT_SECONDS:g} s "
                                    "(Steam may be updating, signing in or showing a dialog)", command=command)
