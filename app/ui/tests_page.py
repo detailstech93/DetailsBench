@@ -1143,6 +1143,8 @@ class GameCard(QFrame):
         self.dot.setFixedSize(38, 16)
         self.dot.setVisible(False)          # only in a run (place and dot); else the tick starts the row
         self.box = QCheckBox()
+        self.box.setVisible(False)          # owner 2026-12-15: a click on the card picks it; picked = amber edge
+        self.box.toggled.connect(self._show_chosen)
         self.box.toggled.connect(lambda *_: changed())
         self.state = look.mark(QLabel(""), "sub")        # where it is in a run (show_marks), as in the mock-up
         self.state.setStyleSheet("font-size: 12px;")
@@ -1180,7 +1182,14 @@ class GameCard(QFrame):
         self.setProperty("picked", picked)
         look.restyle(self)
 
+    def _show_chosen(self, chosen: bool) -> None:
+        from app.ui import look
+        self.setProperty("chosen", chosen)
+        look.restyle(self)
+
     def mousePressEvent(self, event):
+        if event.button() == Qt.LeftButton and self.box.isEnabled():
+            self.box.toggle()               # the card itself is the tick
         if self._picked is not None:
             self._picked(self.entry_id)
         super().mousePressEvent(event)

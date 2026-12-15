@@ -1249,3 +1249,19 @@ def test_a_game_ticked_takes_the_nearest_level_every_ticked_game_has(qapp):
     assert [q.itemData(i) for i in range(q.count())] == ["low", "medium", "high", "max"]
     assert box.preset().quality == "max" and not box.missing("1091500") and not box.missing("750920")
     assert presets.plan_preset("1091500", box.preset(), OFFERED["1091500"][0])[0]["preset"] == "Ultra"
+
+
+def test_a_click_on_a_game_card_picks_it_with_the_amber_edge(qapp):
+    """Owner 2026-12-15: no tick box on the game cards; a click on the card picks it (amber edge), a second click
+    leaves it."""
+    from PySide6.QtTest import QTest
+    page = TestsPage()
+    game = entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "Game One"})
+    page.set_entries([game])
+    page.set_section("games")
+    card = page.items["steam_750920"]
+    assert card.box.isHidden() and not card.property("chosen")
+    QTest.mouseClick(card, Qt.LeftButton)
+    assert page.selected_ids() == ["steam_750920"] and card.property("chosen") is True
+    QTest.mouseClick(card, Qt.LeftButton)
+    assert page.selected_ids() == [] and card.property("chosen") is False
