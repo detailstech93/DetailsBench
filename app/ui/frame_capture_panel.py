@@ -1115,6 +1115,7 @@ class FrameCapturePanel(QGroupBox):
         elif not self.confirm(text):
             self.status_label.setText("Cancelled; nothing was started.")
             return False
+        self.user_stopped = False
         while True:
             try:
                 now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
@@ -1125,6 +1126,7 @@ class FrameCapturePanel(QGroupBox):
                 now = None
             if rest_done(self.window()) or now == "stopped":
                 rested(self.window(), False)
+                self.user_stopped = True        # a line of games ends here too (owner 2026-12-15)
                 self.status_label.setText("Stopped; nothing was started.")
                 return False
             if not check_dialog.problems((now or {}).get("items")):

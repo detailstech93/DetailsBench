@@ -1310,6 +1310,9 @@ def start_waiting(window, opener=open_report) -> bool:
         started = begin(window, w.prepared, opener, after=lambda stopped: line_next(window, stopped))
         if started and window.tests_page.busy:
             return True
+        if getattr(getattr(window, "frame_panel", None), "user_stopped", False):
+            line_next(window, stopped=True)     # owner 2026-12-15: Stop in its rest check ends the line, not one game
+            return False
         window.status_label.setText(f"{w.entry.name} (in line) did not start.")
     return False
 
@@ -1589,7 +1592,10 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
             if sid is not None:     # a game's results go to the library too, like the Tests screen's (2026-11-13)
                 from app.library.sync import after_run
                 after_run(window, sid)
-            stopped = bool(getattr(summary, "stopped", False)) and not skipped
+            # owner 2026-12-15: Stop ends the whole line; a stop before the runner began gives a text summary
+            stop_event = getattr(getattr(frame, "worker", None), "stop_event", None)
+            stopped = (bool(getattr(summary, "stopped", False))
+                       or bool(stop_event is not None and stop_event.is_set())) and not skipped
             if getattr(summary, "records", None):
                 _line_session(window, sid)
             else:                               # no run stored: the general report still names it (owner, 2026-11-04)

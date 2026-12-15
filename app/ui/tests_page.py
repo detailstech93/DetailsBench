@@ -1139,6 +1139,10 @@ class GameCard(QFrame):
         top.addWidget(self.dot)
         top.addWidget(self.box)
         top.addWidget(self.state, 1)
+        if button is not None:              # owner 2026-12-15: Skip / Queue next by the tick, not under the card
+            button.setProperty("look", "small")
+            button.setVisible(False)
+            top.addWidget(button)
         box.addLayout(top)
         name = QLabel(e.name)
         name.setStyleSheet("font-weight: bold;")
@@ -1153,10 +1157,6 @@ class GameCard(QFrame):
         self.settings_at = box.count()      # the game's own settings go here (set_settings)
         self.settings = None
         box.addStretch(1)
-        if button is not None:
-            button.setProperty("look", "small")
-            button.setVisible(False)
-            box.addWidget(button, 0, Qt.AlignLeft)
 
     def set_last(self, last: Optional[tuple]) -> None:
         """(value text, unit, date text) of this PC's last run of the game, or None."""

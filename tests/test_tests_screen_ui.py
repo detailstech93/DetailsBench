@@ -1231,3 +1231,27 @@ def test_each_game_remembers_its_own_settings(tmp_path):
                                                                    "1091500": GamePreset(quality="ultra")})
     got = game_presets(tmp_path, games + [("397540", "BL3")])
     assert (got["750920"].quality, got["1091500"].quality, got["397540"].quality) == ("highest", "ultra", "high")
+
+
+def test_stop_in_a_games_rest_check_ends_the_whole_line(qapp, monkeypatch):
+    """Owner 2026-12-15 (BC-250): Stop in a line of three games stopped only one; the next game started."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QLabel
+    from app.ui import run_tests
+    page = SimpleNamespace(busy=False)
+    frame = SimpleNamespace(is_running=lambda: False, user_stopped=False)
+    window = SimpleNamespace(automation_panel=SimpleNamespace(is_running=lambda: False), frame_panel=frame,
+                             status_label=QLabel(), tests_page=page)
+    g1, g2, g3 = entry("g1", source="steam"), entry("g2", source="steam"), entry("g3", source="steam")
+    window.run_line = [run_tests.Waiting(g1, "p1"), run_tests.Waiting(g2, "p2"), run_tests.Waiting(g3, "p3")]
+    begun = []
+
+    def begin(w, prepared, opener, after=None):
+        begun.append(prepared)
+        frame.user_stopped = True               # Stop pressed in g1's rest check: it did not start
+        return True
+    monkeypatch.setattr(run_tests, "begin", begin)
+    monkeypatch.setattr(run_tests, "line_summary", lambda w: None)
+    assert run_tests.start_waiting(window) is False
+    assert begun == ["p1"] and window.run_line == []
+    assert "Stopped" in window.status_label.text()
