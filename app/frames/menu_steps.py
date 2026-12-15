@@ -156,7 +156,11 @@ def _menu_boxes(lines, menu) -> dict:
     x = round(_median([b[0] for b in on_line.values()]))
     w = round(_median([b[2] for b in on_line.values()]))
     h = round(_median([b[3] for b in on_line.values()]))
-    return {item: on_line.get(i) or (x, round(start + step * i - h / 2), w, h) for i, item in enumerate(menu)}
+    # BC-250 2026-12-15 (SOTTR): OCR read CREDITS with the line above as one box 103 px tall, reaching into OPTIONS'
+    # lit bar; a box much taller than the others is cut to their height on its own line
+    fit = lambda i, b: b if b[3] <= 1.5 * h else (b[0], round(start + step * i - h / 2), b[2], h)
+    return {item: fit(i, on_line[i]) if i in on_line else (x, round(start + step * i - h / 2), w, h)
+            for i, item in enumerate(menu)}
 
 
 def lit_word(image_path, lines, menu, style: str = "bar", grid: bool = False) -> Optional[str]:

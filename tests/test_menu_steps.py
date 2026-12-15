@@ -1002,6 +1002,31 @@ def test_lit_word_finds_the_item_on_an_orange_bar(tmp_path):
     assert lit_word(path, lines, ["gamepad", "gameplay", "mouse"]) is None    # nothing lit: no guess
 
 
+def test_a_tall_ocr_box_below_the_lit_bar_does_not_hide_it(tmp_path):
+    """BC-250 2026-12-15, SOTTR run 2: OCR read CREDITS with the line above as one box 103 px tall that reached into
+    OPTIONS' red bar, so two items looked lit and Enter was not pressed. That box is cut to the others' height."""
+    from PySide6.QtGui import QColor, QImage
+    from app.frames import screen_text
+    from app.frames.menu_steps import lit_word
+    image = QImage(500, 500, QImage.Format.Format_RGB32)
+    image.fill(QColor(20, 22, 18))
+    for x in range(30, 300):
+        for y in range(195, 265):               # OPTIONS' bar, its bottom under the word; its white letters
+            white = 200 <= y < 230 and 45 <= x < 195 and x % 6 < 3
+            image.setPixelColor(x, y, QColor(240, 240, 240) if white else QColor(190, 60, 30))
+    path = tmp_path / "screen.png"
+    image.save(str(path))
+    words = [("NEW", 40, 20, 80, 30), ("CHALLENGE", 40, 110, 200, 30), ("OPTIONS", 45, 200, 150, 30),
+             ("CREDITS", 40, 235, 150, 100), ("QUIT", 40, 380, 80, 30)]       # CREDITS read 100 px tall
+    lines = []
+    for w in words:
+        line = screen_text.Line(w[0])
+        line.words = (w,)
+        lines.append(line)
+    menu = ["new game", "challenge tombs", "options", "credits", "quit game"]
+    assert lit_word(path, lines, menu) == "options"
+
+
 def test_a_word_that_never_holds_still_is_not_clicked(tmp_path):
     p, desk, clock = player(tmp_path, [{"see": "options", "within": 10, "click": "options"},
                                        {"see": "x", "within": 1, "mark": True}],
