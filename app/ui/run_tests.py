@@ -601,6 +601,12 @@ def open_report(path: Path) -> bool:
     if sys.platform.startswith("linux"):
         # a Flatpak / Snap browser gets only this one file from file://, so a Summary's links to the reports beside
         # it did not open (owner 2026-12-15, BC-250): the app serves the folder to this PC's browser (127.0.0.1)
+        try:                            # the file manager's way too: ask once to let a Flatpak browser read it
+            from app import flatpak_access
+            from app.paths import get_data_dir
+            flatpak_access.offer(path, get_data_dir(), flatpak_access.ask_dialog)
+        except Exception:
+            logger.exception("Could not check the browser's access to the reports")
         from app.report_server import address
         url = address(path)
         if url and webbrowser.open(url):
