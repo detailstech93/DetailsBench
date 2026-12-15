@@ -1255,3 +1255,27 @@ def test_stop_in_a_games_rest_check_ends_the_whole_line(qapp, monkeypatch):
     assert run_tests.start_waiting(window) is False
     assert begun == ["p1"] and window.run_line == []
     assert "Stopped" in window.status_label.text()
+
+
+def test_a_game_card_shows_its_last_run_with_the_settings_shown():
+    """Owner 2026-12-15 (BC-250): only Cyberpunk showed a result (the others are stored by their program's name),
+    and the result shown must be a run with the settings on the card."""
+    import sqlite3
+    from types import SimpleNamespace
+    from app.ui.tests_page import forced_matches, last_result
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE results (id INTEGER PRIMARY KEY, session_id, benchmark_name, score, unit, passed, "
+                "is_warmup, is_test, timestamp, note)")
+    note = "Proof screenshot: /x/automation_runs/game_2369390_20261215_210538/run_1/a.png; Forced: resolution {r}, preset Ultra"
+    rows = [(1, "frames_farcry6", 58.0, note.format(r="2560x1440"), "2026-12-15 19:27:04"),
+            (2, "frames_farcry6", 90.0, note.format(r="1920x1080"), "2026-12-16 10:00:00")]
+    for sid, name, score, n, ts in rows:
+        con.execute("INSERT INTO results (session_id, benchmark_name, score, unit, passed, is_warmup, is_test, "
+                    "timestamp, note) VALUES (?, ?, ?, 'FPS', 1, 0, 0, ?, ?)", (sid, name, score, ts, n))
+    db = SimpleNamespace(_get_connection=lambda: con)
+    assert last_result(db, "steam_2369390") is None                          # not by the card's own id alone
+    assert last_result(db, "steam_2369390", "2369390")[0] == "90.0"          # the newest of its game
+    wanted = {"resolution": "2560x1440", "preset": "Ultra"}
+    assert last_result(db, "steam_2369390", "2369390", wanted) == ("58.0", "FPS", "15 Dec")
+    assert last_result(db, "steam_2369390", "2369390", {"resolution": "3840x2160"}) is None
+    assert not forced_matches("Settings used: a", wanted)                     # no Forced part: not this setting

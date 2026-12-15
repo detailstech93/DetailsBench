@@ -67,19 +67,33 @@ def progress_percent(state: RunState) -> Optional[int]:
     return max(0, min(100, round(100 * (state.done + state.fraction) / state.total)))
 
 
-def last_result(db, test_id: str) -> Optional[tuple]:
-    """This PC's last run of a test that has a score: (value text, unit, "3 Dec"), or None (the game cards)."""
+def forced_matches(note: str, wanted: Dict[str, object]) -> bool:
+    """The run's note wrote every one of these settings ("Forced: resolution 2560x1440, preset Ultra, ...")."""
+    forced = next((part[len("Forced: "):] for part in str(note or "").split("; ") if part.startswith("Forced: ")), None)
+    if forced is None:
+        return False
+    items = set(forced.split(", "))
+    return all(f"{k} {v}" in items for k, v in wanted.items())
+
+
+def last_result(db, test_id: str, app_id: Optional[str] = None,
+                wanted: Optional[Dict[str, object]] = None) -> Optional[tuple]:
+    """This PC's last run of a test that has a score: (value text, unit, "3 Dec"), or None (the game cards).
+    A game card (owner 2026-12-15): its game's runs (their run folder names its Steam id: the stored name follows
+    the game's program), and with wanted only a run with exactly the settings shown on the card."""
     try:
         cur = db._get_connection().cursor()
-        cur.execute("SELECT session_id FROM results WHERE benchmark_name = ? AND passed = 1 AND score IS NOT NULL "
-                    "AND COALESCE(is_warmup, 0) = 0 AND COALESCE(is_test, 0) = 0 ORDER BY id DESC LIMIT 1",
-                    (test_id,))
-        row = cur.fetchone()
+        like = f"%game_{app_id}_%" if app_id else None
+        cur.execute("SELECT session_id, benchmark_name, note FROM results WHERE (benchmark_name = ? OR "
+                    "(? IS NOT NULL AND benchmark_name LIKE 'frames_%' AND note LIKE ?)) AND passed = 1 AND "
+                    "score IS NOT NULL AND COALESCE(is_warmup, 0) = 0 AND COALESCE(is_test, 0) = 0 "
+                    "ORDER BY id DESC", (test_id, like, like))
+        row = next((r for r in cur.fetchall() if wanted is None or forced_matches(r[2], wanted)), None)
         if not row:
             return None
         cur.execute("SELECT AVG(score), MAX(unit), MAX(timestamp) FROM results WHERE session_id = ? AND "
                     "benchmark_name = ? AND passed = 1 AND score IS NOT NULL AND COALESCE(is_warmup, 0) = 0",
-                    (row[0], test_id))
+                    (row[0], row[1]))
         mean, unit, when = cur.fetchone()
     except Exception:                       # no database (or an older one): no result shown
         return None
@@ -490,7 +504,7 @@ class TestsPage(QWidget):
         # during an install, Install still works for downloads that can wait in line (owner, 2026-10-22); the window
         # sets this: can_queue(None) = an install is going on that takes more, can_queue(entry) = this one can wait
         self.can_queue: Callable[..., bool] = lambda entry=None: False
-        self.last_result: Callable[[str], Optional[tuple]] = lambda test_id: None   # the window: last_result()
+        self.last_result: Callable[..., Optional[tuple]] = lambda test_id, *a: None   # the window: last_result()
         self.can_add: Callable[[], bool] = lambda: False        # the window: a run that takes queued tests
         self.waiting: Callable[[], Dict[str, str]] = dict        # the window: tests in line after it (their dots)
         self.adding = False     # each test's own Run button says "Queue next" (owner, 2026-10-24; not Run selected)
@@ -650,6 +664,27 @@ class TestsPage(QWidget):
                 g = game_of(e)
                 box = self.game_box.box(g[0]) if self.game_box is not None and g else None
                 item.set_settings(box)
+        self._show_last()
+
+    def _show_last(self) -> None:
+        """Each card's last result is a run with the settings it shows now (owner 2026-12-15)."""
+        from app.games import presets
+        from app.ui.run_tests import game_of
+        for test_id, item in self.items.items():
+            e = self.entry(test_id)
+            if not (isinstance(item, GameCard) and e is not None):
+                continue
+            g = game_of(e)
+            box = self.game_box.box(g[0]) if self.game_box is not None and g else None
+            wanted = None
+            if box is not None:
+                try:
+                    wanted = presets.plan_preset(g[0], box.preset(), (box.offered.get(g[0]) or (None, None))[0])[0]
+                except Exception:
+                    wanted = None
+            last = self.last_result(test_id, g[0] if g else None, wanted)
+            item.set_last(last, other=last is None and wanted is not None
+                          and self.last_result(test_id, g[0] if g else None, None) is not None)
 
     def set_game_box(self, box) -> None:
         """The game settings shown under the cards (a PresetBox for the installed games); a run of games takes
@@ -690,6 +725,7 @@ class TestsPage(QWidget):
         self._refreshing = True
         try:
             self._mark_missing()
+            self._show_last()
         finally:
             self._refreshing = False
         self.update_run_button()
@@ -1158,10 +1194,12 @@ class GameCard(QFrame):
         self.settings = None
         box.addStretch(1)
 
-    def set_last(self, last: Optional[tuple]) -> None:
-        """(value text, unit, date text) of this PC's last run of the game, or None."""
+    def set_last(self, last: Optional[tuple], other: bool = False) -> None:
+        """(value text, unit, date text) of this PC's last run of the game with the settings shown, or None
+        (other: it ran here, with other settings)."""
         if not last:
-            self.last.setText('<span style="color:#9BA1A9">Not run on this PC yet</span>')
+            self.last.setText('<span style="color:#9BA1A9">' + ("Not run with these settings yet" if other else
+                                                               "Not run on this PC yet") + '</span>')
             return
         value, unit, when = last
         self.last.setText(f'<b>{value} {unit}</b><span style="color:#9BA1A9"> · {when}</span>')

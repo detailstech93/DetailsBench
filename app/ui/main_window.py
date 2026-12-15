@@ -755,7 +755,8 @@ class MainWindow(QMainWindow):
             except Exception:
                 logger.exception("Could not read the games' settings")
         from app.ui.tests_page import last_result
-        self.tests_page.last_result = lambda test_id: last_result(self.db, test_id)
+        self.tests_page.last_result = lambda test_id, app_id=None, wanted=None: last_result(self.db, test_id, app_id,
+                                                                                            wanted)
         self.tests_page.set_game_box(box)
 
     def run_tests(self, entries: list):
