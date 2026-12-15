@@ -479,6 +479,7 @@ class StepPlayer:
         target = str(step["pick"]).lower()
         self.desktop.mouse_to(*PARK_POINT)          # an item under the mouse lights up
         moves = misses = 0
+        hovered = False
         style = {"style": step["lit"]} if "lit" in step else {}
         if int(step.get("columns", 1)) > 1:
             style["grid"] = True
@@ -494,6 +495,16 @@ class StepPlayer:
                 self._press(wake, step.get("tap"))     # an arrow key: lights an item, never chooses one
                 moves += 1
                 self.sleep(PAUSE_SECONDS)
+                continue
+            # BC-250 2026-12-15, Far Cry 6: the game kept Ubisoft's cart icon lit and 12 S lit nothing in its
+            # menu; an item under the mouse lights up (Fedora 2026-11-20): the mouse goes to the word once
+            point = None if (lit is not None or hovered or not wake or error) else word_center(lines, target,
+                                                                                              own_letters=True)
+            if point is not None:
+                hovered = True
+                self.desktop.mouse_to(*point)
+                self.notes.append(f"nothing lit after {moves} key(s): the mouse on {target!r}")
+                self.sleep(CLICK_SETTLE_SECONDS)
                 continue
             if lit is None:
                 misses += 1

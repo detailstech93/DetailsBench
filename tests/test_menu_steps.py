@@ -1430,3 +1430,20 @@ def test_far_cry_6_options_frame_is_found_at_1440p(tmp_path):
     path = tmp_path / "screen.png"
     image.save(str(path))
     assert lit_word(path, lines, ["gamepad", "gameplay", "mouse"], style="boxframe") == "gameplay"
+
+
+def test_a_pick_puts_the_mouse_on_its_word_when_the_keys_light_nothing(tmp_path):
+    """BC-250 2026-12-15, Far Cry 6: Ubisoft's cart icon stayed lit and 12 S lit nothing in the menu; the mouse on
+    OPTIONS lights it, then Enter."""
+    step = {"see": "options", "within": 10, "pick": "options", "wake": "s", "lit": "frame",
+            "menu": ["new game", "store", "options", "quit to desktop"]}
+    p, desk, clock = player(tmp_path, [step], [(0, ["New Game", "Store", "Options", "Quit to Desktop"])])
+    moves = []
+    to = desk.mouse_to
+    desk.mouse_to = lambda x, y: (moves.append((x, y)), to(x, y))
+    p.lit = lambda path, lines, menu, **k: "options" if moves and moves[-1] != (1, 1) else None
+    p.run()
+    assert p.problem is None
+    assert "nothing lit after 8 key(s): the mouse on 'options'" in p.summary()
+    assert "'options' lit after 8 arrow key(s)" in p.summary()
+    assert [e[1] for e in desk.events if e[0] in ("down", "press")][-1] == parse_chord("enter")
