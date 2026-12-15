@@ -340,14 +340,18 @@ def test_skip_on_a_test_in_line_takes_it_out_before_it_starts(db, tmp_path):
     def act(ctx):
         if not seen:
             runner.queue([PlanItem(queued, 1, 0)])
+            # owner 2026-12-15: what the progress count loses when each is taken out (runs, warmups)
+            seen["left"] = (runner.not_run_yet("extra"), runner.not_run_yet("later"))
             seen["running"] = runner.drop("a")
             seen["later"] = runner.drop("later")
             seen["extra"] = runner.drop("extra")
             seen["marks"] = runner.marks()
+            seen["dropped_runs"] = runner.dropped_runs()
     a = Scripted("a", [ok(1.0)], on_run=act)
     runner = AutomationRunner(database, sid, [PlanItem(a, 1, 0), PlanItem(later, 2, 1)], tmp_path / "o")
     summary = runner.run()
     assert seen["running"] == "it is running: use Skip this test"
+    assert seen["left"] == ((1, 0), (3, 1)) and seen["dropped_runs"] == 3    # "later" waits, still in the schedule
     assert seen["later"] is None and seen["extra"] is None
     assert seen["marks"] == {"a": "running", "later": "skipped"}
     assert later.contexts == [] and queued.contexts == []

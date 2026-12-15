@@ -296,6 +296,24 @@ class AutomationRunner:
             self.dropped.add(wid)
         return None
 
+    def not_run_yet(self, wid: str) -> Tuple[int, int]:
+        """(runs, warmups) of this test still to come, in line (queued) or later in the schedule: what the
+        progress count loses when it is taken out (owner 2026-12-15: "1 of 5" stayed after the test was skipped)."""
+        with self._queue_lock:
+            items = [p for p in self._queued if p.workload.id == wid]
+            if items:
+                return sum(p.repetitions + p.warmup_runs for p in items), sum(p.warmup_runs for p in items)
+            live = getattr(self, "_live", None)
+            if not live or live[0] is None:
+                return 0, 0
+            schedule, position, _ = live
+            rest = [s for s in schedule[position + 1:] if s[0].workload.id == wid]
+        return len(rest), sum(1 for s in rest if s[2])
+
+    def dropped_runs(self) -> int:
+        """Runs of tests taken out of the line that the schedule still holds (stored as skipped when reached)."""
+        return sum(self.not_run_yet(wid)[0] for wid in list(self.dropped))
+
     def _take_queued(self, schedule: list) -> None:
         """Move the queued tests into the plan and to the end of the schedule (the run still going on is not
         touched)."""

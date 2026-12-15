@@ -671,7 +671,14 @@ class AutomationPanel(QGroupBox):
         """Skip on a test in line: out of the plan before it starts. None when done, else why not."""
         if not self.is_running():
             return "no run is going on"
-        return self.worker.runner.drop(wid)
+        runner = self.worker.runner
+        runs, warmups = runner.not_run_yet(wid)
+        why = runner.drop(wid)
+        if why is None and runs:                # the count goes down at once, not when the run reaches it
+            done, total, text = self.step
+            self.step = (done, max(done, (total or 0) - runs), text)
+            self.step_warmups = max(0, getattr(self, "step_warmups", 0) - warmups)
+        return why
 
     def skip_test(self):
         """Skip button: only the test going on ends (stored as skipped); the rest of the plan goes on."""
@@ -702,7 +709,11 @@ class AutomationPanel(QGroupBox):
 
     @Slot(int, int, str)
     def _on_step(self, done: int, total: int, text: str):
-        self.step = (done, total, text)
+        try:                                    # a test taken out of the line is not counted while it waits
+            total -= self.worker.runner.dropped_runs()
+        except Exception:
+            pass
+        self.step = (done, max(done, total), text)
         if self.on_step_report is not None:
             try:
                 self.on_step_report(done, total, text)
