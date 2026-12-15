@@ -163,3 +163,16 @@ def test_a_test_in_the_apps_distrobox_is_the_test_not_another_program():
     src.available()
     assert src.read() == {"cpu_other": (50.0, "%"), "cpu_other_firefox": (50.0, "%")}
     assert 40 in src._test and asked == [1]
+
+
+def test_the_bc250_gpu_governor_is_part_of_the_pc_not_another_program():
+    """Owner 2026-12-15: the BC-250's GPU governor always runs (28% of one thread at rest, a whole thread in a game);
+    it is part of the PC, so it is kept apart in `services`, not counted as another program."""
+    names = {10: "python", 20: "cyan-skillfish-", 70: "firefox"}
+    reads = iter([{pid: (n, 0.0) for pid, n in names.items()}, {pid: (n, 2.0) for pid, n in names.items()}])
+    clock = iter([0.0, 1.0, 1.0])
+    src = OtherProgramsSource(psutil_module=FakePs(), times=lambda: next(reads), foreground=lambda: None, own_pid=10,
+                              clock=lambda: next(clock), platform_name="linux", box_id=lambda: "")
+    src.available()
+    assert src.read() == {"cpu_other": (50.0, "%"), "cpu_other_firefox": (50.0, "%")}
+    assert src.services == {"cyan-skillfish-": 50.0}

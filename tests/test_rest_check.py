@@ -100,3 +100,25 @@ def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
     resting(window, [], panel)(5)
     rest_done(window)
     assert page.busy
+
+
+def test_a_system_service_is_recorded_apart_and_never_a_problem(tmp_path):
+    """Owner 2026-12-15: the BC-250's GPU governor is part of the PC: its share at rest is its own row, always OK,
+    with the governor's method (it changes what the governor costs)."""
+    class Svc(Src):
+        def read(self):
+            reading = next(self.reads)
+            self.services = reading.pop("services")
+            return reading
+    reads = [{"cpu_other": (0.4, "%"), "services": {"cyan-skillfish-governor-smu": v}} for v in (1.7, 1.8, 2.9)]
+    services = {}
+    rest, programs = conditions.other_rest(Svc(reads), reads=3, sleep=lambda s: None, services=services)
+    assert rest == 0.4 and services == {"cyan-skillfish-governor-smu": 1.8}
+    item = conditions.service_item(services)
+    assert item["ok"] and item["value"] == ("cyan-skillfish-governor-smu 1.8% of the CPU "
+                                            "(part of this PC, not another program)")
+    (tmp_path / "cyan-skillfish-governor-smu").mkdir()
+    (tmp_path / "cyan-skillfish-governor-smu" / "config.toml").write_text(
+        '[gpu-usage]\nfix-metrics = true\nmethod = "process" # "busy-flag" , "process" or "kernel"\n')
+    assert conditions.governor_method("cyan-skillfish-governor-smu", str(tmp_path)) == "process"
+    assert conditions.governor_method("oberon-governor", str(tmp_path)) is None

@@ -376,6 +376,19 @@ BC250_DEVICE = "0x13fe"           # AMD BC-250 (Cyan Skillfish) graphics, PCI 10
 BC250_SERVICES = ("cyan-skillfish-governor-smu", "cyan-skillfish-governor", "oberon-governor")
 
 
+def governor_method(service: str, etc: str = "/etc") -> Optional[str]:
+    """How the governor reads the GPU's load (its config's `method`: process / busy-flag / kernel), recorded because
+    it changes what the governor costs (owner 2026-12-15: "process" took a whole thread in a game); None unread."""
+    try:
+        for line in (Path(etc) / service / "config.toml").read_text(encoding="utf-8").splitlines():
+            key, _, value = line.split("#")[0].partition("=")
+            if key.strip() == "method" and value.strip():
+                return value.strip().strip('"')
+    except OSError:
+        pass
+    return None
+
+
 def bc250_item(root: str = "/sys/class/drm", run=subprocess.run) -> Optional[dict]:
     """AMD BC-250 only (owner 2026-12-11): without a GPU governor its graphics stay at 1500 MHz, with one they follow
     the load up to 2000 MHz (stock limits). The governor is a community program (filippor's COPR / AUR / .deb,
@@ -394,7 +407,9 @@ def bc250_item(root: str = "/sys/class/drm", run=subprocess.run) -> Optional[dic
     for service in BC250_SERVICES:
         try:
             if run(["systemctl", "is-active", "--quiet", service], timeout=10).returncode == 0:
-                return _item("BC-250 GPU governor", f"{service} running: the GPU clock follows the load", True)
+                method = governor_method(service)
+                return _item("BC-250 GPU governor", f"{service} running"
+                             + (f" (method {method})" if method else "") + ": the GPU clock follows the load", True)
         except (OSError, subprocess.SubprocessError):
             break
     return _item("BC-250 GPU governor", "not running: the graphics stay at 1500 MHz", False,
@@ -447,8 +462,11 @@ def wait(seconds: float) -> None:
 
 def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
                tick: Optional[Callable[[int], object]] = None,
-               starts: Optional[Starts] = None, driver: Optional[dict] = None) -> Optional[Tuple[float, Dict[str, float]]]:
+               starts: Optional[Starts] = None, driver: Optional[dict] = None,
+               services: Optional[dict] = None) -> Optional[Tuple[float, Dict[str, float]]]:
     """driver: filled with the drivers' middle shares at rest, {"whole": % of the CPU, "core": % of the busiest core}.
+    services: filled with each system service's middle share ({"cyan-skillfish-governor-smu": 1.8}), not counted as
+    another program (telemetry/other_programs.SYSTEM_SERVICES).
     The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
     each run's other programs), at rest before the run, and each program's middle (those of at least 1 %); None when
     it cannot be read."""
@@ -457,7 +475,7 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
             from app.telemetry.other_programs import OtherProgramsSource
             source = OtherProgramsSource()
         source.available()
-        values, reads_by, whole, core = [], [], [], []
+        values, reads_by, whole, core, by_service = [], [], [], [], []
         for n in range(reads):
             if tick is not None:
                 tick(reads - n)             # seconds left, shown while it measures (owner 2026-12-02)
@@ -471,11 +489,15 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
             if reading.get("cpu_driver"):
                 whole.append(reading["cpu_driver"][0])
                 core.append(reading["cpu_driver_core"][0])
+            by_service.append(dict(getattr(source, "services", None) or {}))
             value = reading.get("cpu_other")
             if value:
                 values.append(value[0])
                 reads_by.append({k[len("cpu_other_"):]: v[0] for k, v in reading.items()
                                  if k.startswith("cpu_other_")})
+        if services is not None:
+            for name in {n for r in by_service for n in r}:
+                services[name] = round(statistics.median([r.get(name, 0.0) for r in by_service]), 1)
         if driver is not None and whole:
             driver.update(whole=round(statistics.median(whole), 2), core=round(statistics.median(core), 1))
         if not values:
@@ -570,6 +592,12 @@ def power_item(power: Dict[str, float]) -> dict:
     """The "Power at rest" row: what the PC used while it rested, recorded only (every PC uses its own)."""
     return _item("Power at rest", " · ".join(f"{label} {power[key]:.1f} W" for key, label in POWER_PARTS
                                              if key in power), True)
+
+
+def service_item(services: Dict[str, float]) -> dict:
+    """The "System services at rest" row: always-on parts of this PC (its GPU governor), recorded, never a problem."""
+    return _item("System services at rest", ", ".join(f"{n} {v:.1f}% of the CPU" for n, v in sorted(services.items()))
+                 + " (part of this PC, not another program)", True)
 
 
 def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = None) -> dict:
@@ -777,8 +805,9 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
             logging.getLogger(__name__).exception("Could not read power at rest")
     seconds = time.monotonic()
     driver: dict = {}
+    services: dict = {}
     if idle is other_rest:
-        rest, programs = idle(tick=tick, starts=started, driver=driver), {}
+        rest, programs = idle(tick=tick, starts=started, driver=driver, services=services), {}
     else:
         rest, programs = (idle(tick=tick) if tick else idle()), {}
     starts = started.summary(time.monotonic() - seconds) if started else None
@@ -791,6 +820,9 @@ def timed_check(idle=other_rest, screen=screen_now, power_limit=cpu_power_limit,
         if starts:
             out["process_starts_at_rest"] = starts
         out["items"].append(rest_item(rest, programs, starts))
+    if services:
+        out["service_cpu_idle"] = services
+        out["items"].append(service_item(services))
     if driver:
         out["driver_cpu_idle"], out["driver_core_idle"] = driver["whole"], driver["core"]
         out["items"].append(driver_item(driver))

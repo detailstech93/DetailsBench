@@ -102,6 +102,10 @@ def _in_box(pid: int, box_id: str) -> bool:
 
 
 LINUX_GAME_HELPERS = ("wineserver", "mount.ntfs", "ntfs-3g")
+# part of the PC itself, always running, needed for it to work as it does (owner 2026-12-15: the BC-250's GPU governor,
+# 28% of one thread at rest, a whole thread in a game): not another program; its share is kept in `services`.
+# "cyan-skillfish-" also matches the name cut to 15 letters (Linux's comm)
+SYSTEM_SERVICES = ("cyan-skillfish-", "oberon-governor")
 ROOTS_EVERY_SECONDS = 10.0          # Steam's launch of a game is looked for this often, not on every read
 
 
@@ -210,6 +214,7 @@ class OtherProgramsSource:
         test = self._test_pids()
         test = self._test = test | self._box_pids(set(times) - test)     # kept for the GPU share of the same sample
         total, named = 0.0, {}
+        self.services = {}
         for pid, (name, used) in times.items():
             before = last[1].get(pid)
             if pid in test or before is None or before[0] != name or not name or name.lower().startswith(OURS):
@@ -217,6 +222,9 @@ class OtherProgramsSource:
             if self.linux and name.lower().startswith(LINUX_GAME_HELPERS):
                 continue
             share = max(0.0, used - before[1]) / span * 100.0
+            if self.linux and name.lower().startswith(SYSTEM_SERVICES):
+                self.services[name] = self.services.get(name, 0.0) + share
+                continue
             total += share
             if share >= NAMED_PERCENT:
                 named[name] = named.get(name, 0.0) + share
