@@ -211,7 +211,7 @@ def lit_word(image_path, lines, menu, style: str = "bar", grid: bool = False) ->
     if style in ("frame", "redframe", "boxframe"):
         best = max(scores, key=scores.get, default=None)
         if best is None or scores[best] < 0.2 or any(v > 0.5 * scores[best] for k, v in scores.items() if k != best):
-            return None
+            return _bright_tile(image, boxes) if style == "redframe" and grid else None
         return best
     if style == "bright":           # white letters on a dark box light up part of it: a lit box is mostly bright
         best = max(scores, key=scores.get, default=None)
@@ -221,6 +221,24 @@ def lit_word(image_path, lines, menu, style: str = "bar", grid: bool = False) ->
     best = max(scores, key=scores.get, default=None)
     # SOTTR on Fedora 2026-11-20: QUIT GAME lit, its box (QUIT only) 0.14 red between white letters, the others 0.0
     if best is None or scores[best] < 0.05 or any(v > scores[best] / 2 for k, v in scores.items() if k != best):
+        return None
+    return best
+
+
+def _bright_tile(image, boxes) -> Optional[str]:
+    """RDR2's Settings with no red frame (BC-250 2026-12-15, 1440p): the lit tile's picture is brighter - Graphics
+    38 lightness, the others 22-29. Its word is at the tile's bottom left: the picture is the area above it."""
+    w, h = image.width(), image.height()
+    scores = {}
+    for item, (x, y, _, _) in boxes.items():
+        n = total = 0
+        for px in range(max(0, x - w // 100), min(w, x + w // 4), 6):
+            for py in range(max(0, y - h // 4), max(0, y - h // 50), 6):
+                total += image.pixelColor(px, py).lightness()
+                n += 1
+        scores[item] = total / n if n else 0.0
+    best = max(scores, key=scores.get, default=None)
+    if best is None or len(scores) < 2 or any(v > scores[best] / 1.2 for k, v in scores.items() if k != best):
         return None
     return best
 

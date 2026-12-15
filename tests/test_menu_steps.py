@@ -1384,3 +1384,28 @@ def test_a_benchmark_measured_load_to_load_says_so_in_its_note(tmp_path, monkeyp
     notes = [w.result.note for w in cap.windows if w.result.status == "completed"]
     assert notes and all(" s, from the load into it to the load before its results)" in n for n in notes)
     assert not any("from its start" in n for n in notes)
+
+
+def test_rdr2_tiles_without_a_red_frame_are_told_by_the_brighter_picture(tmp_path):
+    """BC-250 2026-12-15 (1440p): no red frame round the lit tile; Graphics' picture was brighter (38 vs 22-29)."""
+    from PySide6.QtGui import QColor, QImage
+    from app.frames.menu_steps import lit_word
+    image = QImage(1280, 720, QImage.Format.Format_RGB32)
+    image.fill(QColor(8, 8, 8))
+    names = ["Controls", "Display", "Audio", "Graphics", "Camera", "General"]
+    words = []
+    for i, name in enumerate(names):
+        x0, y0 = 64 + 396 * (i % 3), 145 + 233 * (i // 3)
+        shade = 40 if name == "Graphics" else 24
+        for x in range(x0, x0 + 360):
+            for y in range(y0, y0 + 196):
+                image.setPixelColor(x, y, QColor(shade, shade, shade - 6))
+        words.append((name, x0 + 10, y0 + 170, 70, 18))
+    path = tmp_path / "screen.png"
+    image.save(str(path))
+    lines = [SimpleNamespace(words=words)]
+    menu = [n.lower() for n in names]
+    assert lit_word(path, lines, menu, style="redframe", grid=True) == "graphics"
+    image.fill(QColor(24, 24, 18))                                  # all alike: no guess
+    image.save(str(path))
+    assert lit_word(path, lines, menu, style="redframe", grid=True) is None
