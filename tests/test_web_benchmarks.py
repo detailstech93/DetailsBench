@@ -257,6 +257,7 @@ def test_the_browser_stays_the_one_the_app_started():
     """NucBox K10, 2026-11-14: the app ran as administrator; Chrome 157 and Edge relaunched themselves as a normal
     user and exited with code 0 at once, so their own profile never got a DevTools port."""
     assert "--do-not-de-elevate" in cdp.browser_command("chrome.exe", "p", "https://x/")
+    assert "--password-store=basic" in cdp.browser_command("chrome", "p", "https://x/")   # no KDE wallet wait
     from app.report import failure_reason
     why = failure_reason("Chrome opened no DevTools port within 60 s (it closed by itself with exit code 0)")
     assert why.startswith("The browser closed itself at once") and "administrator" in why
