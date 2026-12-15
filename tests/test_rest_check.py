@@ -77,6 +77,7 @@ def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
     class Page:
         busy = False
         progress_label = SimpleNamespace(setText=lambda t: None)
+        progress_bar = SimpleNamespace(setRange=lambda a, b: None, setValue=lambda v: None)
         stop_btn = SimpleNamespace(setEnabled=lambda on: None, text=lambda: "Stop", setText=lambda t: None)
         skip_btn = SimpleNamespace(setEnabled=lambda on: None)
         progress_box = SimpleNamespace(setVisible=lambda on: None)

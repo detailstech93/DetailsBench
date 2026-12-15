@@ -1144,3 +1144,20 @@ def test_stop_works_during_the_rest_check():
     assert rest_done(window) is True and page.stop_btn.text() == "Stop" and not page.busy
     tick(30)
     assert rest_done(window) is False          # a later check starts clean
+
+
+def test_the_bar_counts_the_rest_check_not_the_last_runs_end():
+    """Owner 2026-12-15 (BC-250): a new run's rest check showed the last run's full bar."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    from app.ui.tests_page import TestsPage, rest_done, resting
+    QApplication.instance() or QApplication([])
+    page = TestsPage()
+    page.progress_bar.setValue(100)                 # the last run ended
+    window = SimpleNamespace(tests_page=page, status_label=QLabel())
+    tick = resting(window, [])
+    tick(30)
+    assert page.progress_bar.value() == 0
+    tick(15)
+    assert page.progress_bar.value() == 50
+    rest_done(window)

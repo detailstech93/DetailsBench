@@ -1191,6 +1191,10 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
                 page.rest_locked = True
             if getattr(page, "rest_locked", False):     # its progress box with the countdown, as for a run
                 page.progress_label.setText(text)
+                # owner 2026-12-15 (BC-250): the last run's full bar stayed during the check; it fills over the check
+                from app.environment.conditions import IDLE_READS
+                page.progress_bar.setRange(0, 100)
+                page.progress_bar.setValue(round((IDLE_READS - left) * 100 / IDLE_READS))
                 if page.stop_btn.text() != "Stopping...":
                     page.stop_btn.setEnabled(True)      # owner 2026-12-15: Stop works during the rest check too
                 page.skip_btn.setEnabled(False)
