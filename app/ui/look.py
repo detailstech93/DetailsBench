@@ -75,6 +75,9 @@ QPushButton[look="pill"]:checked {{ border-color: {t['p']}; background: {t['l']}
 QPushButton[look="seg"] {{ background: transparent; border: 1px solid {t['l']}; color: {t['m']};
                            padding: 3px 10px; font-size: 12px; border-radius: 11px; }}
 QPushButton[look="seg"]:checked {{ background: {t['l']}; color: {t['p']}; }}
+QPushButton[look="choice"] {{ background: transparent; border: 1px solid {t['l']}; color: {t['m']};
+                              padding: 3px 10px; font-size: 12px; border-radius: 11px; }}
+QPushButton[look="choice"]:checked {{ border-color: {t['a']}; color: {t['p']}; }}
 QPushButton[look="small"] {{ padding: 2px 10px; font-size: 12px; }}
 QCheckBox::indicator {{ width: 14px; height: 14px; border: 1.5px solid {t['m']}; border-radius: 4px;
                         background: transparent; }}

@@ -1198,3 +1198,20 @@ def test_the_game_settings_follow_the_ticked_games(qapp):
     assert not card.box.isChecked() and card.preset.text() == "Not in this game: FSR"
     page.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_the_games_screen_settings_are_buttons(qapp):
+    """Owner 2026-12-15: every choice a button in a row (no dropdowns), short words, every option kept."""
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import PresetBox
+    box = PresetBox([("1091500", "Cyberpunk 2077")], OFFERED, GamePreset(), "AMD Radeon RX 7900 XTX", page=True)
+
+    def texts(key):
+        row = box.notes[key].layout()
+        return [row.itemAt(i).widget().text() for i in range(row.count()) if row.itemAt(i).widget()]
+    assert texts("mode") == ["Game's own", "Off", "On", "On + frame generation"]
+    assert texts("ray_tracing")[:3] == ["Off", "Medium", "Ultra"] and not box.combos["mode"].isVisibleTo(box)
+    on = box.notes["mode"].layout().itemAt(2).widget()
+    on.click()
+    assert box.combos["mode"].currentData() == "upscaling" and box.preset().upscaler == "fsr"
+    assert box.notes["upscaler"].isVisibleTo(box) and "FSR (recommended)" in texts("upscaler")

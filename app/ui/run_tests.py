@@ -108,6 +108,9 @@ class PresetBox(QGroupBox):
     NAMES = {"mode": "Mode", "upscaler": "Upscaler", "upscaler_mode": "Upscaler mode", "frame_gen": "Frame generation", "quality": "Quality",
              "resolution": "Resolution", "ray_tracing": "Ray tracing"}
 
+    # the Games screen's buttons: short words (owner 2026-12-15: easy for anyone); the row is named Upscaling there
+    SHORT = {("mode", "raw"): "Off", ("mode", "upscaling"): "On", ("mode", "upscaling_fg"): "On + frame generation"}
+
     def __init__(self, games: List[Tuple[str, str]], offered: Offered, initial: "presets.GamePreset",
                  gpu: str = "", parent=None, page: bool = False):
         super().__init__("" if page else "Game settings", parent)
@@ -185,11 +188,18 @@ class PresetBox(QGroupBox):
         for key in self.KEYS:
             combo = QComboBox()
             combo.currentIndexChanged.connect(lambda _=0, k=key: self._changed(k))
-            label = grey(self.NAMES[key]) if page else QLabel(self.NAMES[key] + ":")
+            name = "Upscaling" if page and key == "mode" else self.NAMES[key]
+            label = grey(name) if page else QLabel(name + ":")
             if page:
-                combo.setFixedWidth(280)
-                self.notes[key] = grey("")
-                add(label, combo, self.notes[key])
+                # owner 2026-12-15: every choice is a button in a row, as in the approved look (no dropdowns)
+                combo.setParent(self)
+                combo.setVisible(False)
+                self.notes[key] = QWidget(self)
+                seg = QHBoxLayout(self.notes[key])
+                seg.setContentsMargins(0, 0, 0, 0)
+                seg.setSpacing(6)
+                combo.currentIndexChanged.connect(lambda _=0, k=key: self._buttons(k))     # set from code too
+                add(label, self.notes[key])
             else:
                 add(label, combo)
             self.combos[key], self.rows[key] = combo, label
@@ -200,9 +210,10 @@ class PresetBox(QGroupBox):
         self.summary.setWordWrap(True)
         self.summary.setVisible(not page)           # the screen shows the choices; the run dialog what each gets
         add(self.summary)
-        add(grey("Before each game starts, the app copies its settings, writes these values and checks them; "
+        add(grey("The app sets these before each game and puts your own settings back after." if page else
+                 "Before each game starts, the app copies its settings, writes these values and checks them; "
                  "after the run it puts your own settings back. A value a game does not have is not set"
-                 + (", never guessed." if page else " (listed above), never guessed.")))
+                 " (listed above), never guessed."))
         self._load(initial)
         self._target_changed()
 
@@ -246,10 +257,30 @@ class PresetBox(QGroupBox):
         index = index if index >= 0 else combo.findData(presets.KEEP)     # a value this game lacks: its own
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
-        if key in getattr(self, "notes", {}):       # the options beside the choice, as in the mock-up
-            self.notes[key].setText("only what this screen can show" if key == "resolution" else
-                                    " · ".join(combo.itemText(i) for i in range(combo.count()))
-                                    + (": only what this card runs" if key in ("upscaler", "frame_gen") else ""))
+        if key in getattr(self, "notes", {}):
+            self._buttons(key)
+
+    def _buttons(self, key: str):
+        """The Games screen: one button per choice of the row (the hidden list stays the one source)."""
+        combo, row = self.combos[key], self.notes[key].layout()
+        while row.count():
+            gone = row.takeAt(0).widget()       # None: the stretch at the end
+            if gone is not None:
+                gone.hide()
+                gone.deleteLater()
+        for i in range(combo.count()):
+            b = QPushButton(self.SHORT.get((key, combo.itemData(i)), combo.itemText(i)).replace(
+                "Keep the game's own", "Game's own"))
+            b.setProperty("look", "choice")        # the chosen one has the amber edge
+            b.setCheckable(True)
+            b.setChecked(i == combo.currentIndex())
+            b.clicked.connect(lambda _=False, k=key, n=i: self._pick(k, n))
+            row.addWidget(b)
+        row.addStretch(1)
+
+    def _pick(self, key: str, index: int):
+        self.combos[key].setCurrentIndex(index)
+        self._buttons(key)
 
     def _load(self, p: "presets.GamePreset"):
         """Show a preset in the boxes (the lists follow the mode and the upscaler)."""
@@ -286,7 +317,7 @@ class PresetBox(QGroupBox):
                            ("upscaler_mode", mode in ("upscaling", "upscaling_fg") and bool(modes_of)),
                            ("frame_gen", mode == "upscaling_fg"), ("quality", quality is not None),
                            ("resolution", res is not None), ("ray_tracing", rt is not None)):
-            self.combos[key].setVisible(shown)
+            self.combos[key].setVisible(shown and not self.page)
             self.rows[key].setVisible(shown)
             if key in self.notes:
                 self.notes[key].setVisible(shown)
