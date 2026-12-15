@@ -151,17 +151,24 @@ def current_mode() -> Optional[str]:
 def desktop_resolution() -> Optional[str]:
     """The main screen's resolution now, "1920x1080", or None when unknown (Linux: xrandr's current mode)."""
     if sys.platform.startswith("linux"):
-        import shutil
-        import subprocess
-        xrandr = shutil.which("xrandr")
-        if not xrandr:
-            return None
-        try:
-            done = subprocess.run([xrandr, "--query"], capture_output=True, timeout=10, shell=False)
-        except (OSError, subprocess.TimeoutExpired):
-            return None
-        return current_from_xrandr(done.stdout.decode("utf-8", "replace")) if done.returncode == 0 else None
+        found = current_from_xrandr(xrandr_query() or "")
+        if found:
+            return found
     return (current_mode() or "").split(" ")[0] or None
+
+
+def xrandr_query() -> Optional[str]:
+    """`xrandr --query` output on Linux, or None."""
+    import shutil
+    import subprocess
+    xrandr = shutil.which("xrandr")
+    if not xrandr:
+        return None
+    try:
+        done = subprocess.run([xrandr, "--query"], capture_output=True, timeout=10, shell=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.decode("utf-8", "replace") if done.returncode == 0 else None
 
 
 def current_from_xrandr(text: str) -> Optional[str]:

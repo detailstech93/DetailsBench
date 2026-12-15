@@ -85,6 +85,7 @@ def _screen_modes_unknown(monkeypatch, request):
     monkeypatch.setattr(screen_modes, "resolutions", lambda: None)
     monkeypatch.setattr(screen_modes, "refresh_rates", lambda: None)
     monkeypatch.setattr(screen_modes, "current_mode", lambda: None)
+    monkeypatch.setattr(screen_modes, "xrandr_query", lambda: None)     # CI's Linux: no real screen read
     # nor read this computer's screen for a game's results screen (tests pass a screen_reader when they need one)
     from app.frames import screen_text
     monkeypatch.setattr(screen_text, "read_screen", lambda desktop, path, run=None: ([], "no screen in tests"))
