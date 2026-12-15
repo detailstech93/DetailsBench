@@ -123,7 +123,7 @@ def test_dialog_runs_a_quick_test_and_lists_it(tmp_path):
     box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()))
     assert box.start_btn.isEnabled() and box.state.text() == "Ready."
     box.start()
-    box.thread.join(10)
+    box.thread.join(120)       # all cores busy (pytest -n auto): it can take longer than 10 s
     box.tick()
     assert "Ended: reached 75 %" in box.state.text() and box.list.topLevelItemCount() == 1
     assert "quick" in box.list.topLevelItem(0).text(0) and "1 of 3 quick runs" in box.trust.text()
@@ -327,7 +327,7 @@ def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
                         opener=opened.append)
     assert box.save_three() is None and not list(tmp_path.rglob("*.html"))     # 2 runs: nothing saved
     box.start()
-    box.thread.join(10)
+    box.thread.join(120)       # all cores busy (pytest -n auto): it can take longer than 10 s
     box.tick()
     saved, = tmp_path.rglob("battery_3runs_*.html")
     page = saved.read_text(encoding="utf-8")

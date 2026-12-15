@@ -4,3 +4,4 @@
 
 -r requirements.txt
 pytest>=7.0.0
+pytest-xdist>=3.0  # the full suite on all cores (owner OK 2026-12-15)

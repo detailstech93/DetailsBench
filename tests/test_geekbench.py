@@ -443,3 +443,18 @@ def test_bazzite_install_text_says_the_box_not_a_password():
     assert "in its distrobox" in t and "password" in t and "no password" in t
     assert "asks for your password" in gb.opencl_install_text(present=lambda: False, family=lambda: "fedora",
                                                              boxed=lambda: False)
+
+
+def test_a_score_with_failed_gpu_workloads_is_no_result(tmp_path, monkeypatch):
+    """BC-250 on Rusticl (2026-12-15): 3 workloads failed to compile, Geekbench still printed GPU Score 3238."""
+    wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    real = gb.run_process
+
+    def with_errors(command, out, err, *a, **kw):
+        outcome = real(command, out, err, *a, **kw)
+        err.write_text("[1215/095012:ERROR:workload_driver.cpp(90)] clBuildProgram() failed: Internal compilation "
+                       "error: nir_shader not fully linked\n" * 3, encoding="utf-8")
+        return outcome
+    monkeypatch.setattr(gb, "run_process", with_errors)
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "invalid" and r.score is None and r.error.startswith("3 of Geekbench's GPU workloads failed")

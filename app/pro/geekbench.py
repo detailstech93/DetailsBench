@@ -57,6 +57,7 @@ MODES = {
 SINGLE = re.compile(r"^\s*Single-Core Score\s+(\d+)\s*$", re.M)
 MULTI = re.compile(r"^\s*Multi-Core Score\s+(\d+)\s*$", re.M)
 GPU = re.compile(r"^\s*GPU Score\s+(\d+)\s*$", re.M)
+WORKLOAD_ERROR = re.compile(r"ERROR:workload_driver\.cpp\(\d+\)\] (.+)")      # a GPU workload that did not run
 RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
 ROW = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*$")
@@ -402,6 +403,12 @@ class GeekbenchWorkload(Workload):
                 opencl.remember_hang()          # this card never gets ROCm's OpenCL again here
             return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang); "
                                   "restart the PC before testing the card again", **common)
+        broken = WORKLOAD_ERROR.findall(hang)
+        if broken:
+            # BC-250, Rusticl in the Fedora 45 box (2026-12-15): 3 workloads "clBuildProgram() failed: Internal
+            # compilation error" and Geekbench still printed a GPU Score (3238): a score without them is no result
+            return WorkloadResult(status="invalid", error=f"{len(broken)} of Geekbench's GPU workloads failed in the "
+                                  f"driver ({broken[0][:120]}); the score leaves them out", **common)
         renderer = software_gpu.software_renderer(" ".join(DEVICE.findall(text))) if self.gpu else None
         if renderer:
             return WorkloadResult(status="invalid", error="Geekbench: " + software_gpu.why(renderer, self.options[1]),
