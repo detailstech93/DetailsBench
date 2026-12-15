@@ -723,3 +723,21 @@ def test_a_change_found_after_the_last_run_marks_only_that_run_when_each_run_was
     mark_unverified(whole, rec)
     assert each.windows[0].result.status == "completed" and "dlss was 'Quality', not 'Off'" in each.message
     assert whole.windows[0].result.status == "invalid"
+
+
+def test_a_game_is_asked_before_the_rest_check_and_a_check_asks_like_the_tests(qapp, panel, monkeypatch):
+    """Owner 2026-12-15: games asked their question 30 s later (after the rest check); now first, as the tests."""
+    from app.environment import conditions
+    from app.ui import check_dialog
+    p, _, _ = panel
+    p.select_presentmon()
+    p.games = lambda: GAMES
+    p.refresh_games()
+    order = []
+    p.confirm = lambda text: order.append("asked") or True
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: order.append("rest") or
+                        {"read_at": "t", "items": [{"name": "x", "level": "check"}]})
+    monkeypatch.setattr(check_dialog, "problems", lambda items: list(items or []))
+    p.ask_check = lambda items: order.append("check") or check_dialog.CANCEL
+    p.benchmark_factory = fake_benchmark(seen=[])
+    assert p.benchmark_game() is False and order == ["asked", "rest", "check"]

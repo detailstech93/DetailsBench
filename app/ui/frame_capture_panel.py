@@ -1096,26 +1096,36 @@ class FrameCapturePanel(QGroupBox):
         if self.remote_check():
             text += "\n\n" + REMOTE_WARNING
         from app.environment import conditions as pc_now
+        from app.ui import check_dialog
         from app.ui.tests_page import RestStopped, rest_done, rested, resting
-        try:
-            now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
-        except RestStopped:               # Stop during the rest check: the game is not started
-            now = "stopped"
-        except Exception:                 # a check that fails must never stop a run
-            logger.exception("Could not read the PC's conditions")
-            now = None
-        if rest_done(self.window()) or now == "stopped":
-            rested(self.window(), False)
-            self.status_label.setText("Stopped; nothing was started.")
-            return False
-        if now and now["items"]:
-            text += "\n\n" + pc_now.text(now["items"])
+        # owner 2026-12-15: as the tests (2026-12-14): asked BEFORE the 30 s rest check, then it starts by itself;
+        # only a CHECK stops it, with the tests' simple window
         if confirmed:
             logger.info("Game in a line of games, started without a question: %s", text)
         elif not self.confirm(text):
-            rested(self.window(), False)
             self.status_label.setText("Cancelled; nothing was started.")
             return False
+        while True:
+            try:
+                now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
+            except RestStopped:               # Stop during the rest check: the game is not started
+                now = "stopped"
+            except Exception:                 # a check that fails must never stop a run
+                logger.exception("Could not read the PC's conditions")
+                now = None
+            if rest_done(self.window()) or now == "stopped":
+                rested(self.window(), False)
+                self.status_label.setText("Stopped; nothing was started.")
+                return False
+            if not check_dialog.problems((now or {}).get("items")):
+                break
+            choice = self.ask_check(now["items"])
+            if choice == check_dialog.RUN:
+                break
+            if choice == check_dialog.CANCEL:
+                rested(self.window(), False)
+                self.status_label.setText("Cancelled; nothing was started.")
+                return False
         environment = self.get_environment()
         stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         run_dir = self.output_root / f"game_{spec.app_id}_{stamp}"
@@ -1143,6 +1153,10 @@ class FrameCapturePanel(QGroupBox):
         self.status_label.setText(f"Benchmarking {spec.game_name}...")
         self.worker.start()
         return True
+
+    def ask_check(self, items) -> str:
+        from app.ui import check_dialog
+        return check_dialog.ask(self, items)
 
     def linux_ready(self) -> Optional[str]:
         """MangoHud's path when a Linux game run can start, else None (the status says why). The first time, the
