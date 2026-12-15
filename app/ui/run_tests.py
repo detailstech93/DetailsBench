@@ -265,7 +265,7 @@ class PresetBox(QGroupBox):
         index = combo.findData(value)
         index = index if index >= 0 else combo.findData(presets.KEEP)     # a value this game lacks: its own
         if index < 0 and self.page and combo.count():   # nothing chosen yet: High, the screen's size, else the first
-            index = max(combo.findData("high"), combo.count() - 1 if key == "resolution" else 0)
+            index = {"quality": max(combo.findData("high"), 0), "resolution": combo.count() - 1}.get(key, 0)
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
         if key in getattr(self, "notes", {}):
@@ -315,7 +315,17 @@ class PresetBox(QGroupBox):
                    p.frame_gen if p.frame_gen in gens else "x2")
         keep = [(presets.KEEP, "Keep the game's own")]
         quality = self._allowed("quality", list(presets.QUALITIES[1:]))
-        self._fill("quality", [(q, presets.LABELS[q]) for q in quality or []] + keep, p.quality)
+        chosen_quality = p.quality
+        if self.page and quality:
+            if len(getattr(self, "ticked", None) or []) >= 2:
+                # owner 2026-12-15: several games share one scale - Low, Medium, High, Max (each game's top)
+                quality = [q for q in quality if q in ("low", "medium", "high", "max")]
+                chosen_quality = {"lowest": "low", "highest": "max", "ultra": "max"}.get(p.quality, p.quality)
+            else:
+                quality = [q for q in quality if q != "max"]       # one game: its own names
+        elif quality:
+            quality = [q for q in quality if q != "max"]           # Max: the Games screen's shared scale only
+        self._fill("quality", [(q, presets.LABELS[q]) for q in quality or []] + keep, chosen_quality)
         res = presets.resolutions_offered([o for o, _ in self.offered.values() if o])
         from app.games.screen_modes import refusal
         # owner, 2026-10-29: 2560x1440 was offered on a 1080p screen and the run stayed at 1080p
@@ -428,7 +438,9 @@ class PresetBox(QGroupBox):
                 found = presets.game_values(a, (self.offered.get(a) or (None, None))[0], choice, list(order))
                 if found is not None:           # a game without the setting at all stays as the rule says
                     have = set(found) if have is None else have & set(found)
-            if have and value not in have:
+            if have and value not in have and value in ("highest", "ultra") and "max" in have:
+                changes[choice] = "max"         # one game's top is every game's top
+            elif have and value not in have:
                 at = order.index(value)
                 changes[choice] = min(have, key=lambda v: (abs(order.index(v) - at), -order.index(v)))
         if not changes:

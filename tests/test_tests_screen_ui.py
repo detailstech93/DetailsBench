@@ -1232,8 +1232,8 @@ def test_the_games_screen_offers_only_the_well_known_sizes(qapp):
 
 
 def test_a_game_ticked_takes_the_nearest_level_every_ticked_game_has(qapp):
-    """Owner 2026-12-15: SOTTR's Highest chosen; ticking Cyberpunk (no Highest) moves both to High, the nearest
-    level both have, instead of refusing the tick."""
+    """Owner 2026-12-15: SOTTR's Highest chosen; ticking Cyberpunk (no Highest) is allowed and both get Max."""
+    from app.games import presets
     from app.games.presets import GamePreset
     from app.ui.run_tests import PresetBox
     from app.games import shadow_tomb_raider as sotr
@@ -1244,4 +1244,8 @@ def test_a_game_ticked_takes_the_nearest_level_every_ticked_game_has(qapp):
     box.set_ticked(["750920"])
     assert box.preset().quality == "highest" and box.missing("1091500")
     box.set_ticked(["750920", "1091500"])
-    assert box.fit(["750920", "1091500"]) and box.preset().quality == "high" and not box.missing("1091500")
+    # several games share one scale: Low, Medium, High, Max (each game's top: SOTTR Highest, Cyberpunk Ultra)
+    q = box.combos["quality"]
+    assert [q.itemData(i) for i in range(q.count())] == ["low", "medium", "high", "max"]
+    assert box.preset().quality == "max" and not box.missing("1091500") and not box.missing("750920")
+    assert presets.plan_preset("1091500", box.preset(), OFFERED["1091500"][0])[0]["preset"] == "Ultra"

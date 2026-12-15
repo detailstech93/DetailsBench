@@ -7,6 +7,7 @@ setting for, or whose value was never seen, is not written: it is listed with th
 """
 
 import re
+import dataclasses
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
@@ -17,10 +18,11 @@ RAY_TRACING = (KEEP, "off", "medium", "high", "ultra", "on")      # the levels o
 FRAME_GEN = (KEEP, "off", "x2", "x3", "x4")      # off, or on with that many frames shown per rendered one
 # how strong the upscaler is (owner, 2026-10-29: DLSS strength); offered only where the game has the mode
 UPSCALER_MODES = (KEEP, "ultra_quality", "quality", "balanced", "performance", "ultra_performance")
-QUALITIES = (KEEP, "lowest", "low", "medium", "high", "highest", "ultra")
+# "max": each game's own top preset, whatever its name (owner 2026-12-15: one scale for several games)
+QUALITIES = (KEEP, "lowest", "low", "medium", "high", "highest", "ultra", "max")
 
 LABELS = {KEEP: "Keep the game's own", "off": "Off", "on": "On", "dlss": "DLSS", "fsr": "FSR", "xess": "XeSS",
-          "lowest": "Lowest", "low": "Low", "medium": "Medium", "high": "High", "highest": "Highest", "ultra": "Ultra",
+          "lowest": "Lowest", "low": "Low", "medium": "Medium", "high": "High", "highest": "Highest", "ultra": "Ultra", "max": "Max",
           "ultra_quality": "Ultra Quality", "quality": "Quality", "balanced": "Balanced", "performance": "Performance",
           "ultra_performance": "Ultra Performance",
           "x2": "On, 2x", "x3": "On, 3x (multi frame)", "x4": "On, 4x (multi frame)"}
@@ -271,6 +273,9 @@ def plan_preset(app_id, preset: GamePreset, offered: Dict[str, list]) -> Tuple[D
     """(settings to force {adapter key: value}, choices not applied {choice: reason}) for one game.
     offered: the adapter's choices for the game (settings_file.read_for_dialog)."""
     targets = GAME_TARGETS.get(str(app_id), {})
+    if preset.quality == "max":         # the game's top: Highest where it has it (SOTTR, BL3 Badass), else Ultra
+        top = [q for q in ("highest", "ultra") if q in (game_values(app_id, offered, "quality", [q]) or [])]
+        preset = dataclasses.replace(preset, quality=top[0] if top else "ultra")
     requested: Dict[str, object] = {}
     skipped: Dict[str, str] = {}
     for choice, value in preset.chosen().items():
@@ -369,7 +374,7 @@ def game_values(app_id, offered: Optional[Dict[str, list]], choice: str, candida
         why = skipped.get(choice)
         if value in GAME_ONLY.get(choice, ()) and why is not None:
             continue
-        if why is None and requested in written:        # e.g. Ultra when the game's own Highest is offered
+        if why is None and requested in written and value != "max":   # e.g. Ultra when Highest is offered
             continue
         if why in (None, NOT_SEEN, NO_SETTING):
             out.append(value)
@@ -527,7 +532,7 @@ def page_choices(gpu: str) -> dict:
             "upscalers": [list(p) for p in choice_labels(ups, best if best in ups else None)],
             "frame_gens": {u: [list(p) for p in choice_labels(gens(u), "x2" if "x2" in gens(u) else None)]
                            for u in ups},
-            "qualities": [[q, LABELS[q]] for q in QUALITIES[1:]] + [[KEEP, "Keep the game's own"]],
+            "qualities": [[q, LABELS[q]] for q in QUALITIES[1:-1]] + [[KEEP, "Keep the game's own"]],
             "resolutions": [[r, r] for r in RESOLUTIONS[1:]] + [[KEEP, "Keep the game's own"]],
             "ray_tracing": [["off", "Off"], ["on", "On"], [KEEP, "Keep the game's own"]]}
 
@@ -542,7 +547,7 @@ def page_game_lists(app_id, offered: Optional[Dict[str, list]], screens=None) ->
         found = game_values(app_id, offered, choice, candidates)
         return [] if found is None else [[v, LABELS.get(v, v)] for v in found] + keep
     res = [r for r in resolutions_offered([offered] if offered else [])[1:] if refusal(r, screens) is None]
-    return {"qualities": pairs("quality", QUALITIES[1:]), "ray_tracing": pairs("ray_tracing", RAY_TRACING[1:]),
+    return {"qualities": pairs("quality", QUALITIES[1:-1]), "ray_tracing": pairs("ray_tracing", RAY_TRACING[1:]),
             "upscaler_modes": pairs("upscaler_mode", UPSCALER_MODES[1:]), "resolutions": pairs("resolution", res),
             # plain values the card's lists are cut to; None: the game has no such setting
             "upscalers": game_values(app_id, offered, "upscaler", UPSCALERS[1:]),

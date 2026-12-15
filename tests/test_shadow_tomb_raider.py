@@ -47,7 +47,7 @@ def test_the_dialog_offers_what_was_matched_with_the_owner():
     assert game_values(750920, offered, "quality", ["low", "medium", "high", "ultra"]) == ["low", "medium", "high", "ultra"]
     assert game_values(750920, offered, "frame_gen", ["x2"]) is None
     from app.games import presets
-    assert game_values(750920, offered, "quality", list(presets.QUALITIES[1:])) == [
+    assert game_values(750920, offered, "quality", list(presets.QUALITIES[1:-1])) == [     # [-1]: Max
         "lowest", "low", "medium", "high", "highest"]
     assert game_values(750920, offered, "ray_tracing", list(presets.RAY_TRACING[1:])) == ["off", "medium", "high", "ultra"]
     assert game_values(1091500, None, "ray_tracing", list(presets.RAY_TRACING[1:])) == ["off", "on"]
