@@ -951,6 +951,8 @@ def test_this_pc_gives_the_parts_in_full():
     assert ("Cores / threads", "24 / 24", "detected") in cards["Processor"] and "Drives" in cards
     assert "GPU" not in [name for name, _, _ in cards["Graphics"]]       # the cards name themselves
     assert hardware_rows(None) == {} and "Drives" not in dict(spec_cards({}, PROFILE))
+    assert hardware_rows(HW, "Mesa Rusticl (gfx1013 is not on AMD's ROCm supported list)")["Graphics"][-1] == \
+        ("OpenCL", "Mesa Rusticl (gfx1013 is not on AMD's ROCm supported list)", "detected")
 
 
 def test_this_pc_reads_live_every_second_but_never_while_tests_run(qapp):

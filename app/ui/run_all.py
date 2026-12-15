@@ -174,7 +174,7 @@ def root_packages(items: List[Item], family: Optional[str], ncurses_present=None
     import shutil
     from app.pro import geekbench, handbrake, passmark
     present = ncurses_present or passmark.ncurses5_present
-    opencl_present = opencl_present or geekbench.opencl_driver_present
+    opencl_present = opencl_present or geekbench.opencl_ready
     which = which or shutil.which
     found = []
     for item in items:

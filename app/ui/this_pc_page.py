@@ -38,7 +38,24 @@ def _size(gb: Optional[float]) -> Optional[str]:
     return f"{gb / 1000:.0f} TB" if gb >= 1000 else f"{gb:.0f} GB"
 
 
-def hardware_rows(hw: Optional[dict]) -> dict:
+def opencl_text() -> Optional[str]:
+    """Linux, AMD card: which OpenCL driver the tests use and why (app/pro/opencl.py); None elsewhere."""
+    import sys
+    if not sys.platform.startswith("linux"):
+        return None
+    try:
+        from app.pro import opencl
+        p = opencl.plan()
+    except Exception:                   # a row must never stop the page
+        return None
+    if p.driver == "system":
+        return None
+    name = "Mesa Rusticl" if p.driver == "rusticl" else "AMD ROCm"
+    where = " in the app's distrobox" if p.prefix else ""
+    return f"{name}{where} ({p.why})" + (f"; {p.blocked}" if p.blocked else "")
+
+
+def hardware_rows(hw: Optional[dict], opencl_text: Optional[str] = None) -> dict:
     """Rows from the PC's parts (app/environment/hardware.py) for each card: {card title: [(row, text, status)]}.
     Owner 2026-12-08: This PC gives full, useful facts about the PC. Only what was read; nothing guessed."""
     hw = hw if isinstance(hw, dict) else {}
@@ -64,6 +81,8 @@ def hardware_rows(hw: Optional[dict]) -> dict:
             bits.append(f"power limit {g['power_limit_w']:.0f} W"
                         + (f" (default {g['power_default_w']:.0f} W)" if g.get("power_default_w") else ""))
         rows.append((f"Card {n}" if len(gpus) > 1 else "Card", " · ".join(b for b in bits if b), DETECTED))
+    if rows and opencl_text:
+        rows.append(("OpenCL", opencl_text, DETECTED))
     if rows:
         out["Graphics"] = rows
     mods = (hw.get("ram") or {}).get("modules") or []
@@ -89,7 +108,7 @@ def spec_cards(system_info: dict, profile: Optional[dict]) -> List[Tuple[str, Li
     """The cards as data: [(card title, [(row title, text or None, status)])]. Pure, for tests."""
     si = system_info or {}
     hw = (profile or {}).get("hardware") if isinstance(profile, dict) else None
-    extra = hardware_rows(hw)
+    extra = hardware_rows(hw, opencl_text())
     hw_cpu = (hw or {}).get("cpu") or {}
 
     def pick(name: str, fallback: Any) -> Tuple[Optional[str], str]:

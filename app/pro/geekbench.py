@@ -34,6 +34,8 @@ import time
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
+from app.pro import opencl
+
 from app.automation.process import run_process
 from app.automation.workload import RunContext, Workload, WorkloadResult
 from app.pro import software_gpu
@@ -177,48 +179,6 @@ def _family() -> Optional[str]:
     return this_host().family
 
 
-# gfx targets on which AMD's ROCm OpenCL hangs the card until a restart; Mesa's Rusticl works on them (BC-250 on
-# Bazzite, 2026-12-15: Geekbench's OpenCL test, GPU Recovery Failed; github.com/ublue-os/bazzite/issues/6343,
-# github.com/ROCm/ROCm/issues/6313)
-ROCM_HANGS = {"gfx1013": "AMD BC-250"}
-KFD_NODES = "/sys/class/kfd/kfd/topology/nodes"
-
-
-def _gfx(version: int) -> str:
-    """ROCm's gfx_target_version (100103) as its gfx name (gfx1013)."""
-    return f"gfx{version // 10000}{(version // 100) % 100:x}{version % 100:x}"
-
-
-def rocm_hang_gpu(nodes: str = KFD_NODES) -> Optional[str]:
-    """The gfx name of a card ROCm's OpenCL hangs, read from the kernel (nothing of ROCm is run), else None."""
-    for props in sorted(Path(nodes).glob("*/properties")):
-        try:
-            for line in props.read_text().splitlines():
-                key, _, value = line.partition(" ")
-                if key == "gfx_target_version" and value.strip().isdigit() and int(value) \
-                        and _gfx(int(value)) in ROCM_HANGS:
-                    return _gfx(int(value))
-        except OSError:
-            continue
-    return None
-
-
-def opencl_choice(dirs=ICD_DIRS, hang=rocm_hang_gpu) -> Tuple[dict, Optional[str]]:
-    """({env to add}, why not): on a card ROCm's OpenCL hangs, only Mesa's Rusticl is shown to the program
-    (OCL_ICD_VENDORS names its .icd file); without Rusticl the test is not run."""
-    icds = [f for d in dirs if Path(d).is_dir() for f in sorted(Path(d).glob("*.icd"))]
-    if not any("amdocl" in f.name for f in icds):
-        return {}, None
-    gfx = hang()
-    if gfx is None:
-        return {}, None
-    rusticl = next((f for f in icds if "rusticl" in f.name), None)
-    if rusticl is not None:
-        return {"OCL_ICD_VENDORS": str(rusticl)}, None
-    return {}, (f"AMD's ROCm OpenCL driver hangs this graphics card ({ROCM_HANGS[gfx]}, {gfx}) until a restart; "
-                "Mesa's OpenCL (Rusticl), which works on it, is not installed")
-
-
 def opencl_env(env=None) -> dict:
     """Linux: the environment with Rusticl turned on for the usual GPU drivers, unless the owner set it already."""
     env = dict(os.environ if env is None else env)
@@ -226,7 +186,12 @@ def opencl_env(env=None) -> dict:
     return env
 
 
-def opencl_install_text(present=opencl_driver_present, family=_family) -> str:
+def opencl_ready() -> bool:
+    """An OpenCL driver the tests can use here: on an AMD card ROCm does not support, only Rusticl counts."""
+    return opencl.ready()
+
+
+def opencl_install_text(present=opencl_ready, family=_family) -> str:
     """What the Install button does after unpacking Geekbench on Linux (shown before the owner says Yes)."""
     if present():
         return "An OpenCL driver is already installed."
@@ -237,7 +202,7 @@ def opencl_install_text(present=opencl_driver_present, family=_family) -> str:
     return "Its OpenCL test needs an OpenCL driver, which the app cannot install on this distribution."
 
 
-def install_opencl(progress=lambda text: None, present=opencl_driver_present, family=_family, commands=None,
+def install_opencl(progress=lambda text: None, present=opencl_ready, family=_family, commands=None,
                    run=None):
     """After the zip: install Mesa's OpenCL driver when none is registered (winget.Outcome)."""
     from app.install import winget
@@ -328,7 +293,8 @@ class GeekbenchWorkload(Workload):
         self._gpu_name, self._run = gpu_name, runner
         self._started: Optional[float] = None
         self._opencl_linux = self.options[1:] == ["OpenCL"] and sys.platform.startswith("linux")
-        self._opencl_present, self._opencl_choice = opencl_driver_present, opencl_choice
+        self._opencl_present = opencl_driver_present
+        self._opencl_plan, self._plan = opencl.plan, None
         self._env = opencl_env() if self._opencl_linux else None
 
     @property
@@ -353,21 +319,24 @@ class GeekbenchWorkload(Workload):
             return False, blocked
         if not self.exe:
             return False, f"Geekbench {self.major} is not installed (geekbench{self.major} not found)"
-        if self._opencl_linux and not self._opencl_present():
+        if self._opencl_linux and not self._opencl_present() and not self._opencl_plan().prefix:
             package = OPENCL_PACKAGES.get(_family() or "", "Mesa's OpenCL driver")
             return False, f"it needs an OpenCL driver, which is not installed: the Install button installs {package}"
         if self._opencl_linux:
-            extra, why = self._opencl_choice()
-            if why:
-                return False, why
-            self._env.update(extra)
+            self._plan = self._opencl_plan()
+            if self._plan.blocked:
+                return False, self._plan.blocked
+            self._env = {**opencl_env(), **self._plan.env}
         return True, self.exe
 
     def executable(self) -> Tuple[Optional[str], str]:
         return self.exe, f"Geekbench {self.major}'s folder"
 
     def version(self) -> Optional[str]:
-        return str(self.major)
+        return str(self.major) + (self._plan.version_tag if self._plan else "")      # Rusticl: not ROCm's scores
+
+    def _prefix(self) -> List[str]:
+        return self._plan.prefix if self._plan else []
 
     def describe_command(self) -> Optional[str]:
         return " ".join([f'"{self.exe}"', *self.options]) if self.exe else None
@@ -375,7 +344,7 @@ class GeekbenchWorkload(Workload):
     def _device(self) -> Tuple[Optional[tuple], str]:
         """(platform, device, name) for this API, or (None, why)."""
         try:
-            res = self._run([self.exe, "--gpu-list"], capture_output=True, text=True, timeout=120, env=self._env,
+            res = self._run([*self._prefix(), self.exe, "--gpu-list"], capture_output=True, text=True, timeout=120, env=self._env,
                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.SubprocessError) as e:
             return None, f"--gpu-list failed: {e}"
@@ -403,11 +372,13 @@ class GeekbenchWorkload(Workload):
         out, err = folder / "stdout_geekbench.txt", folder / "stderr_geekbench.txt"
         self._started = time.monotonic()
         try:
-            outcome = run_process(command, out, err, ctx.timeout_seconds or self.timeout_seconds, ctx.stop_event,
+            outcome = run_process([*self._prefix(), *command], out, err, ctx.timeout_seconds or self.timeout_seconds, ctx.stop_event,
                                   cwd=str(Path(self.exe).parent), env=self._env)
         finally:
             self._started = None
-        common = {"command": command, "exit_code": outcome.exit_code,
+            if self._prefix():
+                opencl.stop_in_box(self._prefix(), "geekbench")     # nothing left running in the box
+        common = {"command": [*self._prefix(), *command], "exit_code": outcome.exit_code,
                   "duration_seconds": round(outcome.duration_seconds, 3), "stdout_path": str(out),
                   "stderr_path": str(err)}
         if outcome.start_error:
@@ -419,6 +390,8 @@ class GeekbenchWorkload(Workload):
         text = out.read_text(encoding="utf-8", errors="replace")
         hang = err.read_text(encoding="utf-8", errors="replace") if err.is_file() else ""
         if "GPU Hang" in hang or "GPU hang" in hang:
+            if self._plan and self._plan.driver == "rocm":
+                opencl.remember_hang()          # this card never gets ROCm's OpenCL again here
             return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang); "
                                   "restart the PC before testing the card again", **common)
         renderer = software_gpu.software_renderer(" ".join(DEVICE.findall(text))) if self.gpu else None
@@ -439,6 +412,9 @@ class GeekbenchWorkload(Workload):
             single = metrics.get("single_core_score")
             parts.append(f"Single-Core Score: {single[0]:g}" if single else "Single-Core Score: not printed")
             parts.append(f"Multi-Core Score: {score:g}")
+        if self._plan and self._plan.driver != "system":
+            parts.append(f"OpenCL driver: {'Mesa Rusticl' if self._plan.driver == 'rusticl' else 'AMD ROCm'} "
+                         f"({self._plan.why})")
         url = RESULT_URL.findall(text)
         parts.append(f"Result online: {url[-1]}" if url else "Result online: no link printed")
         parts.append("uploaded to the Geekbench Browser (the free version always uploads; allowed by the owner)")

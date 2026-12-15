@@ -129,6 +129,7 @@ def _workload(test_id, out_text, monkeypatch, listed=GPU_LIST, exit_code=0):
     wl = gb.GeekbenchWorkload(test_id, exe=r"C:\GB\geekbench7.exe",
                               gpu_name=lambda: "NVIDIA GeForce RTX 5090 Laptop GPU", runner=runner)
     wl._opencl_present = lambda: True       # never the host's own OpenCL drivers (GitHub's Linux has none)
+    wl._opencl_plan = lambda: gb.opencl.Plan("system", "")       # nor the host's own graphics card
     return wl, seen
 
 
@@ -421,19 +422,17 @@ def test_geekbench_7_waits_for_a_typed_score_on_windows_arm(monkeypatch):
     assert not gb.GeekbenchWorkload("geekbench7_cpu", exe="gb7").typed_score
 
 
-def test_opencl_on_a_card_rocm_hangs_uses_rusticl_or_is_not_run(tmp_path):
-    """Owner 2026-12-15 (BC-250, gfx1013): ROCm's OpenCL hung the card until a restart; Mesa's Rusticl works on it."""
-    from app.pro import geekbench as gb
-    node = tmp_path / "nodes" / "1"
-    node.mkdir(parents=True)
-    (node / "properties").write_text("cpu_cores_count 0\ngfx_target_version 100103\n")
-    assert gb._gfx(100103) == "gfx1013" and gb.rocm_hang_gpu(str(tmp_path / "nodes")) == "gfx1013"
-    vendors = tmp_path / "vendors"
-    vendors.mkdir()
-    (vendors / "amdocl64.icd").write_text("libamdocl64.so\n")
-    env, why = gb.opencl_choice([str(vendors)], hang=lambda: "gfx1013")
-    assert env == {} and "hangs this graphics card (AMD BC-250, gfx1013)" in why
-    (vendors / "rusticl.icd").write_text("libRusticlOpenCL.so.1\n")
-    env, why = gb.opencl_choice([str(vendors)], hang=lambda: "gfx1013")
-    assert why is None and env == {"OCL_ICD_VENDORS": str(vendors / "rusticl.icd")}
-    assert gb.opencl_choice([str(vendors)], hang=lambda: None) == ({}, None)      # other cards: as before
+
+def test_rusticl_in_the_box_on_bazzite(tmp_path, monkeypatch):
+    """Owner 2026-12-15 (BC-250): ROCm's OpenCL hung gfx1013; Rusticl lives in the app's distrobox there."""
+    monkeypatch.setattr(gb.sys, "platform", "linux")
+    wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    box = ["/usr/bin/distrobox", "enter", "detailsbench", "--", "env", "RUSTICL_ENABLE=radeonsi"]
+    wl._opencl_plan = lambda: gb.opencl.Plan("rusticl", "gfx1013 is not on AMD's ROCm supported list", prefix=box)
+    wl._run = lambda command, **kw: subprocess.CompletedProcess(command, 0, stdout=(
+        "OpenCL\n| 1 | 0 | NVIDIA GeForce RTX 5090 Laptop GPU |\n"), stderr="")
+    stopped = []
+    monkeypatch.setattr(gb.opencl, "stop_in_box", lambda prefix, name: stopped.append(name))
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "completed" and seen["command"][:6] == box and stopped == ["geekbench"]
+    assert wl.version() == "7 (Rusticl)" and "OpenCL driver: Mesa Rusticl (gfx1013" in r.note
