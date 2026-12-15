@@ -1031,7 +1031,8 @@ def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
     box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("dlss"))
     box.all_preset = presets.GamePreset(quality="high", upscaler="fsr")
     page.refresh_presets()
-    assert not card.box.isChecked() and not card.box.isEnabled() and card.preset.text() == "Not in this game: FSR"
+    # still tickable (owner 2026-12-15: with SOTTR's Highest chosen no other game could be ticked)
+    assert not card.box.isChecked() and card.box.isEnabled() and card.preset.text() == "Not in this game: FSR"
     box.all_preset = presets.GamePreset(quality="high")
     page.refresh_presets()
     assert card.box.isChecked() and card.box.isEnabled() and card.preset.text() == "High"
@@ -1209,9 +1210,9 @@ def test_the_games_screen_settings_are_buttons(qapp):
     def texts(key):
         row = box.notes[key].layout()
         return [row.itemAt(i).widget().text() for i in range(row.count()) if row.itemAt(i).widget()]
-    assert texts("mode") == ["Game's own", "Off", "On", "On + frame generation"]
+    assert texts("mode") == ["Off", "On", "On + frame generation"]     # never "Game's own" (owner 2026-12-15)
     assert texts("ray_tracing")[:3] == ["Off", "Medium", "Ultra"] and not box.combos["mode"].isVisibleTo(box)
-    on = box.notes["mode"].layout().itemAt(2).widget()
+    on = box.notes["mode"].layout().itemAt(1).widget()
     on.click()
     assert box.combos["mode"].currentData() == "upscaling" and box.preset().upscaler == "fsr"
     assert box.notes["upscaler"].isVisibleTo(box) and "FSR (recommended)" in texts("upscaler")
@@ -1226,5 +1227,21 @@ def test_the_games_screen_offers_only_the_well_known_sizes(qapp):
     box = PresetBox([("1091500", "Cyberpunk 2077")], many, GamePreset(resolution="1920x1080"), page=True)
     row = box.notes["resolution"].layout()
     texts = [row.itemAt(i).widget().text() for i in range(row.count()) if row.itemAt(i).widget()]
-    assert "640x480" not in texts and "1600x900" not in texts
+    assert "640x480" not in texts and "900p" in texts
     assert {"720p", "1080p", "1920x1200 (16:10)"} <= set(texts) and box.preset().resolution == "1920x1080"
+
+
+def test_a_game_ticked_takes_the_nearest_level_every_ticked_game_has(qapp):
+    """Owner 2026-12-15: SOTTR's Highest chosen; ticking Cyberpunk (no Highest) moves both to High, the nearest
+    level both have, instead of refusing the tick."""
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import PresetBox
+    from app.games import shadow_tomb_raider as sotr
+    reg = {"FullscreenWidth": 1920, "FullscreenHeight": 1080, "Fullscreen": 1, "EnableDX12": 1, "RayTracing": 0}
+    games = [("750920", "SOTTR"), ("1091500", "Cyberpunk 2077")]
+    offered = {"750920": (sotr.choices(reg, {}), None), "1091500": OFFERED["1091500"]}
+    box = PresetBox(games, offered, GamePreset(quality="highest"), page=True)
+    box.set_ticked(["750920"])
+    assert box.preset().quality == "highest" and box.missing("1091500")
+    box.set_ticked(["750920", "1091500"])
+    assert box.fit(["750920", "1091500"]) and box.preset().quality == "high" and not box.missing("1091500")

@@ -696,10 +696,15 @@ class TestsPage(QWidget):
         try:
             box = self.game_box
             if box is not None and hasattr(box, "set_ticked"):
-                box.set_ticked(self._ticked_games())
+                ticked = self._ticked_games()
+                box.set_ticked(ticked)
+                new = [g for g in ticked if g not in getattr(self, "_ticked_before", [])]
+                if new and hasattr(box, "fit"):
+                    box.fit(ticked)             # a game just ticked: the nearest level all of them have
             self._mark_missing()
             if box is not None and hasattr(box, "set_ticked"):
                 box.set_ticked(self._ticked_games())        # a game unticked now: the lists follow the rest
+            self._ticked_before = self._ticked_games()
         finally:
             self._refreshing = False
         self.update_run_button()
@@ -720,13 +725,12 @@ class TestsPage(QWidget):
                 if item.checkState(0) == Qt.Checked:
                     unticked.add(test_id)
                 item.setCheckState(0, Qt.Unchecked)
-                item.box.setEnabled(False)
-                item.set_preset("Not in this game: " + ", ".join(lacks))
+                item.set_preset("Not in this game: " + ", ".join(lacks))   # still tickable: ticking it fits the level
                 continue
             if runnable and not item.box.isEnabled():
                 item.box.setEnabled(True)
-                if test_id in unticked:
-                    item.setCheckState(0, Qt.Checked)
+            if runnable and test_id in unticked:        # the setting changed back: ticked again
+                item.setCheckState(0, Qt.Checked)
             unticked.discard(test_id)
             item.set_preset(self.preset_text(e))
 

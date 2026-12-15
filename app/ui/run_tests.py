@@ -112,9 +112,10 @@ class PresetBox(QGroupBox):
     SHORT = {("mode", "raw"): "Off", ("mode", "upscaling"): "On", ("mode", "upscaling_fg"): "On + frame generation",
              ("resolution", "1280x720"): "720p", ("resolution", "1920x1080"): "1080p",
              ("resolution", "2560x1440"): "1440p", ("resolution", "3840x2160"): "4K",
+             ("resolution", "1280x800"): "1280x800 (Steam Deck)", ("resolution", "1600x900"): "900p",
              ("resolution", "1920x1200"): "1920x1200 (16:10)", ("resolution", "3440x1440"): "3440x1440 (ultrawide)"}
-    # plus the two special cases games are often run at: 16:10 laptops / monitors and 21:9 ultrawide
-    COMMON = ("1280x720", "1920x1080", "1920x1200", "2560x1440", "3440x1440", "3840x2160")
+    # plus the special cases games are often run at: handhelds (Steam Deck), 900p, 16:10 and 21:9 ultrawide
+    COMMON = ("1280x720", "1280x800", "1600x900", "1920x1080", "1920x1200", "2560x1440", "3440x1440", "3840x2160")
 
     def __init__(self, games: List[Tuple[str, str]], offered: Offered, initial: "presets.GamePreset",
                  gpu: str = "", parent=None, page: bool = False):
@@ -257,10 +258,14 @@ class PresetBox(QGroupBox):
         combo = self.combos[key]
         combo.blockSignals(True)
         combo.clear()
+        if self.page:       # owner 2026-12-15: no "Game's own" on the Games screen, ever
+            pairs = [(d, t) for d, t in pairs if d != presets.KEEP]
         for data, text in pairs:
             combo.addItem(text, data)
         index = combo.findData(value)
         index = index if index >= 0 else combo.findData(presets.KEEP)     # a value this game lacks: its own
+        if index < 0 and self.page and combo.count():   # nothing chosen yet: High, the screen's size, else the first
+            index = max(combo.findData("high"), combo.count() - 1 if key == "resolution" else 0)
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
         if key in getattr(self, "notes", {}):
@@ -410,6 +415,28 @@ class PresetBox(QGroupBox):
             self.which.setCurrentIndex(self.which.findData(ids[0]))     # one game ticked: its own settings
             self.which.blockSignals(False)
         self._target_changed()
+
+    def fit(self, ids: List[str]) -> bool:
+        """Games just ticked that lack the chosen quality / ray tracing level: the nearest level every ticked game
+        has (owner 2026-12-15: with SOTTR's Highest chosen no other game could be ticked). True: changed."""
+        p, changes = self.all_preset, {}
+        for choice, order in (("quality", presets.QUALITIES[1:]), ("ray_tracing", presets.RAY_TRACING[1:])):
+            value, have = getattr(p, choice), None
+            if value not in order or value == "off":
+                continue
+            for a in ids:
+                found = presets.game_values(a, (self.offered.get(a) or (None, None))[0], choice, list(order))
+                if found is not None:           # a game without the setting at all stays as the rule says
+                    have = set(found) if have is None else have & set(found)
+            if have and value not in have:
+                at = order.index(value)
+                changes[choice] = min(have, key=lambda v: (abs(order.index(v) - at), -order.index(v)))
+        if not changes:
+            return False
+        self.all_preset = dataclasses.replace(p, **changes)
+        self.per_game = {app_id: self.all_preset for app_id, _ in self.games}
+        self._target_changed()
+        return True
 
     def missing(self, app_id: str) -> List[str]:
         """What this game lacks of its chosen preset (empty: it has all of it)."""
