@@ -177,6 +177,48 @@ def _family() -> Optional[str]:
     return this_host().family
 
 
+# gfx targets on which AMD's ROCm OpenCL hangs the card until a restart; Mesa's Rusticl works on them (BC-250 on
+# Bazzite, 2026-12-15: Geekbench's OpenCL test, GPU Recovery Failed; github.com/ublue-os/bazzite/issues/6343,
+# github.com/ROCm/ROCm/issues/6313)
+ROCM_HANGS = {"gfx1013": "AMD BC-250"}
+KFD_NODES = "/sys/class/kfd/kfd/topology/nodes"
+
+
+def _gfx(version: int) -> str:
+    """ROCm's gfx_target_version (100103) as its gfx name (gfx1013)."""
+    return f"gfx{version // 10000}{(version // 100) % 100:x}{version % 100:x}"
+
+
+def rocm_hang_gpu(nodes: str = KFD_NODES) -> Optional[str]:
+    """The gfx name of a card ROCm's OpenCL hangs, read from the kernel (nothing of ROCm is run), else None."""
+    for props in sorted(Path(nodes).glob("*/properties")):
+        try:
+            for line in props.read_text().splitlines():
+                key, _, value = line.partition(" ")
+                if key == "gfx_target_version" and value.strip().isdigit() and int(value) \
+                        and _gfx(int(value)) in ROCM_HANGS:
+                    return _gfx(int(value))
+        except OSError:
+            continue
+    return None
+
+
+def opencl_choice(dirs=ICD_DIRS, hang=rocm_hang_gpu) -> Tuple[dict, Optional[str]]:
+    """({env to add}, why not): on a card ROCm's OpenCL hangs, only Mesa's Rusticl is shown to the program
+    (OCL_ICD_VENDORS names its .icd file); without Rusticl the test is not run."""
+    icds = [f for d in dirs if Path(d).is_dir() for f in sorted(Path(d).glob("*.icd"))]
+    if not any("amdocl" in f.name for f in icds):
+        return {}, None
+    gfx = hang()
+    if gfx is None:
+        return {}, None
+    rusticl = next((f for f in icds if "rusticl" in f.name), None)
+    if rusticl is not None:
+        return {"OCL_ICD_VENDORS": str(rusticl)}, None
+    return {}, (f"AMD's ROCm OpenCL driver hangs this graphics card ({ROCM_HANGS[gfx]}, {gfx}) until a restart; "
+                "Mesa's OpenCL (Rusticl), which works on it, is not installed")
+
+
 def opencl_env(env=None) -> dict:
     """Linux: the environment with Rusticl turned on for the usual GPU drivers, unless the owner set it already."""
     env = dict(os.environ if env is None else env)
@@ -286,7 +328,7 @@ class GeekbenchWorkload(Workload):
         self._gpu_name, self._run = gpu_name, runner
         self._started: Optional[float] = None
         self._opencl_linux = self.options[1:] == ["OpenCL"] and sys.platform.startswith("linux")
-        self._opencl_present = opencl_driver_present
+        self._opencl_present, self._opencl_choice = opencl_driver_present, opencl_choice
         self._env = opencl_env() if self._opencl_linux else None
 
     @property
@@ -314,6 +356,11 @@ class GeekbenchWorkload(Workload):
         if self._opencl_linux and not self._opencl_present():
             package = OPENCL_PACKAGES.get(_family() or "", "Mesa's OpenCL driver")
             return False, f"it needs an OpenCL driver, which is not installed: the Install button installs {package}"
+        if self._opencl_linux:
+            extra, why = self._opencl_choice()
+            if why:
+                return False, why
+            self._env.update(extra)
         return True, self.exe
 
     def executable(self) -> Tuple[Optional[str], str]:
@@ -370,6 +417,10 @@ class GeekbenchWorkload(Workload):
         if outcome.timed_out:
             return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
         text = out.read_text(encoding="utf-8", errors="replace")
+        hang = err.read_text(encoding="utf-8", errors="replace") if err.is_file() else ""
+        if "GPU Hang" in hang or "GPU hang" in hang:
+            return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang); "
+                                  "restart the PC before testing the card again", **common)
         renderer = software_gpu.software_renderer(" ".join(DEVICE.findall(text))) if self.gpu else None
         if renderer:
             return WorkloadResult(status="invalid", error="Geekbench: " + software_gpu.why(renderer, self.options[1]),

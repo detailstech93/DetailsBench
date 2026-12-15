@@ -419,3 +419,21 @@ def test_geekbench_7_waits_for_a_typed_score_on_windows_arm(monkeypatch):
     assert gb.GeekbenchWorkload("geekbench7_cpu", exe="gb7").typed_score
     monkeypatch.setattr(provision, "native_arch", lambda: "x64")
     assert not gb.GeekbenchWorkload("geekbench7_cpu", exe="gb7").typed_score
+
+
+def test_opencl_on_a_card_rocm_hangs_uses_rusticl_or_is_not_run(tmp_path):
+    """Owner 2026-12-15 (BC-250, gfx1013): ROCm's OpenCL hung the card until a restart; Mesa's Rusticl works on it."""
+    from app.pro import geekbench as gb
+    node = tmp_path / "nodes" / "1"
+    node.mkdir(parents=True)
+    (node / "properties").write_text("cpu_cores_count 0\ngfx_target_version 100103\n")
+    assert gb._gfx(100103) == "gfx1013" and gb.rocm_hang_gpu(str(tmp_path / "nodes")) == "gfx1013"
+    vendors = tmp_path / "vendors"
+    vendors.mkdir()
+    (vendors / "amdocl64.icd").write_text("libamdocl64.so\n")
+    env, why = gb.opencl_choice([str(vendors)], hang=lambda: "gfx1013")
+    assert env == {} and "hangs this graphics card (AMD BC-250, gfx1013)" in why
+    (vendors / "rusticl.icd").write_text("libRusticlOpenCL.so.1\n")
+    env, why = gb.opencl_choice([str(vendors)], hang=lambda: "gfx1013")
+    assert why is None and env == {"OCL_ICD_VENDORS": str(vendors / "rusticl.icd")}
+    assert gb.opencl_choice([str(vendors)], hang=lambda: None) == ({}, None)      # other cards: as before

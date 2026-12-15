@@ -76,6 +76,25 @@ def crashed(result: WorkloadResult) -> bool:
                                           or str(result.error or "").startswith(CRASH_ERRORS))
 
 
+HANG_MARKS = ("GPU Hang", "GPU hang", "ring gfx", "GPU reset", "GPU Recovery Failed")
+GPU_FREE_TYPES = ("cpu", "storage")         # tests that do not draw or compute on the graphics card
+
+
+def gpu_hung(result: WorkloadResult) -> bool:
+    """The graphics card stopped answering (BC-250, 2026-12-15: ROCm's OpenCL in Geekbench gave "HW Exception by GPU
+    node-1 ... reason :GPU Hang" and the kernel could not bring the card back until a restart)."""
+    texts = [str(result.error or "")]
+    for path in (result.stderr_path, result.stdout_path):
+        try:
+            with open(path, "rb") as f:
+                f.seek(0, 2)
+                f.seek(max(0, f.tell() - 16384))
+                texts.append(f.read().decode("utf-8", errors="replace"))
+        except (OSError, TypeError):
+            continue
+    return any(mark in t for t in texts for mark in HANG_MARKS)
+
+
 def should_retry(result: WorkloadResult) -> bool:
     return (result.status in RETRY_STATUSES and not crashed(result)
             and not any(str(result.error or "").startswith(e) for e in NO_RETRY_ERRORS))
@@ -163,6 +182,7 @@ class AutomationRunner:
         self.stamp = stamp                  # resumed plan: the same run folder
         self.skip_event = threading.Event()
         self.dropped: set = set()           # tests taken out of the line before they started (drop)
+        self.gpu_broken: Optional[str] = None   # the test in which the graphics card hung
         self.current_id: Optional[str] = None       # the test going on (or next, during a pause)
         self.skip_target: Optional[str] = None
         self.running_id: Optional[str] = None       # set while the plan runs (current_id stays after it)
@@ -503,6 +523,14 @@ class AutomationRunner:
             self.current_id = self.running_id = item.workload.id
             self._live = (schedule, position, summary)
             either = _RunStop(self.stop_event, self.skip_event)
+            if self.gpu_broken and item.workload.benchmark_type not in GPU_FREE_TYPES:
+                # every later test on the card would hang or fail too (BC-250: 4 more tests, 15 min each)
+                note = self._store_skip(summary, item, run_index,
+                                        f"not run: the graphics card stopped answering in {self.gpu_broken} "
+                                        "(GPU hang); restart the PC, then run it again")
+                self._drop_rest(schedule, position, item, skip=False)
+                self.on_step(position + 1, len(schedule), f"{item.workload.display_name}: {note}")
+                continue
             if position and self.cooldown_seconds > 0 and self.skip_target != item.workload.id:
                 self.on_progress(f"Cooling down {self.cooldown_seconds:g} s")
                 self.on_step(position, total, f"Pause {self.cooldown_seconds:g} s before the next run")
@@ -599,6 +627,16 @@ class AutomationRunner:
                     self._store_skip(summary, item, nxt)        # it finished just before: the rest is skipped
                 self._drop_rest(schedule, position, item)
                 self.on_step(position + 1, len(schedule), f"{wl.display_name}: skipped")    # the count shrank
+                continue
+            if not skipping and gpu_hung(result):
+                self.gpu_broken = wl.display_name
+                self._drop_rest(schedule, position, item, skip=False)
+                self.on_progress(f"{wl.display_name}: the graphics card stopped answering (GPU hang); "
+                                 "the tests that use it are not run")
+                continue
+            if result.status == "skipped" and not skipping and result.error != awake.LOCKED_ERROR:
+                # it said why it cannot run here (Blender found no GPU): its other runs would say the same
+                self._drop_rest(schedule, position, item, skip=False)
                 continue
             if crashed(result) or str(result.error or "").startswith("not enough memory"):
                 # the warm-up too: a program that crashes, or a model that does not fit (GEEKOM, 2026-11-17: Phi-4

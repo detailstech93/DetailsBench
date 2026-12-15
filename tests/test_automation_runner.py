@@ -467,3 +467,31 @@ def test_a_long_run_counts_this_pcs_own_time_and_only_when_the_rest_costs_over_3
     AutomationRunner(database, database.create_session("own"), [PlanItem(x, 3, 1)], tmp_path / "o",
                      ask_long=never).run()
     assert len(x.contexts) == 4
+
+
+def test_a_gpu_hang_stops_the_tests_on_the_card_but_not_the_cpu_ones(db, tmp_path):
+    """Owner 2026-12-15 (BC-250): after Geekbench's OpenCL hung the card, every GPU test failed for 1.5 hours."""
+    database, sid = db
+    hung = WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang)")
+    hung.error = "HW Exception by GPU node-1 reason :GPU Hang"
+    gb = Scripted("gb_opencl", [hung, ok(1.0)])
+    gb.benchmark_type = "gpu"
+    glmark = Scripted("glmark2", [ok(5.0)])
+    glmark.benchmark_type = "gpu"
+    cpu = Scripted("sevenzip", [ok(9.0)])
+    cpu.benchmark_type = "cpu"
+    AutomationRunner(database, sid, [PlanItem(gb, 2, 0, retries=1), PlanItem(glmark, 1, 0), PlanItem(cpu, 1, 0)],
+                     tmp_path / "o").run()
+    runs = database.get_runs(sid)
+    assert [(r["benchmark_name"], r["status"]) for r in runs] == \
+        [("gb_opencl", "failed"), ("glmark2", "skipped"), ("sevenzip", "completed")]
+    assert "graphics card stopped answering in gb_opencl" in runs[1]["note"] and len(gb.results) == 1
+
+
+def test_a_test_that_says_it_cannot_run_here_is_not_tried_again(db, tmp_path):
+    """Owner 2026-12-15 (BC-250): Blender GPU said "no GPU it can render on" four times."""
+    database, sid = db
+    none = WorkloadResult(status="skipped", error="Blender found no GPU it can render on")
+    wl = Scripted("blender_gpu", [none, none, none, none])
+    AutomationRunner(database, sid, [PlanItem(wl, 3, 1)], tmp_path / "o").run()
+    assert len(database.get_runs(sid)) == 1 and len(wl.results) == 3
