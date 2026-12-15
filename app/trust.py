@@ -86,7 +86,8 @@ def verdict(export: Mapping, name: str) -> dict:
         reasons.append(f"runs differ {cv:.1f}%")
     if len(done) < 3 and not name.startswith(ONE_RUN_BY_DESIGN):
         reasons.append(f"{len(done)} run{'s' if len(done) > 1 else ''} only")
-    failed = {r.get("run_index") for r in measured if r.get("status") not in ("completed", "skipped")} \
+    # a run stopped with Stop is no failure (owner 2026-12-15, BC-250: the second extra run, stopped, read "1 run failed")
+    failed = {r.get("run_index") for r in measured if r.get("status") not in ("completed", "skipped", "cancelled")} \
         - {r.get("run_index") for r in done}
     if failed:
         reasons.append(f"{len(failed)} run(s) failed")

@@ -21,6 +21,7 @@ def test_trusted_and_each_reason_for_care():
     assert verdict(export(good[:2]), "t")["text"] == "Use with care: 1 run only"
     failed = good + [run(4, status="failed")]
     assert "1 run(s) failed" in verdict(export(failed), "t")["text"]
+    assert verdict(export(good + [run(4, status="cancelled")]), "t")["level"] == TRUSTED    # Stop is no failure
     hot = good[:3] + [run(3, heat=0.2)]
     assert verdict(export(hot), "t")["text"] == "Use with care: CPU slowed by heat"
     rest = [{"name": "Other programs at rest", "ok": False}, {"name": "Power plan", "ok": True}]
