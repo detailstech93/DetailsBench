@@ -598,6 +598,13 @@ def open_report(path: Path) -> bool:
     # (owner, 2026-10-20), so Windows' browser is used first there
     if sys.platform.startswith("linux") and not linux_html_app() and open_in_windows(path):
         return True
+    if sys.platform.startswith("linux"):
+        # a Flatpak / Snap browser gets only this one file from file://, so a Summary's links to the reports beside
+        # it did not open (owner 2026-12-15, BC-250): the app serves the folder to this PC's browser (127.0.0.1)
+        from app.report_server import address
+        url = address(path)
+        if url and webbrowser.open(url):
+            return True
     if webbrowser.open(path.resolve().as_uri()):
         return True
     return open_in_windows(path)
