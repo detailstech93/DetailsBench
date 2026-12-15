@@ -253,3 +253,24 @@ def test_an_x_error_while_reading_the_window_is_an_oserror_not_the_end_of_the_ap
     except OSError as e:
         assert "X error 8" in str(e)
     assert xd._HANDLER(None, ctypes.pointer(xd._XErrorEvent(error_code=3))) == 0 and xd._X_ERRORS[-1] == 3
+
+
+def test_on_a_read_only_system_tesseract_goes_in_the_apps_box(tmp_path, monkeypatch):
+    """Owner 2026-12-15 (Bazzite): dnf on the system asked for a password twice and installed nothing."""
+    from PySide6.QtWidgets import QApplication
+    import sys
+    QApplication.instance() or QApplication(sys.argv)
+    from tests.test_frame_capture_ui import make_panel
+    from app.install import distrobox
+    p = make_panel(tmp_path, platform_name="linux")
+    monkeypatch.setattr(distrobox, "immutable", lambda: True)
+    ran, asked = [], []
+    p.confirm_download = lambda text: asked.append(text) or True
+    p._run_task = lambda task, done: ran.append(task)
+    p.command_runner = lambda commands: commands
+    which = lambda name: "/usr/bin/distrobox" if name == "distrobox" else None
+    p.install_tesseract(os_release={"ID": "bazzite"}, which=which)
+    assert "no password" in asked[0]
+    commands = ran[0]()
+    install = [c for c in commands if c[:5] == ["/usr/bin/distrobox", "enter", "detailsbench", "--", "sudo"]]
+    assert install and "tesseract" in install[0] and "pkexec" not in sum(commands, [])

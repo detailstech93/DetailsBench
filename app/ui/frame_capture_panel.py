@@ -612,6 +612,24 @@ class FrameCapturePanel(QGroupBox):
     def install_tesseract(self, os_release: Optional[dict] = None, which: Callable = shutil.which):
         """Tesseract reads the game's menus for menu steps on Linux (app/frames/screen_text.py)."""
         from app.frames.linux_install import tesseract_install_plan
+        from app.install import distrobox
+        if distrobox.immutable() and not which("tesseract"):
+            # Bazzite / Silverblue: dnf on the system fails (owner 2026-12-15: two passwords, nothing installed); the
+            # app's own box gets it with no password and a starter in ~/.local/bin, as for the tests' packages
+            commands, why = distrobox.commands(["tesseract", "tesseract-langpack-eng"], which=which)
+            if why:
+                self.status_label.setText(f"Tesseract: {why}")
+                return
+            text = ("Install Tesseract (reads the game's menus) in the app's own box (distrobox " + distrobox.BOX
+                    + "): no password, nothing changed on the system. It takes a few minutes the first time.")
+            if not self.confirm_download(text):
+                self.status_label.setText("Install cancelled.")
+                return
+            self.status_label.setText("Installing Tesseract in the app's box... (press Benchmark again when it "
+                                      "says done)")
+            self._installing = "Tesseract"
+            self._run_task(lambda: self.command_runner(commands), self._on_installed)
+            return
         self._install_linux_tool("Tesseract", tesseract_install_plan, os_release, which)
 
     def _install_linux_tool(self, name: str, make_plan, os_release, which):
