@@ -1386,26 +1386,31 @@ def test_a_benchmark_measured_load_to_load_says_so_in_its_note(tmp_path, monkeyp
     assert not any("from its start" in n for n in notes)
 
 
-def test_rdr2_tiles_without_a_red_frame_are_told_by_the_brighter_picture(tmp_path):
-    """BC-250 2026-12-15 (1440p): no red frame round the lit tile; Graphics' picture was brighter (38 vs 22-29)."""
+def test_rdr2_red_frame_is_found_at_1440p(tmp_path):
+    """BC-250 2026-12-15 (1440p): the red frame is 21-26 px left of the word; the 1080p strip (8-16) missed it, so
+    no tile was ever lit. A brighter picture alone is not the lit tile (it opened CONTROLS once): never a guess."""
     from PySide6.QtGui import QColor, QImage
     from app.frames.menu_steps import lit_word
-    image = QImage(1280, 720, QImage.Format.Format_RGB32)
+    image = QImage(2560, 1440, QImage.Format.Format_RGB32)
     image.fill(QColor(8, 8, 8))
     names = ["Controls", "Display", "Audio", "Graphics", "Camera", "General"]
     words = []
     for i, name in enumerate(names):
-        x0, y0 = 64 + 396 * (i % 3), 145 + 233 * (i // 3)
-        shade = 40 if name == "Graphics" else 24
-        for x in range(x0, x0 + 360):
-            for y in range(y0, y0 + 196):
-                image.setPixelColor(x, y, QColor(shade, shade, shade - 6))
-        words.append((name, x0 + 10, y0 + 170, 70, 18))
+        x0, y0 = 128 + 792 * (i % 3), 290 + 467 * (i // 3)
+        words.append((name, x0 + 21, y0 + 340, 130, 35))
+        shade = 40 if name == "General" else 24             # a brighter picture that is not lit
+        for x in range(x0 + 10, x0 + 700, 4):
+            for y in range(y0 + 10, y0 + 380, 4):
+                image.setPixelColor(x, y, QColor(shade, shade, shade))
+    gx, gy = 128, 290 + 467                                   # Graphics: its red frame's left side, 5 px wide
+    for x in range(gx - 4, gx + 1):
+        for y in range(gy - 4, gy + 395):
+            image.setPixelColor(x, y, QColor(200, 30, 30))
     path = tmp_path / "screen.png"
     image.save(str(path))
     lines = [SimpleNamespace(words=words)]
     menu = [n.lower() for n in names]
     assert lit_word(path, lines, menu, style="redframe", grid=True) == "graphics"
-    image.fill(QColor(24, 24, 18))                                  # all alike: no guess
+    image.fill(QColor(8, 8, 8))
     image.save(str(path))
     assert lit_word(path, lines, menu, style="redframe", grid=True) is None

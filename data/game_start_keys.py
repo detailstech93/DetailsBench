@@ -29,7 +29,8 @@ GAME_MENU_STEPS: Dict[int, dict] = {
              "stay": 1, "wait": 3,
              # Linux (Fedora 2026-11-20): five clicks on Graphics were not taken (it worked earlier that night):
              # arrow keys over its 3 x 2 tiles, Enter only once Graphics has the red frame
-             "linux": {"click": None, "stay": None, "pick": "graphics", "lit": "redframe", "columns": 3,
+             # BC-250 2026-12-15: no tile had the red frame until a key was pressed: "wake" presses one
+             "linux": {"click": None, "stay": None, "pick": "graphics", "lit": "redframe", "columns": 3, "wake": "down",
                        "menu": ["controls", "display", "audio", "graphics", "camera", "general"]}},
             # the mouse highlights Graphics; if the click did not open it, Enter (Select) does
             # holding X 1.5 s started it once and not the next time (2026-10-19): hold longer, and again while the
