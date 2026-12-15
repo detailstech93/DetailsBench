@@ -44,7 +44,7 @@ def test_bazzite_runs_it_in_the_box_or_says_install(tmp_path):
     p = opencl.plan({}, ["gfx1013"], icds, tmp_path, immutable=True, in_box=lambda: True,
                     which=lambda n: "/usr/bin/" + n)
     assert p.prefix[:4] == ["/usr/bin/distrobox", "enter", "detailsbench", "--"] and p.blocked is None
-    assert f"OCL_ICD_VENDORS={opencl.BOX_ICD}" in p.prefix
+    assert "OCL_ICD_FILENAMES=libRusticlOpenCL.so.1" in p.prefix
     p = opencl.plan({}, ["gfx1013"], icds, tmp_path, immutable=True, in_box=lambda: False,
                     which=lambda n: "/usr/bin/" + n)
     assert "Install button installs it" in p.blocked

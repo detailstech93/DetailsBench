@@ -29,7 +29,8 @@ ICD_DIRS = ("/etc/OpenCL/vendors", "/usr/share/OpenCL/vendors")
 HUNG_KEY = "rocm_hung_gfx"          # settings.json: {gfx: date it hung here}
 CHOICE_KEY = "opencl_driver"        # settings.json: "auto" (default), "rocm", "rusticl"
 RUSTICL_LIB = "libRusticlOpenCL.so.1"
-BOX_ICD = "/etc/OpenCL/vendors/rusticl.icd"
+# the box: the driver file by name (OCL_ICD_FILENAMES); OCL_ICD_VENDORS is a folder for the Khronos loader
+# (Fedora 45 box, 2026-12-15: "Failed to open path .../rusticl.icd", no OpenCL device)
 
 
 def gfx_name(version: int) -> str:
@@ -128,7 +129,7 @@ def plan(settings: Optional[dict] = None, targets=None, icds=None, data_dir: Opt
     if immutable and in_box() and which("distrobox"):
         from app.install import distrobox
         return Plan(driver, why, prefix=[which("distrobox"), "enter", distrobox.BOX, "--", "env", "-u",
-                                         "LD_LIBRARY_PATH", "RUSTICL_ENABLE=radeonsi", f"OCL_ICD_VENDORS={BOX_ICD}"])
+                                         "LD_LIBRARY_PATH", "RUSTICL_ENABLE=radeonsi", f"OCL_ICD_FILENAMES={RUSTICL_LIB}"])
     return Plan(driver, why, blocked=f"ROCm's OpenCL is not used on this card ({why}); Mesa's OpenCL (Rusticl) is "
                                      "not installed: the Install button installs it")
 
