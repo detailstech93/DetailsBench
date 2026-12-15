@@ -156,6 +156,37 @@ def remember_hang(data_dir: Optional[Path] = None, targets=None, today: Optional
     return targets
 
 
+TEST_HUNG_KEY = "opencl_test_hung"     # settings.json: {test id: {gfx: "date, driver"}}
+
+
+def remember_test_hang(test_id: str, driver: str, data_dir: Optional[Path] = None, targets=None,
+                       today: Optional[str] = None) -> List[str]:
+    """One test hung the card on this driver (BC-250, Rusticl, 2026-12-15: Geekbench 7's Path Tracer page fault): that
+    test is not run on this card again here; the other tests still are."""
+    from app.paths import get_data_dir, load_settings, save_setting
+    data_dir = data_dir or get_data_dir()
+    targets = amd_targets() if targets is None else targets
+    if not targets:
+        return []
+    hung = dict(load_settings(data_dir)[0].get(TEST_HUNG_KEY) or {})
+    cards = dict(hung.get(test_id) or {})
+    for t in targets:
+        cards.setdefault(t, f"{today or date.today().isoformat()}, {driver}")
+    hung[test_id] = cards
+    save_setting(data_dir, TEST_HUNG_KEY, hung)
+    return targets
+
+
+def test_hung(test_id: str, settings: dict, targets: List[str]) -> Optional[str]:
+    """Why this test is not run on these cards, or None."""
+    cards = (settings.get(TEST_HUNG_KEY) or {}).get(test_id) or {}
+    for t in targets:
+        if t in cards:
+            return (f"it hung this graphics card ({t}) here on {cards[t]}; it is not run on this card again "
+                    f"(settings.json {TEST_HUNG_KEY})")
+    return None
+
+
 def stop_in_box(prefix: List[str], name: str, run=None) -> None:
     """A stopped test in the box: its program inside is ended too (ending `distrobox enter` does not reach it)."""
     import subprocess

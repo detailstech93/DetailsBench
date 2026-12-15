@@ -130,6 +130,7 @@ def _workload(test_id, out_text, monkeypatch, listed=GPU_LIST, exit_code=0):
                               gpu_name=lambda: "NVIDIA GeForce RTX 5090 Laptop GPU", runner=runner)
     wl._opencl_present = lambda: True       # never the host's own OpenCL drivers (GitHub's Linux has none)
     wl._opencl_plan = lambda: gb.opencl.Plan("system", "")       # nor the host's own graphics card
+    wl._test_hung = lambda *a: None
     return wl, seen
 
 
@@ -458,3 +459,22 @@ def test_a_score_with_failed_gpu_workloads_is_no_result(tmp_path, monkeypatch):
     monkeypatch.setattr(gb, "run_process", with_errors)
     r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
     assert r.status == "invalid" and r.score is None and r.error.startswith("3 of Geekbench's GPU workloads failed")
+
+
+def test_a_card_reset_on_rusticl_is_remembered_for_this_test(tmp_path, monkeypatch):
+    monkeypatch.setattr(gb.sys, "platform", "linux")
+    wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    wl._opencl_plan = lambda: gb.opencl.Plan("rusticl", "gfx1013 is not on AMD's ROCm supported list")
+    real, saved = gb.run_process, []
+
+    def reset(command, out, err, *a, **kw):
+        outcome = real(command, out, err, *a, **kw)
+        err.write_text("amdgpu: The CS has cancelled because the context is lost. This context is guilty of a hard "
+                       "recovery.\n", encoding="utf-8")
+        return outcome
+    monkeypatch.setattr(gb, "run_process", reset)
+    monkeypatch.setattr(gb.opencl, "remember_test_hang", lambda test_id, driver: saved.append((test_id, driver)))
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "failed" and "hung" in r.error and saved == [("geekbench7_gpu_opencl", "Mesa Rusticl")]
+    wl._test_hung = lambda *a: "it hung this graphics card (gfx1013) here"
+    assert wl.availability() == (False, "it hung this graphics card (gfx1013) here")

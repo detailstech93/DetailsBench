@@ -76,7 +76,8 @@ def crashed(result: WorkloadResult) -> bool:
                                           or str(result.error or "").startswith(CRASH_ERRORS))
 
 
-HANG_MARKS = ("GPU Hang", "GPU hang", "ring gfx", "GPU reset", "GPU Recovery Failed")
+HANG_MARKS = ("GPU Hang", "GPU hang", "ring gfx", "GPU reset", "GPU Recovery Failed", "context is lost",
+              "hard recovery")
 GPU_FREE_TYPES = ("cpu", "storage")         # tests that do not draw or compute on the graphics card
 
 

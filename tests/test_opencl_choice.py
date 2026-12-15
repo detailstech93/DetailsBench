@@ -61,3 +61,14 @@ def test_stop_in_box_never_matches_its_own_shell():
     seen = []
     opencl.stop_in_box(["db", "enter", "box", "--", "env"], "geekbench", run=lambda a, **k: seen.append(a))
     assert seen == [["db", "enter", "box", "--", "pkill", "-f", "[g]eekbench"]]
+
+
+def test_a_test_that_hung_the_card_on_rusticl_is_not_run_there_again(tmp_path):
+    """BC-250, Rusticl, 2026-12-15: Geekbench 7's Path Tracer made the card page fault and reset."""
+    from app.paths import load_settings
+    opencl.remember_test_hang("geekbench7_gpu_opencl", "Mesa Rusticl", tmp_path, ["gfx1013"], today="2026-12-15")
+    settings = load_settings(tmp_path)[0]
+    why = opencl.test_hung("geekbench7_gpu_opencl", settings, ["gfx1013"])
+    assert "hung this graphics card (gfx1013) here on 2026-12-15, Mesa Rusticl" in why
+    assert opencl.test_hung("geekbench7_gpu_opencl", settings, ["gfx1100"]) is None
+    assert opencl.test_hung("geekbench6_gpu_opencl", settings, ["gfx1013"]) is None

@@ -57,6 +57,9 @@ MODES = {
 SINGLE = re.compile(r"^\s*Single-Core Score\s+(\d+)\s*$", re.M)
 MULTI = re.compile(r"^\s*Multi-Core Score\s+(\d+)\s*$", re.M)
 GPU = re.compile(r"^\s*GPU Score\s+(\d+)\s*$", re.M)
+# ROCm: "HW Exception by GPU node-1 ... GPU Hang"; Mesa (BC-250, Rusticl, 2026-12-15): "The CS has cancelled because
+# the context is lost. This context is guilty of a hard recovery." (the kernel reset the card)
+CARD_HANG = ("GPU Hang", "GPU hang", "context is lost", "hard recovery")
 WORKLOAD_ERROR = re.compile(r"ERROR:workload_driver\.cpp\(\d+\)\] (.+)")      # a GPU workload that did not run
 RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
@@ -303,7 +306,7 @@ class GeekbenchWorkload(Workload):
         self._started: Optional[float] = None
         self._opencl_linux = self.options[1:] == ["OpenCL"] and sys.platform.startswith("linux")
         self._opencl_present = opencl_driver_present
-        self._opencl_plan, self._plan = opencl.plan, None
+        self._opencl_plan, self._plan, self._test_hung = opencl.plan, None, opencl.test_hung
         self._env = opencl_env() if self._opencl_linux else None
 
     @property
@@ -332,6 +335,10 @@ class GeekbenchWorkload(Workload):
             package = OPENCL_PACKAGES.get(_family() or "", "Mesa's OpenCL driver")
             return False, f"it needs an OpenCL driver, which is not installed: the Install button installs {package}"
         if self._opencl_linux:
+            from app.paths import get_data_dir, load_settings
+            why = self._test_hung(self.id, load_settings(get_data_dir())[0], opencl.amd_targets())
+            if why:
+                return False, why
             self._plan = self._opencl_plan()
             if self._plan.blocked:
                 return False, self._plan.blocked
@@ -398,9 +405,11 @@ class GeekbenchWorkload(Workload):
             return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
         text = out.read_text(encoding="utf-8", errors="replace")
         hang = err.read_text(encoding="utf-8", errors="replace") if err.is_file() else ""
-        if "GPU Hang" in hang or "GPU hang" in hang:
+        if any(mark in hang for mark in CARD_HANG):
             if self._plan and self._plan.driver == "rocm":
                 opencl.remember_hang()          # this card never gets ROCm's OpenCL again here
+            elif self._plan and self._plan.driver == "rusticl":
+                opencl.remember_test_hang(self.id, "Mesa Rusticl")     # this test is not run on this card again
             return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang); "
                                   "restart the PC before testing the card again", **common)
         broken = WORKLOAD_ERROR.findall(hang)
