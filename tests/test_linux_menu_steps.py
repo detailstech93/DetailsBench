@@ -274,3 +274,20 @@ def test_on_a_read_only_system_tesseract_goes_in_the_apps_box(tmp_path, monkeypa
     commands = ran[0]()
     install = [c for c in commands if c[:5] == ["/usr/bin/distrobox", "enter", "detailsbench", "--", "sudo"]]
     assert install and "tesseract" in install[0] and "pkexec" not in sum(commands, [])
+
+
+def test_the_game_starts_by_itself_once_its_tool_is_installed(tmp_path):
+    """Owner 2026-12-15: after Tesseract installed, Benchmark had to be pressed again; now the game starts."""
+    from PySide6.QtWidgets import QApplication
+    import sys
+    QApplication.instance() or QApplication(sys.argv)
+    from tests.test_frame_capture_ui import make_panel
+    p = make_panel(tmp_path, platform_name="linux")
+    started = []
+    p._installing, p._after_install = "Tesseract", lambda: started.append(1)
+    assert p.installing()
+    p._on_installed("done")
+    assert started == [1] and not p.installing() and "starting the game" in p.status_label.text()
+    p._installing, p._after_install, p.on_game_finished = "Tesseract", lambda: started.append(2), lambda *a: None
+    p._on_installed("failed (exit code 1): no network")
+    assert started == [1] and p.on_game_finished is None and "failed" in p.status_label.text()

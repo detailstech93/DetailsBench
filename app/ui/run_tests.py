@@ -1526,11 +1526,13 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
         else:
             frame.benchmark_game(ask_settings=False, counts=(choice.warmup_runs, choice.repetitions),
                                  confirmed=confirmed)
-        if frame.is_running() or frame.lhm.active():
+        installing = getattr(frame, "installing", lambda: False)
+        if frame.is_running() or frame.lhm.active() or installing():
             def game_state() -> RunState:      # a game on its own gets its blinking dot too (owner, 2026-10-22)
-                running = frame.is_running() or frame.lhm.active()
+                busy = installing()             # owner 2026-12-15: the tool it needs installs first (blue dot)
+                running = frame.is_running() or frame.lhm.active() or busy
                 return RunState(running, *line_count(window, running), frame.status_label.text(),
-                                marks={entry.id: "running"} if running else {})
+                                marks={entry.id: "installing" if busy else "running"} if running else {})
 
             def skip_game():                    # owner, 2026-11-04: as Skip in a plan; the line goes on
                 skipped.append(True)

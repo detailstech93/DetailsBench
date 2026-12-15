@@ -652,9 +652,20 @@ class FrameCapturePanel(QGroupBox):
         self._installing = name
         self._run_task(lambda: self.command_runner(commands), self._on_installed)
 
+    def installing(self) -> bool:
+        """A tool for the game is being installed (the game's card shows it, then the game starts)."""
+        return bool(getattr(self, "_installing", None))     # cleared when its answer arrives (_on_installed)
+
     @Slot(object)
     def _on_installed(self, result):
-        self.status_label.setText(f"{getattr(self, '_installing', 'MangoHud')} install: {result}")
+        name, self._installing = getattr(self, "_installing", None) or "MangoHud", None
+        after, self._after_install = getattr(self, "_after_install", None), None
+        self.status_label.setText(f"{name} install: {result}")
+        if result == "done" and after is not None:
+            self.status_label.setText(f"{name} installed; starting the game...")
+            after()
+        elif after is not None and getattr(self, "on_game_finished", None) is not None:
+            self.on_game_finished = None        # the game never started: a later one must not open its report
 
     def ask_presentmon_file(self) -> str:
         path, _ = QFileDialog.getOpenFileName(self, "Select the official PresentMon executable", "",
@@ -925,6 +936,8 @@ class FrameCapturePanel(QGroupBox):
         if not game:
             self.status_label.setText("No installed Steam game found (Steam tab, or rescan).")
             return False
+        # owner 2026-12-15: a tool the game needs (MangoHud, Tesseract) is installed, then the game starts by itself
+        self._after_install = lambda: self.benchmark_game(tools_ready, ask_settings, counts, confirmed=True)
         if linux:
             path = self.linux_ready()
             if path is None:
@@ -982,6 +995,7 @@ class FrameCapturePanel(QGroupBox):
         spec.still = bool(self.still_box.isChecked() and not linux and not (spec.steps or spec.start_keys or spec.route))
         if linux and (spec.steps or spec.start_keys or spec.route) and not self.linux_steps_ready(spec):
             return False
+        self._after_install = None
         fitted = None
         whole = spec.whole_benchmark      # measured whole, once per launch (Linux too: owner, 2026-11-19)
         if spec.steps and spec.benchmark_seconds and not whole:
