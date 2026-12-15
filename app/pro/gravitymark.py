@@ -45,6 +45,11 @@ MODES = {
     "gravitymark_d3d12": ("Direct3D 12", "-direct3d12", ("windows",)),
 }
 UNIT = "FPS"
+# AMD cards whose OpenGL driver (radeonsi) hangs GravityMark: it runs on Mesa's Zink (OpenGL over the Vulkan driver)
+# there, and its result is a version of its own, "(Zink)", never compared with radeonsi's. BC-250 2026-12-15: radeonsi
+# hung the card 14 s in (ring gfx timeout, the whole board stopped); Zink ran it clean, 110.5 FPS. Community BC-250
+# guides give Zink for OpenGL hangs (katzzero/bc250-unofficial-community-guide, 10-troubleshooting).
+ZINK_GL = {"gfx1013": "AMD's OpenGL driver (radeonsi) hangs this card in GravityMark"}
 DLL_MISSING = (0xC0000135, -1073741515, 0xC000007B, -1073741701)     # a DLL not found / the wrong one
 FPS = re.compile(r"\bFPS:\s*([0-9]+(?:\.[0-9]+)?)", re.I)
 SCORE = re.compile(r"\bScore:\s*([0-9]+(?:\.[0-9]+)?)", re.I)
@@ -155,6 +160,14 @@ class GravityMarkWorkload(Workload):
         self.display_name = f"GravityMark ({self.title})"
         self.benchmark_type = "gpu"
         self.license = (LICENSE_KEY, "GravityMark", license_question)   # asked once by app/ui/run_tests.py
+        from app.pro.opencl import amd_targets
+        self._targets = amd_targets
+
+    def _zink(self) -> Optional[str]:
+        """Why OpenGL runs on Zink here, or None."""
+        if self.api != "-opengl" or _os_key(self.platform) != "linux":
+            return None
+        return next((f"{t}: {ZINK_GL[t]}" for t in self._targets() if t in ZINK_GL), None)
 
     def license_ok(self) -> bool:
         return license_accepted(self.data_dir)
@@ -179,7 +192,7 @@ class GravityMarkWorkload(Workload):
         return (str(self.exe) if self.exe else None), "the app's tools folder"
 
     def version(self) -> Optional[str]:
-        return VERSION
+        return VERSION + (" (Zink)" if self._zink() else "")
 
     def describe_command(self) -> Optional[str]:
         if not self.exe:
@@ -191,6 +204,8 @@ class GravityMarkWorkload(Workload):
             return None
         env = dict(os.environ)          # its own libTellusim_x64.so sits next to it (the vendor's scripts do this)
         env["LD_LIBRARY_PATH"] = os.pathsep.join(p for p in (str(self.exe.parent), env.get("LD_LIBRARY_PATH")) if p)
+        if self._zink():
+            env["MESA_LOADER_DRIVER_OVERRIDE"] = "zink"
         return env
 
     def run(self, ctx: RunContext) -> WorkloadResult:
@@ -229,7 +244,9 @@ class GravityMarkWorkload(Workload):
         if fps is None:
             return WorkloadResult(status="invalid", error=why, **common)
         size = DRAWN.search(_read(out))     # "Creating 1920x1080 Vulkan Window": the size it drew at
-        parts = ([("GravityMark", VERSION), ("API", self.title), ("Mode", "full screen, vsync off"),
+        zink = self._zink()
+        parts = ([("GravityMark", VERSION), ("API", self.title),
+                  ("OpenGL driver", f"Mesa Zink ({zink})" if zink else None), ("Mode", "full screen, vsync off"),
                   ("Drawn at", size.group(1) if size else None)] + list(details.items()))
         note = "; ".join(f"{k}: {v}" for k, v in parts if v)
         return WorkloadResult(status="completed", score=round(fps, 2), unit=UNIT, metrics={}, note=note, **common)

@@ -277,3 +277,18 @@ def test_a_crash_says_which_signal(tmp_path, monkeypatch):
     run, _ = _fake(lambda folder, out: None, exit_code=1)
     monkeypatch.setattr(linux_gl, "run_process", run)
     assert w.run(_ctx(tmp_path)).error.startswith("exit code 1 (no OpenGL")
+
+
+def test_gravitymark_opengl_runs_on_zink_on_a_card_whose_opengl_driver_hangs_it(tmp_path):
+    """BC-250 2026-12-15: radeonsi hung the card in GravityMark OpenGL; Zink ran it clean."""
+    from app.pro import gravitymark as gm
+    exe = tmp_path / "GravityMark.x64"
+    exe.write_text("")
+    gl = gm.GravityMarkWorkload("gravitymark_opengl", exe=exe, platform="linux")
+    gl._targets = lambda: ["gfx1013"]
+    assert gl._env()["MESA_LOADER_DRIVER_OVERRIDE"] == "zink" and gl.version().endswith("(Zink)")
+    vk = gm.GravityMarkWorkload("gravitymark_vulkan", exe=exe, platform="linux")
+    vk._targets = lambda: ["gfx1013"]
+    assert "MESA_LOADER_DRIVER_OVERRIDE" not in vk._env() and not vk.version().endswith("(Zink)")
+    gl._targets = lambda: ["gfx1100"]
+    assert "MESA_LOADER_DRIVER_OVERRIDE" not in gl._env()
