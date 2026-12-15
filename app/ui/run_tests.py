@@ -19,8 +19,8 @@ from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSpinBox,
-                               QVBoxLayout, QWidget)
+                               QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+                               QSpinBox, QVBoxLayout, QWidget)
 
 from app.catalog import TestEntry
 from app.games import presets
@@ -158,6 +158,7 @@ class PresetBox(QGroupBox):
             self.setStyleSheet("QGroupBox { border: none; margin: 0; padding: 0; }")
             grid.setContentsMargins(0, 4, 0, 0)
             grid.setVerticalSpacing(4)
+            grid.setColumnStretch(1, 1)             # the lists fill the card
         self.same = QCheckBox("One preset for every game")
         self.same.setChecked(True)
         self.which = QComboBox()
@@ -204,6 +205,11 @@ class PresetBox(QGroupBox):
             label = grey(name) if page else QLabel(name + ":")
             if page:
                 label.setWordWrap(False)                # "Ray tracing" on one line
+                label.setFixedWidth(92)                 # the lists start at one place in every card
+                # owner 2026-12-15: a long choice must not widen the card (cards of one width, no side scrollbar)
+                combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
+                combo.setMinimumContentsLength(6)
+                combo.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
             add(label, combo)
             self.combos[key], self.rows[key] = combo, label
         self.summary = QLabel()

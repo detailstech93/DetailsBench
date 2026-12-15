@@ -9,7 +9,7 @@ from typing import Callable, Dict, List, Optional
 from PySide6.QtCore import QSize, QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QIcon, QPixmap
 from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHeaderView, QLabel, QProgressBar,
-                               QPushButton, QScrollArea,
+                               QPushButton, QScrollArea, QSizePolicy,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from app.catalog import ASSISTED, AUTOMATIC, GROUPS, INSTALLED, MISSING, TYPED_GROUP, TestEntry, counts, minutes_text
@@ -415,6 +415,7 @@ class TestsPage(QWidget):
         self.games_area = QScrollArea()
         self.games_area.setWidgetResizable(True)
         self.games_area.setFrameShape(QFrame.NoFrame)
+        self.games_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)    # owner 2026-12-15: no side slider
         games_body = QWidget()
         games_col = QVBoxLayout(games_body)
         games_col.setContentsMargins(0, 0, 0, 0)
@@ -631,8 +632,8 @@ class TestsPage(QWidget):
                 card.box.setEnabled(False)
             card.set_preset(self.preset_text(e))
             self.items[e.id] = card
-            self.cards_grid.addWidget(card, n // 5, n % 5)
-        for col in range(5):
+            self.cards_grid.addWidget(card, n // CARD_COLUMNS, n % CARD_COLUMNS)
+        for col in range(CARD_COLUMNS):
             self.cards_grid.setColumnStretch(col, 1)
         self._place_settings()
         if self.game_box is not None:
@@ -1107,6 +1108,9 @@ class TestsPage(QWidget):
             self.open_url(e.official_url)
 
 
+CARD_COLUMNS = 3          # owner 2026-12-15: rows of three cards of one width (five games: two rows)
+
+
 class GameCard(QFrame):
     """One game on the Games screen (the approved mock-up): its place and dot, a tick, its state, its name, the
     settings it gets and its last result here; a click shows its settings below. Answers like a list row (flags,
@@ -1117,6 +1121,10 @@ class GameCard(QFrame):
         super().__init__()
         from app.ui import look
         look.mark(self, "card")
+        # owner 2026-12-15: every card one width and one text size (the name bold, not bigger)
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.setMinimumWidth(230)
+        self.setStyleSheet("QLabel, QComboBox, QCheckBox { font-size: 14px; }")
         self.entry_id, self.button, self._run, self._e = e.id, button, run, e
         box = QVBoxLayout(self)
         box.setContentsMargins(14, 12, 14, 12)
@@ -1128,13 +1136,12 @@ class GameCard(QFrame):
         self.box = QCheckBox()               # owner 2026-12-15: the tick picks the game (no amber edge)
         self.box.toggled.connect(lambda *_: changed())
         self.state = look.mark(QLabel(""), "sub")        # where it is in a run (show_marks), as in the mock-up
-        self.state.setStyleSheet("font-size: 12px;")
         top.addWidget(self.dot)
         top.addWidget(self.box)
         top.addWidget(self.state, 1)
         box.addLayout(top)
         name = QLabel(e.name)
-        name.setStyleSheet("font-weight: bold; font-size: 15px;")
+        name.setStyleSheet("font-weight: bold;")
         name.setWordWrap(True)
         name.setToolTip(e.state_reason or "")
         box.addWidget(name)
@@ -1157,8 +1164,7 @@ class GameCard(QFrame):
             self.last.setText('<span style="color:#9BA1A9">Not run on this PC yet</span>')
             return
         value, unit, when = last
-        self.last.setText(f'<span style="font-size:20px; font-weight:bold">{value} {unit}'
-                          f'<span style="color:#9BA1A9"> · {when}</span></span>')
+        self.last.setText(f'<b>{value} {unit}</b><span style="color:#9BA1A9"> · {when}</span>')
 
     def set_settings(self, widget) -> None:
         """The game's own settings inside its card (owner 2026-12-15); the card is not their owner: take_settings
