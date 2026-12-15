@@ -52,7 +52,8 @@ def opencl_text() -> Optional[str]:
         return None
     name = "Mesa Rusticl" if p.driver == "rusticl" else "AMD ROCm"
     where = " in the app's distrobox" if p.prefix else ""
-    return f"{name}{where} ({p.why})" + (f"; {p.blocked}" if p.blocked else "")
+    missing = "; not installed yet: the Install button of an OpenCL test installs it" if p.blocked else ""
+    return f"{name}{where} ({p.why}){missing}"
 
 
 def hardware_rows(hw: Optional[dict], opencl_text: Optional[str] = None) -> dict:

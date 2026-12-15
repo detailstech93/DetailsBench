@@ -436,3 +436,10 @@ def test_rusticl_in_the_box_on_bazzite(tmp_path, monkeypatch):
     r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
     assert r.status == "completed" and seen["command"][:6] == box and stopped == ["geekbench"]
     assert wl.version() == "7 (Rusticl)" and "OpenCL driver: Mesa Rusticl (gfx1013" in r.note
+
+
+def test_bazzite_install_text_says_the_box_not_a_password():
+    t = gb.opencl_install_text(present=lambda: False, family=lambda: "fedora", boxed=lambda: True)
+    assert "in its distrobox" in t and "password" in t and "no password" in t
+    assert "asks for your password" in gb.opencl_install_text(present=lambda: False, family=lambda: "fedora",
+                                                             boxed=lambda: False)

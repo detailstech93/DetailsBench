@@ -191,11 +191,19 @@ def opencl_ready() -> bool:
     return opencl.ready()
 
 
-def opencl_install_text(present=opencl_ready, family=_family) -> str:
+def _boxed() -> bool:
+    from app.install import distrobox
+    return _family() == "fedora" and distrobox.immutable()
+
+
+def opencl_install_text(present=opencl_ready, family=_family, boxed=_boxed) -> str:
     """What the Install button does after unpacking Geekbench on Linux (shown before the owner says Yes)."""
     if present():
         return "An OpenCL driver is already installed."
     package = OPENCL_PACKAGES.get(family() or "")
+    if package and boxed():
+        return (f"Its OpenCL test needs Mesa's OpenCL (Rusticl): the app installs {package} in its distrobox "
+                "(no password, nothing changed on the system) and runs the OpenCL test there.")
     if package:
         return (f"Its OpenCL test needs an OpenCL driver: the app installs {package} (Mesa's OpenCL) with your "
                 "distribution's package manager, and the system asks for your password.")
