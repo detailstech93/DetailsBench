@@ -88,6 +88,12 @@ def main():
         QTimer.singleShot(8000, window.update_flow.at_start)   # a newer version? (at most once a day, can be off)
 
         qt_app.exec()
+        import logging
+        import time
+        left = time.monotonic()         # what still runs after the window (threads, helpers): its time in the log
+        import atexit
+        atexit.register(lambda: logging.getLogger("app").info("Closing: Python ended %.1f s after the window",
+                                                             time.monotonic() - left))
     except Exception as e:
         print(f"Error starting application: {e}")
         import traceback

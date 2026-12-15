@@ -1544,14 +1544,29 @@ class MainWindow(QMainWindow):
         self._scan_worker.start()
 
     def closeEvent(self, event):
-        """Clean shutdown: wait for or cancel workers before closing."""
+        """Clean shutdown: wait for or cancel workers before closing. Each step's time is logged (owner 2026-12-15:
+        the app hung a while on close; the log says which step)."""
+        import time
+        started = last = time.monotonic()
+
+        def took(step: str) -> None:
+            nonlocal last
+            now = time.monotonic()
+            if now - last >= 0.3:
+                logger.info("Closing: %s took %.1f s", step, now - last)
+            last = now
         if hasattr(self, "remote"):
             self.remote.stop()                 # remote start is never left open
+        took("remote page")
         if hasattr(self, "global_stop"):
             self.global_stop.close()           # the stop hotkey goes back to Windows
+        took("stop hotkey")
         self.automation_panel.shutdown()   # emergency stop; only our own child processes end
+        took("tests and helpers")
         end_downloads(self)
+        took("downloads")
         self.frame_panel.shutdown()        # same for a running PresentMon capture
+        took("game panel")
         if self._scan_worker is not None and self._scan_worker.isRunning():
             logger.info("Waiting for scan worker to finish before shutdown...")
             self._scan_worker.wait(5000)
@@ -1569,6 +1584,8 @@ class MainWindow(QMainWindow):
         if self._steam_worker is not None and self._steam_worker.isRunning():
             self._steam_worker.stop()   # ends the confirmation wait; the game keeps running
             self._steam_worker.wait(5000)
+        took("scan / launch / Steam workers")
+        logger.info("Closing: window closed after %.1f s", time.monotonic() - started)
         event.accept()
     
     @Slot(object)
