@@ -4,7 +4,7 @@ row each (name, what it is now, its action), then Session History, Tools and Upd
 from pathlib import Path
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import (QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
+from PySide6.QtWidgets import (QComboBox, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
                                QVBoxLayout, QWidget)
 
 from app.ui import look
@@ -13,6 +13,20 @@ SECTIONS = (("Session History", "Export a session (HTML, JSON, CSV) or back up t
             ("Measure any game (FPS)", "The frame rate of any game or program, also games without a built-in "
                                        "benchmark."),
             ("Updates", "This app's version, check for a newer one, what changed."))
+
+
+OPENCL_CHOICES = (("Automatic", "auto"), ("AMD ROCm", "rocm"), ("Mesa Rusticl", "rusticl"))
+
+
+def opencl_card_shown(platform: str = None, targets=None) -> bool:
+    """Linux with an AMD card the kernel lists (elsewhere the choice does not exist)."""
+    import sys
+    if not (platform or sys.platform).startswith("linux"):
+        return False
+    if targets is None:
+        from app.pro import opencl
+        targets = opencl.amd_targets()
+    return bool(targets)
 
 
 class Section(QFrame):
@@ -116,6 +130,26 @@ class AdvancedPage(QScrollArea):
         row.addWidget(change, 0, Qt.AlignRight)
         col.addWidget(ai)
 
+        self.opencl_box = None
+        if opencl_card_shown():         # owner 2026-12-15: the OpenCL driver of an AMD card, chosen by hand too
+            card2 = look.mark(QFrame(), "card")
+            row = QHBoxLayout(card2)
+            row.setContentsMargins(18, 14, 18, 14)
+            words = QVBoxLayout()
+            name = QLabel("OpenCL driver (AMD card)")
+            name.setStyleSheet("font-weight: bold; font-size: 15px;")
+            words.addWidget(name)
+            self.opencl_text = look.mark(QLabel(""), "sub")
+            self.opencl_text.setWordWrap(True)
+            words.addWidget(self.opencl_text)
+            row.addLayout(words, 1)
+            self.opencl_box = QComboBox()
+            for label, value in OPENCL_CHOICES:
+                self.opencl_box.addItem(label, value)
+            self.opencl_box.activated.connect(lambda i: self._set_opencl(self.opencl_box.itemData(i)))
+            row.addWidget(self.opencl_box, 0, Qt.AlignRight)
+            col.addWidget(card2)
+
         self.sections = {}
         for name, sub in SECTIONS:
             section = Section(name, sub, self.toggle)
@@ -179,6 +213,7 @@ class AdvancedPage(QScrollArea):
         self.values["Devices"].setText("Give a device a name")
         for name in ("Waiting on this PC", "Earlier sessions"):
             self.buttons[name].setEnabled(folder is not None)
+        self._fill_opencl(data)
         try:
             from app.ai import model_set
             total, own = len(model_set.all_models(data)), len(model_set.custom_models(data))
@@ -186,6 +221,24 @@ class AdvancedPage(QScrollArea):
                                  f"{own} of yours.")
         except Exception:
             self.ai_text.setText("The models measured as their own AI tests.")
+
+    def _set_opencl(self, value: str):
+        from app.paths import save_setting
+        from app.pro import opencl
+        save_setting(Path(self.library.data_dir()), opencl.CHOICE_KEY, value)
+        self.fill()
+
+    def _fill_opencl(self, data: Path):
+        if self.opencl_box is None:
+            return
+        from app.paths import load_settings
+        from app.pro import opencl
+        settings = load_settings(data)[0]
+        value = settings.get(opencl.CHOICE_KEY) if settings.get(opencl.CHOICE_KEY) in ("rocm", "rusticl") else "auto"
+        self.opencl_box.setCurrentIndex(max(0, self.opencl_box.findData(value)))
+        driver, why = opencl.decide(settings, opencl.amd_targets())
+        self.opencl_text.setText(f"Now: {'Mesa Rusticl' if driver == 'rusticl' else 'AMD ROCm'} ({why}). "
+                                 "Automatic: ROCm only on cards on AMD's list that never hung here.")
 
     def showEvent(self, event):
         super().showEvent(event)
