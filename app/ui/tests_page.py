@@ -47,6 +47,7 @@ class RunState:
     share: Optional[float] = None   # a download: the part done (0..1), with no runs
     marks: Optional[Dict[str, str]] = None  # a plan: test id -> running / ok / failed / skipped (the dots)
     order: Optional[List[str]] = None       # a plan: the tests in the order they run (the number in each dot)
+    warmups: int = 0                # of total: runs that are not counted (owner 2026-12-15: "1 of 9" read as 7 runs)
 
 
 def with_install_dot(state: RunState, test_id: Optional[str], queued: List[str] = ()) -> RunState:
@@ -94,7 +95,8 @@ def progress_line(state: RunState) -> str:
     """The mock-up's line: "Running Blender... run 2 of 3 · test 3 of 8"."""
     bits = [state.text]
     if state.total:
-        bits.append(f"run {min(state.done + 1, state.total)} of {state.total}")
+        bits.append(f"run {min(state.done + 1, state.total)} of {state.total}"
+                    + (f" ({state.warmups} of them warmups, not counted)" if state.warmups else ""))
     order, marks = state.order or [], state.marks or {}
     now = next((n for n, t in enumerate(order, 1) if marks.get(t) == "running"), None)
     if now and len(order) > 1:

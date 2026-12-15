@@ -390,8 +390,8 @@ class AutomationPanel(QGroupBox):
                                        journal=plan_journal.PlanJournal(self.journal_path()), **resume)
         self.worker.progress.connect(self._on_progress)
         runner = self.worker.runner
-        self.step = (0, sum((s[0].workload.id, s[1], s[2]) not in runner.done for s in runner._schedule()),
-                     "Starting...")
+        left = [s for s in runner._schedule() if (s[0].workload.id, s[1], s[2]) not in runner.done]
+        self.step, self.step_warmups = (0, len(left), "Starting..."), sum(1 for s in left if s[2])
         self.worker.step.connect(self._on_step)
         self.worker.screenshot_requested.connect(self._on_screenshot_requested)
         self.worker.long_asked.connect(self._on_long_asked)
@@ -647,6 +647,7 @@ class AutomationPanel(QGroupBox):
                 logger.exception("Could not store the queued tests in the session manifest")
             done, total, text = self.step
             self.step = (done, total + sum(item.repetitions + item.warmup_runs for item in taken), text)
+            self.step_warmups = getattr(self, "step_warmups", 0) + sum(item.warmup_runs for item in taken)
         return back + [item.workload.display_name for item in taken], refused
 
     def run_progress(self):

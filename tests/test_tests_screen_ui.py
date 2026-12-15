@@ -1073,6 +1073,8 @@ def test_the_run_line_and_a_games_last_result_read_as_in_the_mock_up():
                      order=["a", "b", "c", "d", "e", "f", "g", "h"])
     assert progress_line(state) == "Running Blender... · run 2 of 3 · test 3 of 8"
     assert progress_line(RunState(True, 0, None, "Downloading")) == "Downloading"
+    # owner 2026-12-15: 1 stress run + 2 AI models x 3 runs = 7, shown as "of 9" (the 2 warmups)
+    assert progress_line(RunState(True, 0, 9, "Stress", warmups=2)) == "Stress · run 1 of 9 (2 of them warmups, not counted)"
     assert last_result(None, "rdr2") is None                    # no database: no result shown, no error
 
 
