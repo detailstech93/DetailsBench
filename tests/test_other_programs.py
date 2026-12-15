@@ -130,7 +130,8 @@ def test_on_linux_the_game_is_what_steam_launched_not_another_program():
     reads = iter([{pid: (n, 0.0) for pid, n in names.items()}, {pid: (n, 2.0) for pid, n in names.items()}])
     clock = iter([0.0, 1.0, 1.0])
     src = OtherProgramsSource(psutil_module=Ps(), times=lambda: next(reads), foreground=lambda: None, own_pid=10,
-                              clock=lambda: next(clock), platform_name="linux")
+                              clock=lambda: next(clock), platform_name="linux",
+                              box_id=lambda: "")
     src.available()
     # 4 cores over 1 s: firefox and kswapd0 2 s each = 50% each; the game, its Wine and its NTFS reads are the test
     assert src.read() == {"cpu_other": (100.0, "%"), "cpu_other_firefox": (50.0, "%"), "cpu_other_kswapd0": (50.0, "%")}
@@ -146,3 +147,19 @@ def test_a_stress_test_is_never_run_again_its_other_programs_are_information():
     assert busy_runs(export, "stress_memory", stress=True)[0].startswith("run 2: 14% (chrome.exe 9%")
     top = _header_section(export)
     assert "Run again" not in top and "Other programs during" in top and "(information;" in top
+
+
+def test_a_test_in_the_apps_distrobox_is_the_test_not_another_program():
+    """BC-250 2026-12-15: glmark2 ran in the app's box under podman's conmon, was flagged as another program (graphics
+    card 42%) and every run said "Run again"."""
+    names = {10: "python", 40: "glmark2-wayland", 70: "firefox"}
+    reads = iter([{pid: (n, 0.0) for pid, n in names.items()}, {pid: (n, 2.0) for pid, n in names.items()}])
+    clock = iter([0.0, 1.0, 1.0])
+    asked = []
+    src = OtherProgramsSource(psutil_module=FakePs(), times=lambda: next(reads), foreground=lambda: None, own_pid=10,
+                              clock=lambda: next(clock), platform_name="linux",
+                              box_id=lambda: asked.append(1) or "abc", in_box=lambda pid, box: pid == 40 and box == "abc")
+    src._game_roots = lambda: set()
+    src.available()
+    assert src.read() == {"cpu_other": (50.0, "%"), "cpu_other_firefox": (50.0, "%")}
+    assert 40 in src._test and asked == [1]

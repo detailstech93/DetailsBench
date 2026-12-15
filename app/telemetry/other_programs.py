@@ -77,6 +77,30 @@ def _foreground_pid() -> Optional[int]:
 
 # Linux: part of a Proton game though not under its launch: the prefix's Wine server, and ntfs-3g serving the game's
 # files from an NTFS drive (Fedora 2026-11-20: mount.ntfs 2% in every game run; Windows reads NTFS in its kernel)
+def _box_id() -> str:
+    """The app's distrobox container id ("" when there is none): its programs run under conmon, not under this app."""
+    import shutil
+    import subprocess
+    from app.install.distrobox import BOX
+    podman = shutil.which("podman")
+    if not podman:
+        return ""
+    try:
+        out = subprocess.run([podman, "container", "inspect", "--format", "{{.Id}}", BOX], capture_output=True,
+                             text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    return out.stdout.strip() if out.returncode == 0 else ""
+
+
+def _in_box(pid: int, box_id: str) -> bool:
+    try:
+        with open(f"/proc/{pid}/cgroup", encoding="utf-8") as f:
+            return f"libpod-{box_id}" in f.read()
+    except OSError:
+        return False
+
+
 LINUX_GAME_HELPERS = ("wineserver", "mount.ntfs", "ntfs-3g")
 ROOTS_EVERY_SECONDS = 10.0          # Steam's launch of a game is looked for this often, not on every read
 
@@ -116,7 +140,8 @@ class OtherProgramsSource:
 
     def __init__(self, psutil_module=None, times: Optional[Callable[[], Times]] = None,
                  foreground: Callable[[], Optional[int]] = _foreground_pid, own_pid: Optional[int] = None,
-                 clock: Callable[[], float] = time.monotonic, platform_name: str = sys.platform):
+                 clock: Callable[[], float] = time.monotonic, platform_name: str = sys.platform,
+                 box_id: Optional[Callable[[], str]] = None, in_box: Callable[[int, str], bool] = _in_box):
         if psutil_module is None:
             import psutil as psutil_module
         self.ps = psutil_module
@@ -128,6 +153,10 @@ class OtherProgramsSource:
         self.own_pid = own_pid or os.getpid()
         self.cores = max(1, self.ps.cpu_count() or 1)
         self._last: Optional[Tuple[float, Times]] = None
+        # BC-250 2026-12-15: glmark2 in the app's distrobox was flagged as another program (graphics card 42%, every
+        # run "Run again"): a test started in the box runs under podman's conmon, not as this app's child.
+        # shortcut: anything else running in the app's own box during a test counts as the test too; only the app uses it
+        self._box_id, self._box, self.in_box = (box_id or _box_id) if self.linux else None, None, in_box
 
     def available(self):
         self._last = (self.clock(), self.times())         # the first read only starts the measurement
@@ -165,13 +194,21 @@ class OtherProgramsSource:
                 pass
         return pids
 
+    def _box_pids(self, pids) -> Set[int]:
+        if not self._box_id:
+            return set()
+        if self._box is None:
+            self._box = self._box_id() or ""              # asked once per run
+        return {p for p in pids if self._box and self.in_box(p, self._box)}
+
     def read(self):
         now, times = self.clock(), self.times()
         last, self._last = self._last, (now, times)
         if last is None or now - last[0] <= 0:
             return {}
         span = (now - last[0]) * self.cores
-        test = self._test = self._test_pids()      # kept for the GPU share of the same sample
+        test = self._test_pids()
+        test = self._test = test | self._box_pids(set(times) - test)     # kept for the GPU share of the same sample
         total, named = 0.0, {}
         for pid, (name, used) in times.items():
             before = last[1].get(pid)
