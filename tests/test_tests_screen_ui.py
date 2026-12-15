@@ -1026,6 +1026,15 @@ def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
                     presets.GamePreset(quality="high"))
     page.set_game_box(box)
     assert card.preset.text() == "High"
+    # owner 2026-12-15: FSR chosen, this game (SOTTR) has none: unticked at once and says why; back when changed back
+    box.combos["mode"].setCurrentIndex(box.combos["mode"].findData("upscaling"))
+    box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("dlss"))
+    box.all_preset = presets.GamePreset(quality="high", upscaler="fsr")
+    page.refresh_presets()
+    assert not card.box.isChecked() and not card.box.isEnabled() and card.preset.text() == "Not in this game: FSR"
+    box.all_preset = presets.GamePreset(quality="high")
+    page.refresh_presets()
+    assert card.box.isChecked() and card.box.isEnabled() and card.preset.text() == "High"
     profile = SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0)
     window = QWidget()
     window.tests_page = page

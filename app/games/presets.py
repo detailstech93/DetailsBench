@@ -377,6 +377,19 @@ def game_values(app_id, offered: Optional[Dict[str, list]], choice: str, candida
     return out
 
 
+def missing(app_id, offered: Optional[Dict[str, list]], preset: GamePreset) -> List[str]:
+    """The chosen values this game does not have (owner 2026-12-15: FSR chosen for all the games, SOTTR has none):
+    its card is unticked so it is plain it would not run so. "Off" and the upscaler's mode never count."""
+    out = []
+    for choice, value in preset.chosen().items():
+        if value == "off" or choice == "upscaler_mode":
+            continue
+        found = game_values(app_id, offered, choice, [value])
+        if not found or value not in found:
+            out.append(LABELS.get(value, value))
+    return out
+
+
 def summary_lines(app_id, game_name: str, preset: GamePreset, offered: Optional[Dict[str, list]],
                   problem: Optional[str] = None) -> List[str]:
     """Plain lines for the dialog: what will be set and what will not, for one game."""

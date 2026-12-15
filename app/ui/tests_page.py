@@ -631,6 +631,8 @@ class TestsPage(QWidget):
             self.cards_grid.addWidget(card, n // 5, n % 5)
         for col in range(5):
             self.cards_grid.setColumnStretch(col, 1)
+        if self.game_box is not None:
+            self.refresh_presets()
         self.show_marks(self.marks)
         self._sync_run_buttons()
 
@@ -674,10 +676,31 @@ class TestsPage(QWidget):
         return " · ".join(bits) or "the game's own settings"
 
     def refresh_presets(self):
+        from app.ui.run_tests import game_of
+        unticked = self.__dict__.setdefault("_unticked_for_preset", set())
         for test_id, item in self.items.items():
             e = self.entry(test_id)
-            if isinstance(item, GameCard) and e is not None:
-                item.set_preset(self.preset_text(e))
+            if not (isinstance(item, GameCard) and e is not None):
+                continue
+            g = game_of(e) if self.game_box is not None else None
+            lacks = self.game_box.missing(g[0]) if g and hasattr(self.game_box, "missing") else []
+            runnable = e.can_run() and not e.waits_for_typed_score()
+            if lacks and runnable:
+                # owner 2026-12-15: a game without the chosen setting is unticked at once, so it is plain it will
+                # not run; ticked again when the setting is changed back
+                if item.checkState(0) == Qt.Checked:
+                    unticked.add(test_id)
+                item.setCheckState(0, Qt.Unchecked)
+                item.box.setEnabled(False)
+                item.set_preset("Not in this game: " + ", ".join(lacks))
+                continue
+            if runnable and not item.box.isEnabled():
+                item.box.setEnabled(True)
+                if test_id in unticked:
+                    item.setCheckState(0, Qt.Checked)
+            unticked.discard(test_id)
+            item.set_preset(self.preset_text(e))
+        self.update_run_button()
 
     def button_of(self, item):
         """The row's action button (Run / Install / Queue next / Skip...), of a list row or a game card."""

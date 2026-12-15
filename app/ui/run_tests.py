@@ -352,6 +352,13 @@ class PresetBox(QGroupBox):
             return self.all_preset
         return self.per_game[self.games[0][0]]
 
+    def missing(self, app_id: str) -> List[str]:
+        """What this game lacks of its chosen preset (empty: it has all of it)."""
+        chosen = self.presets().get(app_id)
+        if chosen is None:
+            return []
+        return presets.missing(app_id, (self.offered.get(app_id) or (None, None))[0], chosen)
+
     def presets(self) -> Dict[str, "presets.GamePreset"]:
         """{app id: its preset}."""
         if self.same.isChecked() or len(self.games) <= 1:
