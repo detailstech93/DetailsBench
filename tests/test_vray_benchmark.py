@@ -254,3 +254,10 @@ def test_gpu_tests_are_hidden_on_a_pc_with_no_nvidia_card():
         assert vb.VRayBenchmarkWorkload(test_id, gpus=both).system_blocks() is None
         assert vb.VRayBenchmarkWorkload(test_id, gpus=lambda: []).system_blocks() is None   # not read: shown
     assert vb.VRayBenchmarkWorkload("vray_benchmark", gpus=radeon).system_blocks() is None   # the CPU test stays
+
+
+def test_v_ray_gpu_is_hidden_on_an_amd_only_linux_pc():
+    """BC-250 2026-12-15: the lspci name was not read on Linux, so V-Ray CUDA and RTX were offered and skipped."""
+    from app.pro import vray_benchmark as v
+    wl = v.VRayBenchmarkWorkload("vray_benchmark_gpu", gpus=lambda: ["Advanced Micro Devices, Inc. [AMD/ATI] Cyan Skillfish [BC-250]"])
+    assert "NVIDIA cards only" in wl.system_blocks()

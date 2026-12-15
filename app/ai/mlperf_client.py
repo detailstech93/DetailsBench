@@ -64,10 +64,12 @@ def mlperf_path(env: Optional[Mapping[str, str]] = None, data_dir: Optional[Path
 
 
 def gpu_names() -> List[str]:
-    """This PC's display adapters, read once (Windows)."""
+    """This PC's display adapters, read once (Windows; Linux: nvidia-smi / lspci; BC-250 2026-12-15: none were read
+    there, so V-Ray GPU stayed offered on an AMD-only PC and skipped)."""
     if not _GPUS:
-        from app.system_info import get_gpu_names
-        _GPUS.append(get_gpu_names())
+        import sys
+        from app.system_info import _linux_gpus, get_gpu_names
+        _GPUS.append(_linux_gpus() if sys.platform.startswith("linux") else get_gpu_names())
     return list(_GPUS[0] or [])
 
 
