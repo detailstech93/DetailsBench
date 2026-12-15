@@ -619,7 +619,8 @@ class TestsPage(QWidget):
         self._clear_cards()
         self.items.clear()
         for n, e in enumerate(self.visible_entries()):
-            card = GameCard(e, self._action_button(e) if e.can_run() else None, self.update_run_button,
+            card = GameCard(e, self._action_button(e) if e.can_run() else None,
+                            lambda: (self.update_run_button(), self.ticks_changed()),
                             self.request_run, self.pick_game)
             card.set_last(self.last_result(e.id))
             if e.can_run() and not e.waits_for_typed_score():
@@ -675,7 +676,35 @@ class TestsPage(QWidget):
         bits = [presets.LABELS.get(v, v) for v in (mine.quality, mine.resolution) if v and v != presets.KEEP]
         return " · ".join(bits) or "the game's own settings"
 
+    def _ticked_games(self) -> List[str]:
+        from app.ui.run_tests import game_of
+        out = []
+        for test_id, item in self.items.items():
+            e = self.entry(test_id)
+            g = game_of(e) if isinstance(item, GameCard) and e is not None else None
+            if g and item.checkState(0) == Qt.Checked:
+                out.append(g[0])
+        return out
+
+    def ticks_changed(self):
+        """A game card ticked or unticked: the settings below follow the ticked games."""
+        if not getattr(self, "_refreshing", False) and self.game_box is not None:
+            self.refresh_presets()
+
     def refresh_presets(self):
+        self._refreshing = True
+        try:
+            box = self.game_box
+            if box is not None and hasattr(box, "set_ticked"):
+                box.set_ticked(self._ticked_games())
+            self._mark_missing()
+            if box is not None and hasattr(box, "set_ticked"):
+                box.set_ticked(self._ticked_games())        # a game unticked now: the lists follow the rest
+        finally:
+            self._refreshing = False
+        self.update_run_button()
+
+    def _mark_missing(self):
         from app.ui.run_tests import game_of
         unticked = self.__dict__.setdefault("_unticked_for_preset", set())
         for test_id, item in self.items.items():
@@ -700,7 +729,6 @@ class TestsPage(QWidget):
                     item.setCheckState(0, Qt.Checked)
             unticked.discard(test_id)
             item.set_preset(self.preset_text(e))
-        self.update_run_button()
 
     def button_of(self, item):
         """The row's action button (Run / Install / Queue next / Skip...), of a list row or a game card."""

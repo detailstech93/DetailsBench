@@ -213,6 +213,8 @@ class PresetBox(QGroupBox):
     def _allowed(self, choice: str, candidates: List[str]) -> Optional[List[str]]:
         """The candidates the shown game(s) have (any of them for one preset); None: none has the setting."""
         ids = [a for a, _ in self.games] if self._one() else [self.which.currentData()]
+        if self._one() and getattr(self, "ticked", None):
+            ids = list(self.ticked)     # owner 2026-12-15: one game ticked shows its own options; several, theirs
         if not [a for a in ids if a is not None]:
             return list(candidates)
         found = [presets.game_values(a, (self.offered.get(a) or (None, None))[0], choice, candidates)
@@ -318,7 +320,9 @@ class PresetBox(QGroupBox):
     def _target_changed(self, *_):
         one = self._one()
         self.which.setEnabled(not one)
-        laid = self.page and len(self.games) > 1    # both are laid out only on the Games screen with 2+ games
+        ticked = getattr(self, "ticked", None)
+        # both are laid out only on the Games screen with 2+ games (2+ ticked, when the screen says which)
+        laid = self.page and len(self.games) > 1 and (ticked is None or len(ticked) >= 2)
         self.same_note.setVisible(one and laid)
         self.pills_row.setVisible(not one and laid)
         for i, pill in enumerate(self.pills):
@@ -351,6 +355,22 @@ class PresetBox(QGroupBox):
         if self.same.isChecked() or len(self.games) <= 1:
             return self.all_preset
         return self.per_game[self.games[0][0]]
+
+    def set_ticked(self, ids: List[str]) -> None:
+        """The games ticked on the Games screen: the lists follow them (none ticked: every game's)."""
+        known = {a for a, _ in self.games}
+        ids = [a for a in ids if a in known]
+        if ids == getattr(self, "ticked", None):
+            return
+        self.ticked = ids
+        if self.page and len(self.games) > 1:
+            # owner 2026-12-15: "One preset for every game" only when several games are ticked
+            self.same.setVisible(len(ids) >= 2)
+        if len(ids) == 1 and self.which.findData(ids[0]) >= 0:
+            self.which.blockSignals(True)
+            self.which.setCurrentIndex(self.which.findData(ids[0]))     # one game ticked: its own settings
+            self.which.blockSignals(False)
+        self._target_changed()
 
     def missing(self, app_id: str) -> List[str]:
         """What this game lacks of its chosen preset (empty: it has all of it)."""

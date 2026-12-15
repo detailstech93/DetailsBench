@@ -1172,3 +1172,29 @@ def test_the_bar_counts_the_rest_check_not_the_last_runs_end():
     tick(15)
     assert page.progress_bar.value() == 50
     rest_done(window)
+
+
+def test_the_game_settings_follow_the_ticked_games(qapp):
+    """Owner 2026-12-15: one game ticked shows only its own options (no 'One preset for every game'); two ticked show
+    both games' options, and a value one of them lacks unticks it at once."""
+    from app.games import presets
+    from app.ui.run_tests import PresetBox
+    page = TestsPage()
+    sottr = entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "SOTTR"})
+    cp = entry("steam_1091500", group="game", source="steam", ref={"app_id": "1091500", "name": "Cyberpunk"})
+    page.set_entries([sottr, cp])
+    page.set_section("games")
+    box = PresetBox([("750920", "SOTTR"), ("1091500", "Cyberpunk")], {"750920": (None, None), "1091500": (None, None)},
+                    presets.GamePreset(), "NVIDIA GeForce RTX 4090", page=True)
+    page.set_game_box(box)
+    page.set_checked("steam_750920")
+    ups = lambda: [box.combos["upscaler"].itemData(i) for i in range(box.combos["upscaler"].count())]
+    box.combos["mode"].setCurrentIndex(box.combos["mode"].findData("upscaling"))
+    assert box.ticked == ["750920"] and box.same.isHidden() and ups() == ["dlss"]
+    page.items["steam_1091500"].setCheckState(0, Qt.Checked)
+    assert sorted(box.ticked) == ["1091500", "750920"] and not box.same.isHidden() and "fsr" in ups()
+    box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("fsr"))
+    card = page.items["steam_750920"]
+    assert not card.box.isChecked() and card.preset.text() == "Not in this game: FSR"
+    page.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
