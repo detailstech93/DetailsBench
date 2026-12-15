@@ -611,6 +611,8 @@ class TestsPage(QWidget):
     def _clear_cards(self):
         while self.cards_grid.count():
             w = self.cards_grid.takeAt(0).widget()
+            if isinstance(w, GameCard):
+                w.take_settings()           # the settings outlive the card: the next one gets them
             if w is not None:
                 w.hide()
                 w.deleteLater()
@@ -621,7 +623,7 @@ class TestsPage(QWidget):
         for n, e in enumerate(self.visible_entries()):
             card = GameCard(e, self._action_button(e) if e.can_run() else None,
                             lambda: (self.update_run_button(), self.ticks_changed()),
-                            self.request_run, self.pick_game)
+                            self.request_run)
             card.set_last(self.last_result(e.id))
             if e.can_run() and not e.waits_for_typed_score():
                 card.setCheckState(0, Qt.Checked if e.id in keep else Qt.Unchecked)
@@ -632,49 +634,41 @@ class TestsPage(QWidget):
             self.cards_grid.addWidget(card, n // 5, n % 5)
         for col in range(5):
             self.cards_grid.setColumnStretch(col, 1)
+        self._place_settings()
         if self.game_box is not None:
             self.refresh_presets()
         self.show_marks(self.marks)
         self._sync_run_buttons()
 
-    def pick_game(self, test_id: str) -> None:
-        """A click on a game card (the approved mock-up): the card is marked and its settings show below."""
-        for tid, item in self.items.items():
-            if isinstance(item, GameCard):
-                item.set_picked(tid == test_id)
-        e = self.entry(test_id)
-        if self.game_box is not None and e is not None:
-            from app.ui.run_tests import game_of
-            g = game_of(e)
-            index = self.game_box.which.findData(g[0]) if g else -1
-            if index >= 0:
-                self.game_box.which.setCurrentIndex(index)
+    def _place_settings(self) -> None:
+        """Each game card gets its game's own settings (owner 2026-12-15)."""
+        from app.ui.run_tests import game_of
+        for test_id, item in self.items.items():
+            e = self.entry(test_id)
+            if isinstance(item, GameCard) and e is not None:
+                g = game_of(e)
+                box = self.game_box.box(g[0]) if self.game_box is not None and g else None
+                item.set_settings(box)
 
     def set_game_box(self, box) -> None:
         """The game settings shown under the cards (a PresetBox for the installed games); a run of games takes
         them, so the run dialog does not ask again."""
+        for item in self.items.values():
+            if isinstance(item, GameCard):
+                item.take_settings()
         if self.game_box is not None:
-            self.game_box.hide()
-            self.game_box.deleteLater()
+            for old in self.game_box.boxes.values():
+                old.deleteLater()
         self.game_box = box
         if box is not None:
-            self.game_box_holder.addWidget(box)
-            for combo in box.combos.values():
-                combo.currentIndexChanged.connect(lambda *_: self.refresh_presets())
-            box.same.toggled.connect(lambda *_: self.refresh_presets())
+            for one in box.boxes.values():
+                for combo in one.combos.values():
+                    combo.currentIndexChanged.connect(lambda *_: self.refresh_presets())
+        self._place_settings()
         self.refresh_presets()
 
     def preset_text(self, e: TestEntry) -> str:
-        if self.game_box is None:
-            return ""
-        from app.ui.run_tests import game_of
-        g = game_of(e)
-        mine = self.game_box.presets().get(g[0]) if g else None
-        if mine is None:
-            return ""
-        from app.games import presets
-        bits = [presets.LABELS.get(v, v) for v in (mine.quality, mine.resolution) if v and v != presets.KEEP]
-        return " · ".join(bits) or "the game's own settings"
+        return ""                           # owner 2026-12-15: the card shows its settings themselves
 
     def _ticked_games(self) -> List[str]:
         from app.ui.run_tests import game_of
@@ -694,17 +688,7 @@ class TestsPage(QWidget):
     def refresh_presets(self):
         self._refreshing = True
         try:
-            box = self.game_box
-            if box is not None and hasattr(box, "set_ticked"):
-                ticked = self._ticked_games()
-                box.set_ticked(ticked)
-                new = [g for g in ticked if g not in getattr(self, "_ticked_before", [])]
-                if new and hasattr(box, "fit"):
-                    box.fit(ticked)             # a game just ticked: the nearest level all of them have
             self._mark_missing()
-            if box is not None and hasattr(box, "set_ticked"):
-                box.set_ticked(self._ticked_games())        # a game unticked now: the lists follow the rest
-            self._ticked_before = self._ticked_games()
         finally:
             self._refreshing = False
         self.update_run_button()
@@ -1129,12 +1113,11 @@ class GameCard(QFrame):
     checkState, setIcon...), so the run line, the dots and Queue next work on it unchanged."""
 
     def __init__(self, e: TestEntry, button: Optional[QPushButton], changed: Callable[[], None],
-                 run: Callable[[list], None], picked: Optional[Callable[[str], None]] = None):
+                 run: Callable[[list], None]):
         super().__init__()
         from app.ui import look
         look.mark(self, "card")
-        self.entry_id, self.button, self._run, self._e, self._picked = e.id, button, run, e, picked
-        self.setCursor(Qt.PointingHandCursor)
+        self.entry_id, self.button, self._run, self._e = e.id, button, run, e
         box = QVBoxLayout(self)
         box.setContentsMargins(14, 12, 14, 12)
         box.setSpacing(6)
@@ -1142,9 +1125,7 @@ class GameCard(QFrame):
         self.dot = QLabel()
         self.dot.setFixedSize(38, 16)
         self.dot.setVisible(False)          # only in a run (place and dot); else the tick starts the row
-        self.box = QCheckBox()
-        self.box.setVisible(False)          # owner 2026-12-15: a click on the card picks it; picked = amber edge
-        self.box.toggled.connect(self._show_chosen)
+        self.box = QCheckBox()               # owner 2026-12-15: the tick picks the game (no amber edge)
         self.box.toggled.connect(lambda *_: changed())
         self.state = look.mark(QLabel(""), "sub")        # where it is in a run (show_marks), as in the mock-up
         self.state.setStyleSheet("font-size: 12px;")
@@ -1162,6 +1143,8 @@ class GameCard(QFrame):
         self.last = QLabel("")
         self.last.setTextFormat(Qt.RichText)
         box.addWidget(self.last)
+        self.settings_at = box.count()      # the game's own settings go here (set_settings)
+        self.settings = None
         box.addStretch(1)
         if button is not None:
             button.setProperty("look", "small")
@@ -1177,22 +1160,21 @@ class GameCard(QFrame):
         self.last.setText(f'<span style="font-size:20px; font-weight:bold">{value} {unit}'
                           f'<span style="color:#9BA1A9"> · {when}</span></span>')
 
-    def set_picked(self, picked: bool) -> None:
-        from app.ui import look
-        self.setProperty("picked", picked)
-        look.restyle(self)
+    def set_settings(self, widget) -> None:
+        """The game's own settings inside its card (owner 2026-12-15); the card is not their owner: take_settings
+        gives them back before the card goes."""
+        self.take_settings()
+        if widget is not None:
+            self.layout().insertWidget(self.settings_at, widget)
+            widget.show()
+        self.settings = widget
 
-    def _show_chosen(self, chosen: bool) -> None:
-        from app.ui import look
-        self.setProperty("chosen", chosen)
-        look.restyle(self)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.LeftButton and self.box.isEnabled():
-            self.box.toggle()               # the card itself is the tick
-        if self._picked is not None:
-            self._picked(self.entry_id)
-        super().mousePressEvent(event)
+    def take_settings(self) -> None:
+        if self.settings is not None:
+            self.layout().removeWidget(self.settings)
+            self.settings.hide()
+            self.settings.setParent(None)
+            self.settings = None
 
     # ---- the list-row answers the screen uses ----------------------------------------------------------------
     def flags(self):

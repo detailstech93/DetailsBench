@@ -725,7 +725,7 @@ class MainWindow(QMainWindow):
         """The game settings on the Games screen (owner, plan 4.3), for the installed games; built again only when
         that list changes, so what was chosen stays."""
         from app.games import presets
-        from app.ui.run_tests import PresetBox, game_of, last_preset, read_offered
+        from app.ui.run_tests import GameSettings, game_of, game_presets, read_offered
         games = [g for g in (game_of(e) for e in entries if e.group == "game" and e.can_run()) if g]
         if games == getattr(self, "_game_box_games", None):
             return
@@ -735,7 +735,7 @@ class MainWindow(QMainWindow):
             try:
                 data_dir = self.frame_panel.data_dir
                 gpu = presets.main_gpu(str((self.system_info or {}).get("gpu_name") or "").split(", "))
-                box = PresetBox(games, read_offered(games, data_dir), last_preset(data_dir), gpu, page=True)
+                box = GameSettings(games, read_offered(games, data_dir), game_presets(data_dir, games), gpu)
             except Exception:
                 logger.exception("Could not read the games' settings")
         from app.ui.tests_page import last_result

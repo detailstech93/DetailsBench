@@ -1010,7 +1010,7 @@ def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
     does not ask them again."""
     from types import SimpleNamespace
     from app.games import presets
-    from app.ui.run_tests import PresetBox, RunTestsDialog
+    from app.ui.run_tests import GameSettings, RunTestsDialog
     from app.ui.tests_page import GameCard
     page = TestsPage()
     game = entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "Game One"})
@@ -1022,20 +1022,10 @@ def test_games_are_cards_and_the_run_takes_the_screens_game_settings(qapp):
     assert page.selected_ids() == ["steam_750920"] and page.run_btn.text() == "Run selected (1)..."
     page.show_marks({"steam_750920": "queued"}, ["steam_750920"])
     assert not card.dot.pixmap().isNull() and "1 in the run" in card.dot.toolTip()
-    box = PresetBox([("750920", "Game One")], {"750920": (None, None)},
-                    presets.GamePreset(quality="high"))
+    box = GameSettings([("750920", "Game One")], {"750920": (None, None)},
+                       {"750920": presets.GamePreset(quality="high")})
     page.set_game_box(box)
-    assert card.preset.text() == "High"
-    # owner 2026-12-15: FSR chosen, this game (SOTTR) has none: unticked at once and says why; back when changed back
-    box.combos["mode"].setCurrentIndex(box.combos["mode"].findData("upscaling"))
-    box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("dlss"))
-    box.all_preset = presets.GamePreset(quality="high", upscaler="fsr")
-    page.refresh_presets()
-    # still tickable (owner 2026-12-15: with SOTTR's Highest chosen no other game could be ticked)
-    assert not card.box.isChecked() and card.box.isEnabled() and card.preset.text() == "Not in this game: FSR"
-    box.all_preset = presets.GamePreset(quality="high")
-    page.refresh_presets()
-    assert card.box.isChecked() and card.box.isEnabled() and card.preset.text() == "High"
+    assert card.settings is box.box("750920") and card.box.isChecked()      # its settings inside its own card
     profile = SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0)
     window = QWidget()
     window.tests_page = page
@@ -1175,93 +1165,69 @@ def test_the_bar_counts_the_rest_check_not_the_last_runs_end():
     rest_done(window)
 
 
-def test_the_game_settings_follow_the_ticked_games(qapp):
-    """Owner 2026-12-15: one game ticked shows only its own options (no 'One preset for every game'); two ticked show
-    both games' options, and a value one of them lacks unticks it at once."""
-    from app.games import presets
-    from app.ui.run_tests import PresetBox
+def test_each_game_card_holds_its_own_settings(qapp):
+    """Owner 2026-12-15: each game's settings inside its own card, in its own names (SOTTR's Highest, Cyberpunk's
+    Ultra); a list changes the settings only, the tick box alone picks the game."""
+    from app.games import shadow_tomb_raider as sotr
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import GameSettings
     page = TestsPage()
-    sottr = entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "SOTTR"})
-    cp = entry("steam_1091500", group="game", source="steam", ref={"app_id": "1091500", "name": "Cyberpunk"})
-    page.set_entries([sottr, cp])
+    games = [entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "SOTTR"}),
+             entry("steam_1091500", group="game", source="steam", ref={"app_id": "1091500", "name": "Cyberpunk"})]
+    page.set_entries(games)
     page.set_section("games")
-    box = PresetBox([("750920", "SOTTR"), ("1091500", "Cyberpunk")], {"750920": (None, None), "1091500": (None, None)},
-                    presets.GamePreset(), "NVIDIA GeForce RTX 4090", page=True)
+    reg = {"FullscreenWidth": 1920, "FullscreenHeight": 1080, "Fullscreen": 1, "EnableDX12": 1, "RayTracing": 0}
+    box = GameSettings([("750920", "SOTTR"), ("1091500", "Cyberpunk")],
+                       {"750920": (sotr.choices(reg, {}), None), "1091500": OFFERED["1091500"]},
+                       {"750920": GamePreset(quality="highest"), "1091500": GamePreset(quality="ultra")})
     page.set_game_box(box)
-    page.set_checked("steam_750920")
-    ups = lambda: [box.combos["upscaler"].itemData(i) for i in range(box.combos["upscaler"].count())]
-    box.combos["mode"].setCurrentIndex(box.combos["mode"].findData("upscaling"))
-    assert box.ticked == ["750920"] and box.same.isHidden() and ups() == ["dlss"]
-    page.items["steam_1091500"].setCheckState(0, Qt.Checked)
-    assert sorted(box.ticked) == ["1091500", "750920"] and not box.same.isHidden() and "fsr" in ups()
-    box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("fsr"))
-    card = page.items["steam_750920"]
-    assert not card.box.isChecked() and card.preset.text() == "Not in this game: FSR"
+    s_card, c_card = page.items["steam_750920"], page.items["steam_1091500"]
+    assert s_card.settings is box.box("750920") and c_card.settings is box.box("1091500")
+    q = lambda a: [box.box(a).combos["quality"].itemData(i) for i in range(box.box(a).combos["quality"].count())]
+    assert "highest" in q("750920") and "ultra" not in q("750920") and "ultra" in q("1091500")
+    assert box.presets()["750920"].quality == "highest" and box.presets()["1091500"].quality == "ultra"
+    ticked = page.selected_ids()
+    sq = box.box("750920").combos["quality"]
+    sq.setCurrentIndex(sq.findData("low"))
+    assert box.presets()["750920"].quality == "low" and box.presets()["1091500"].quality == "ultra"
+    assert page.selected_ids() == ticked and not s_card.box.isHidden()        # the tick box is back
+    page.set_entries(games)                   # cards made again: the settings move to the new ones
+    assert page.items["steam_750920"].settings is box.box("750920")
     page.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
-def test_the_games_screen_settings_are_buttons(qapp):
-    """Owner 2026-12-15: every choice a button in a row (no dropdowns), short words, every option kept."""
+def test_the_card_lists_use_short_words_and_well_known_sizes(qapp):
+    """Owner 2026-12-15: short words (Off / On, 720p), never "Game's own"; only the well-known sizes; what the game
+    lacks is said once in grey."""
     from app.games.presets import GamePreset
     from app.ui.run_tests import PresetBox
     box = PresetBox([("1091500", "Cyberpunk 2077")], OFFERED, GamePreset(), "AMD Radeon RX 7900 XTX", page=True)
-
-    def texts(key):
-        row = box.notes[key].layout()
-        return [row.itemAt(i).widget().text() for i in range(row.count()) if row.itemAt(i).widget()]
-    assert texts("mode") == ["Off", "On", "On + frame generation"]     # never "Game's own" (owner 2026-12-15)
-    assert texts("ray_tracing")[:3] == ["Off", "Medium", "Ultra"] and not box.combos["mode"].isVisibleTo(box)
-    on = box.notes["mode"].layout().itemAt(1).widget()
-    on.click()
-    assert box.combos["mode"].currentData() == "upscaling" and box.preset().upscaler == "fsr"
-    assert box.notes["upscaler"].isVisibleTo(box) and "FSR (recommended)" in texts("upscaler")
-
-
-def test_the_games_screen_offers_only_the_well_known_sizes(qapp):
-    """Owner 2026-12-15: 15 screen sizes made the row wider than the window; only 720p / 1080p / 1440p / 4K."""
-    from app.games.presets import GamePreset
-    from app.ui.run_tests import PresetBox
+    texts = lambda key: [box.combos[key].itemText(i) for i in range(box.combos[key].count())]
+    assert texts("mode") == ["Off", "On", "On + frame generation"] and box.combos["mode"].isVisibleTo(box)
+    box.combos["mode"].setCurrentIndex(1)
+    assert box.preset().upscaler == "fsr" and "FSR (recommended)" in texts("upscaler")
+    assert box.missing_note.isHidden()
     many = {"1091500": ({"resolution": ["640x480", "1280x720", "1600x900", "1920x1080", "1920x1200", "2560x1440"],
                          "preset": ["Ultra"]}, None)}
     box = PresetBox([("1091500", "Cyberpunk 2077")], many, GamePreset(resolution="1920x1080"), page=True)
-    row = box.notes["resolution"].layout()
-    texts = [row.itemAt(i).widget().text() for i in range(row.count()) if row.itemAt(i).widget()]
-    assert "640x480" not in texts and "900p" in texts
-    assert {"720p", "1080p", "1920x1200 (16:10)"} <= set(texts) and box.preset().resolution == "1920x1080"
+    assert "640x480" not in texts("resolution") and {"720p", "900p", "1080p", "1920x1200 (16:10)"} <= set(
+        texts("resolution")) and box.preset().resolution == "1920x1080"
+    assert box.missing_note.isHidden()
+    bl3 = PresetBox([("397540", "Borderlands 3")], {"397540": ({"preset": ["Badass"]}, None)}, GamePreset(), page=True)
+    assert bl3.missing_note.text() == "No upscaling or ray tracing in this game" and not bl3.missing_note.isHidden()
+    assert not bl3.combos["mode"].isVisibleTo(bl3) and not bl3.combos["ray_tracing"].isVisibleTo(bl3)
+    bl3 = PresetBox([("397540", "Borderlands 3")], {"397540": ({"preset": ["Low", "Ultra", "Badass"]}, None)},
+                    GamePreset(quality="highest"), page=True)
+    assert bl3.combos["quality"].currentText() == "Badass"           # the game's own word for its top
 
 
-def test_a_game_ticked_takes_the_nearest_level_every_ticked_game_has(qapp):
-    """Owner 2026-12-15: SOTTR's Highest chosen; ticking Cyberpunk (no Highest) is allowed and both get Max."""
-    from app.games import presets
+def test_each_game_remembers_its_own_settings(tmp_path):
+    """Owner 2026-12-15: a run keeps each game's own choice for the next time."""
     from app.games.presets import GamePreset
-    from app.ui.run_tests import PresetBox
-    from app.games import shadow_tomb_raider as sotr
-    reg = {"FullscreenWidth": 1920, "FullscreenHeight": 1080, "Fullscreen": 1, "EnableDX12": 1, "RayTracing": 0}
-    games = [("750920", "SOTTR"), ("1091500", "Cyberpunk 2077")]
-    offered = {"750920": (sotr.choices(reg, {}), None), "1091500": OFFERED["1091500"]}
-    box = PresetBox(games, offered, GamePreset(quality="highest"), page=True)
-    box.set_ticked(["750920"])
-    assert box.preset().quality == "highest" and box.missing("1091500")
-    box.set_ticked(["750920", "1091500"])
-    # several games share one scale: Low, Medium, High, Max (each game's top: SOTTR Highest, Cyberpunk Ultra)
-    q = box.combos["quality"]
-    assert [q.itemData(i) for i in range(q.count())] == ["low", "medium", "high", "max"]
-    assert box.preset().quality == "max" and not box.missing("1091500") and not box.missing("750920")
-    assert presets.plan_preset("1091500", box.preset(), OFFERED["1091500"][0])[0]["preset"] == "Ultra"
-
-
-def test_a_click_on_a_game_card_picks_it_with_the_amber_edge(qapp):
-    """Owner 2026-12-15: no tick box on the game cards; a click on the card picks it (amber edge), a second click
-    leaves it."""
-    from PySide6.QtTest import QTest
-    page = TestsPage()
-    game = entry("steam_750920", group="game", source="steam", ref={"app_id": "750920", "name": "Game One"})
-    page.set_entries([game])
-    page.set_section("games")
-    card = page.items["steam_750920"]
-    assert card.box.isHidden() and not card.property("chosen")
-    QTest.mouseClick(card, Qt.LeftButton)
-    assert page.selected_ids() == ["steam_750920"] and card.property("chosen") is True
-    QTest.mouseClick(card, Qt.LeftButton)
-    assert page.selected_ids() == [] and card.property("chosen") is False
+    from app.ui.run_tests import game_presets, save_preset
+    games = [("750920", "SOTTR"), ("1091500", "Cyberpunk")]
+    save_preset(tmp_path, games, GamePreset(quality="high"), {}, {"750920": GamePreset(quality="highest"),
+                                                                   "1091500": GamePreset(quality="ultra")})
+    got = game_presets(tmp_path, games + [("397540", "BL3")])
+    assert (got["750920"].quality, got["1091500"].quality, got["397540"].quality) == ("highest", "ultra", "high")

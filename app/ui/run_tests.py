@@ -42,6 +42,7 @@ class RunChoice:
 
 
 PRESET_KEY = "game_preset"          # settings.json: the last preset chosen on the Tests screen
+GAME_PRESETS_KEY = "game_presets"   # settings.json: each game's own, {app id: preset} (owner 2026-12-15)
 Offered = Dict[str, Tuple[Optional[dict], Optional[str]]]     # app_id -> (adapter choices, or None + why)
 
 
@@ -89,6 +90,11 @@ def save_preset(data_dir, games: List[Tuple[str, str]], preset: "presets.GamePre
             every[app_id] = presets.plan_preset(app_id, mine, choices)[0]
     save_setting(data_dir, SAVED_KEY, every)
     save_setting(data_dir, PRESET_KEY, preset.to_dict())
+    if per_game:                        # each game remembers its own for the next time
+        mine = settings.get(GAME_PRESETS_KEY)
+        mine = dict(mine) if isinstance(mine, dict) else {}
+        mine.update({a: p.to_dict() for a, p in per_game.items()})
+        save_setting(data_dir, GAME_PRESETS_KEY, mine)
     return lines
 
 
@@ -108,7 +114,7 @@ class PresetBox(QGroupBox):
     NAMES = {"mode": "Mode", "upscaler": "Upscaler", "upscaler_mode": "Upscaler mode", "frame_gen": "Frame generation", "quality": "Quality",
              "resolution": "Resolution", "ray_tracing": "Ray tracing"}
 
-    # the Games screen's buttons: short words (owner 2026-12-15: easy for anyone); the row is named Upscaling there
+    # the Games screen's lists: short words (owner 2026-12-15: easy for anyone); the row is named Upscaling there
     SHORT = {("mode", "raw"): "Off", ("mode", "upscaling"): "On", ("mode", "upscaling_fg"): "On + frame generation",
              ("resolution", "1280x720"): "720p", ("resolution", "1920x1080"): "1080p",
              ("resolution", "2560x1440"): "1440p", ("resolution", "3840x2160"): "4K",
@@ -147,11 +153,11 @@ class PresetBox(QGroupBox):
             label.setStyleSheet("" if page else "color: palette(placeholder-text);")
             return label
 
-        if page:        # the Games screen (owner, plan 4.3): a card, as in the approved mock-up
-            self.setProperty("look", "card")
-            head = QLabel("GAME SETTINGS · WHAT THE APP SETS BEFORE EACH GAME")
-            head.setProperty("look", "h2")
-            add(head)
+        if page:        # owner 2026-12-15: inside the game's own card on the Games screen, one game each
+            self.setFlat(True)
+            self.setStyleSheet("QGroupBox { border: none; margin: 0; padding: 0; }")
+            grid.setContentsMargins(0, 4, 0, 0)
+            grid.setVerticalSpacing(4)
         self.same = QCheckBox("One preset for every game")
         self.same.setChecked(True)
         self.which = QComboBox()
@@ -197,30 +203,26 @@ class PresetBox(QGroupBox):
             name = "Upscaling" if page and key == "mode" else self.NAMES[key]
             label = grey(name) if page else QLabel(name + ":")
             if page:
-                # owner 2026-12-15: every choice is a button in a row, as in the approved look (no dropdowns)
-                combo.setParent(self)
-                combo.setVisible(False)
-                self.notes[key] = QWidget(self)
-                seg = QHBoxLayout(self.notes[key])
-                seg.setContentsMargins(0, 0, 0, 0)
-                seg.setSpacing(6)
                 label.setWordWrap(False)                # "Ray tracing" on one line
-                combo.currentIndexChanged.connect(lambda _=0, k=key: self._buttons(k))     # set from code too
-                add(label, self.notes[key])
-            else:
-                add(label, combo)
+            add(label, combo)
             self.combos[key], self.rows[key] = combo, label
-        add(self.bigger)
-        if gpu:
-            add(grey(f"Graphics card: {gpu}. Only what it can run and what the game has are offered."))
         self.summary = QLabel()
         self.summary.setWordWrap(True)
-        self.summary.setVisible(not page)           # the screen shows the choices; the run dialog what each gets
-        add(self.summary)
-        add(grey("The app sets these before each game and puts your own settings back after." if page else
-                 "Before each game starts, the app copies its settings, writes these values and checks them; "
-                 "after the run it puts your own settings back. A value a game does not have is not set"
-                 " (listed above), never guessed."))
+        if page:                                    # the card holds only its lists
+            self.bigger.setParent(self)
+            self.bigger.setVisible(False)
+            self.summary.setParent(self)
+            self.summary.setVisible(False)
+            self.missing_note = grey("")
+            add(self.missing_note)
+        else:
+            add(self.bigger)
+            if gpu:
+                add(grey(f"Graphics card: {gpu}. Only what it can run and what the game has are offered."))
+            add(self.summary)
+            add(grey("Before each game starts, the app copies its settings, writes these values and checks them; "
+                     "after the run it puts your own settings back. A value a game does not have is not set"
+                     " (listed above), never guessed."))
         self._load(initial)
         self._target_changed()
 
@@ -231,8 +233,6 @@ class PresetBox(QGroupBox):
     def _allowed(self, choice: str, candidates: List[str]) -> Optional[List[str]]:
         """The candidates the shown game(s) have (any of them for one preset); None: none has the setting."""
         ids = [a for a, _ in self.games] if self._one() else [self.which.currentData()]
-        if self._one() and getattr(self, "ticked", None):
-            ids = list(self.ticked)     # owner 2026-12-15: one game ticked shows its own options; several, theirs
         if not [a for a in ids if a is not None]:
             return list(candidates)
         found = [presets.game_values(a, (self.offered.get(a) or (None, None))[0], choice, candidates)
@@ -261,37 +261,13 @@ class PresetBox(QGroupBox):
         if self.page:       # owner 2026-12-15: no "Game's own" on the Games screen, ever
             pairs = [(d, t) for d, t in pairs if d != presets.KEEP]
         for data, text in pairs:
-            combo.addItem(text, data)
+            combo.addItem(self.SHORT.get((key, data), text) if self.page else text, data)
         index = combo.findData(value)
         index = index if index >= 0 else combo.findData(presets.KEEP)     # a value this game lacks: its own
         if index < 0 and self.page and combo.count():   # nothing chosen yet: High, the screen's size, else the first
             index = {"quality": max(combo.findData("high"), 0), "resolution": combo.count() - 1}.get(key, 0)
         combo.setCurrentIndex(index if index >= 0 else 0)
         combo.blockSignals(False)
-        if key in getattr(self, "notes", {}):
-            self._buttons(key)
-
-    def _buttons(self, key: str):
-        """The Games screen: one button per choice of the row (the hidden list stays the one source)."""
-        combo, row = self.combos[key], self.notes[key].layout()
-        while row.count():
-            gone = row.takeAt(0).widget()       # None: the stretch at the end
-            if gone is not None:
-                gone.hide()
-                gone.deleteLater()
-        for i in range(combo.count()):
-            b = QPushButton(self.SHORT.get((key, combo.itemData(i)), combo.itemText(i)).replace(
-                "Keep the game's own", "Game's own"))
-            b.setProperty("look", "choice")        # the chosen one has the amber edge
-            b.setCheckable(True)
-            b.setChecked(i == combo.currentIndex())
-            b.clicked.connect(lambda _=False, k=key, n=i: self._pick(k, n))
-            row.addWidget(b)
-        row.addStretch(1)
-
-    def _pick(self, key: str, index: int):
-        self.combos[key].setCurrentIndex(index)
-        self._buttons(key)
 
     def _load(self, p: "presets.GamePreset"):
         """Show a preset in the boxes (the lists follow the mode and the upscaler)."""
@@ -315,17 +291,7 @@ class PresetBox(QGroupBox):
                    p.frame_gen if p.frame_gen in gens else "x2")
         keep = [(presets.KEEP, "Keep the game's own")]
         quality = self._allowed("quality", list(presets.QUALITIES[1:]))
-        chosen_quality = p.quality
-        if self.page and quality:
-            if len(getattr(self, "ticked", None) or []) >= 2:
-                # owner 2026-12-15: several games share one scale - Low, Medium, High, Max (each game's top)
-                quality = [q for q in quality if q in ("low", "medium", "high", "max")]
-                chosen_quality = {"lowest": "low", "highest": "max", "ultra": "max"}.get(p.quality, p.quality)
-            else:
-                quality = [q for q in quality if q != "max"]       # one game: its own names
-        elif quality:
-            quality = [q for q in quality if q != "max"]           # Max: the Games screen's shared scale only
-        self._fill("quality", [(q, presets.LABELS[q]) for q in quality or []] + keep, chosen_quality)
+        self._fill("quality", [(q, self._own_word(q)) for q in quality or []] + keep, p.quality)
         res = presets.resolutions_offered([o for o, _ in self.offered.values() if o])
         from app.games.screen_modes import refusal
         # owner, 2026-10-29: 2560x1440 was offered on a 1080p screen and the run stayed at 1080p
@@ -340,11 +306,28 @@ class PresetBox(QGroupBox):
                            ("upscaler_mode", mode in ("upscaling", "upscaling_fg") and bool(modes_of)),
                            ("frame_gen", mode == "upscaling_fg"), ("quality", quality is not None),
                            ("resolution", res is not None), ("ray_tracing", rt is not None)):
-            self.combos[key].setVisible(shown and not self.page)
+            self.combos[key].setVisible(shown)
             self.rows[key].setVisible(shown)
-            if key in self.notes:
-                self.notes[key].setVisible(shown)
         self.hidden = {"mode": not has_upscaler, "ray_tracing": rt is None}
+        if self.page:       # owner 2026-12-15: what the game has not, said once in grey instead of a list
+            lacks = [n for n, h in (("upscaling", not has_upscaler), ("ray tracing", rt is None)) if h]
+            self.missing_note.setText(f"No {' or '.join(lacks)} in this game" if lacks else "")
+            self.missing_note.setVisible(bool(lacks))
+
+    def _own_word(self, quality: str) -> str:
+        """On a game's card, the game's own name for the level (BL3's Badass), else the app's (owner 2026-12-15)."""
+        if self.page and len(self.games) == 1:
+            app_id = self.games[0][0]
+            offered = (self.offered.get(app_id) or (None, None))[0]
+            if offered is not None:
+                try:
+                    words = [v for v in presets.plan_preset(app_id, presets.GamePreset(quality=quality),
+                                                            offered)[0].values() if isinstance(v, str)]
+                except Exception:
+                    words = []
+                if len(words) == 1:
+                    return words[0]
+        return presets.LABELS[quality]
 
     def _read(self) -> "presets.GamePreset":
         c = {k: self.combos[k].currentData() for k in self.KEYS}
@@ -374,9 +357,7 @@ class PresetBox(QGroupBox):
     def _target_changed(self, *_):
         one = self._one()
         self.which.setEnabled(not one)
-        ticked = getattr(self, "ticked", None)
-        # both are laid out only on the Games screen with 2+ games (2+ ticked, when the screen says which)
-        laid = self.page and len(self.games) > 1 and (ticked is None or len(ticked) >= 2)
+        laid = self.page and len(self.games) > 1
         self.same_note.setVisible(one and laid)
         self.pills_row.setVisible(not one and laid)
         for i, pill in enumerate(self.pills):
@@ -409,46 +390,6 @@ class PresetBox(QGroupBox):
         if self.same.isChecked() or len(self.games) <= 1:
             return self.all_preset
         return self.per_game[self.games[0][0]]
-
-    def set_ticked(self, ids: List[str]) -> None:
-        """The games ticked on the Games screen: the lists follow them (none ticked: every game's)."""
-        known = {a for a, _ in self.games}
-        ids = [a for a in ids if a in known]
-        if ids == getattr(self, "ticked", None):
-            return
-        self.ticked = ids
-        if self.page and len(self.games) > 1:
-            # owner 2026-12-15: "One preset for every game" only when several games are ticked
-            self.same.setVisible(len(ids) >= 2)
-        if len(ids) == 1 and self.which.findData(ids[0]) >= 0:
-            self.which.blockSignals(True)
-            self.which.setCurrentIndex(self.which.findData(ids[0]))     # one game ticked: its own settings
-            self.which.blockSignals(False)
-        self._target_changed()
-
-    def fit(self, ids: List[str]) -> bool:
-        """Games just ticked that lack the chosen quality / ray tracing level: the nearest level every ticked game
-        has (owner 2026-12-15: with SOTTR's Highest chosen no other game could be ticked). True: changed."""
-        p, changes = self.all_preset, {}
-        for choice, order in (("quality", presets.QUALITIES[1:]), ("ray_tracing", presets.RAY_TRACING[1:])):
-            value, have = getattr(p, choice), None
-            if value not in order or value == "off":
-                continue
-            for a in ids:
-                found = presets.game_values(a, (self.offered.get(a) or (None, None))[0], choice, list(order))
-                if found is not None:           # a game without the setting at all stays as the rule says
-                    have = set(found) if have is None else have & set(found)
-            if have and value not in have and value in ("highest", "ultra") and "max" in have:
-                changes[choice] = "max"         # one game's top is every game's top
-            elif have and value not in have:
-                at = order.index(value)
-                changes[choice] = min(have, key=lambda v: (abs(order.index(v) - at), -order.index(v)))
-        if not changes:
-            return False
-        self.all_preset = dataclasses.replace(p, **changes)
-        self.per_game = {app_id: self.all_preset for app_id, _ in self.games}
-        self._target_changed()
-        return True
 
     def missing(self, app_id: str) -> List[str]:
         """What this game lacks of its chosen preset (empty: it has all of it)."""
@@ -487,6 +428,42 @@ def split_entries(entries: List[TestEntry]):
     """(automatic workloads for one plan, other entries that keep their own flow)."""
     runnable = [e for e in entries if e.can_run()]
     return ([e for e in runnable if e.source == "workload"], [e for e in runnable if e.source != "workload"])
+
+
+class GameSettings:
+    """The Games screen's settings (owner 2026-12-15): each game's own, in a one-game PresetBox inside its card;
+    answers as the screen's one box did (games, offered, presets(), missing()) for the run and its dialog."""
+
+    def __init__(self, games: List[Tuple[str, str]], offered: Offered, initial: Dict[str, "presets.GamePreset"],
+                 gpu: str = ""):
+        self.games, self.offered = list(games), offered
+        self.boxes: Dict[str, PresetBox] = {
+            app_id: PresetBox([(app_id, name)], {app_id: offered.get(app_id, (None, None))},
+                              initial.get(app_id) or presets.GamePreset(), gpu, page=True)
+            for app_id, name in games}
+
+    def box(self, app_id: str) -> Optional[PresetBox]:
+        return self.boxes.get(app_id)
+
+    def presets(self) -> Dict[str, "presets.GamePreset"]:
+        return {app_id: box.preset() for app_id, box in self.boxes.items()}
+
+    def preset(self) -> "presets.GamePreset":
+        return self.boxes[self.games[0][0]].preset()
+
+    def missing(self, app_id: str) -> List[str]:
+        box = self.boxes.get(app_id)
+        return box.missing(app_id) if box is not None else []
+
+
+def game_presets(data_dir, games: List[Tuple[str, str]]) -> Dict[str, "presets.GamePreset"]:
+    """Each game's own preset, as last chosen (the last shared one for a game without its own)."""
+    from app.paths import load_settings
+    settings = load_settings(data_dir)[0]
+    mine = settings.get(GAME_PRESETS_KEY)
+    mine = mine if isinstance(mine, dict) else {}
+    shared = presets.GamePreset.from_dict(settings.get(PRESET_KEY))
+    return {a: presets.GamePreset.from_dict(mine[a]) if isinstance(mine.get(a), dict) else shared for a, _ in games}
 
 
 class RunTestsDialog(QDialog):

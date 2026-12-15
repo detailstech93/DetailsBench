@@ -35,7 +35,6 @@ QFrame[look="card"] QLabel, QFrame[look="card"] QCheckBox {{ background: transpa
 QGroupBox[look="card"] {{ background: {t['c']}; border: 1px solid {t['l']}; border-radius: 10px; margin-top: 0;
                           padding: 14px 18px; }}
 QFrame[look="card"][picked="true"] {{ border: 1px solid {t['p']}; }}
-QFrame[look="card"][chosen="true"] {{ border: 2px solid {t['a']}; }}
 QFrame[look="tab"] {{ background: {t['c']}; border: 1px solid {t['l']}; border-radius: 10px; }}
 QFrame[look="tab"][picked="true"] {{ border: 1px solid {t['a']}; border-bottom: 3px solid {t['a']}; }}
 QFrame[look="tab"] QLabel {{ background: transparent; border: none; }}
