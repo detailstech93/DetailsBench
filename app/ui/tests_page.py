@@ -915,6 +915,9 @@ class TestsPage(QWidget):
         self.stop_btn.setEnabled(False)
         self.skip_btn.setEnabled(False)
         self.stop_btn.setText("Stopping...")
+        if getattr(self, "rest_locked", False):
+            self.rest_stop = True           # the rest check's next second ends it (tests_page.resting)
+            return
         self.stop_fn()
 
     def allow_skip(self, skip: Callable[[], object]):
@@ -1160,6 +1163,10 @@ LEGEND = (("ok", "Done"), ("running", "Running now"), ("queued", "In line"),
           ("installing", "Downloading or installing now"), ("failed", "Failed"), ("skipped", "Skipped"))
 MARK_TEXT = {"running": "Running now", "installing": "Downloading or installing now", "ok": "Done: it has a score", "failed": "Failed: no score (see the report)",
              "skipped": "Skipped", "queued": "In line: waits for the ones before it"}
+class RestStopped(Exception):
+    """Stop was pressed while the PC was measured at rest: nothing is started (owner 2026-12-15)."""
+
+
 def resting(window, ids, panel=None) -> Callable[[int], None]:
     """While the PC is measured at rest before a run (30 s): the seconds left in the window's status line and the
     tests' dots blinking, as if the run had started (owner 2026-12-02: it looked as if nothing happened)."""
@@ -1174,28 +1181,40 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
         if live is not None:
             live.stop_live()                # This PC's live readings must not load the PC it measures at rest
         page = getattr(window, "tests_page", None)
+        if page is not None and getattr(page, "rest_stop", False):
+            # checked each second: the wait ends within a second; the flag stays for rest_done (the reading's own
+            # error handling may swallow this)
+            raise RestStopped()
         if page is not None:
             if not page.busy:               # owner 2026-12-02: nothing else starts while it measures
                 page.set_busy(True)
                 page.rest_locked = True
             if getattr(page, "rest_locked", False):     # its progress box with the countdown, as for a run
                 page.progress_label.setText(text)
-                page.stop_btn.setEnabled(False)
+                if page.stop_btn.text() != "Stopping...":
+                    page.stop_btn.setEnabled(True)      # owner 2026-12-15: Stop works during the rest check too
+                page.skip_btn.setEnabled(False)
                 page.progress_box.setVisible(True)
             page.show_marks({i: "running" for i in ids})
     return tick
 
 
-def rest_done(window) -> None:
-    """Measured: the screen is unlocked again (the start question that follows holds the window itself)."""
+def rest_done(window) -> bool:
+    """Measured: the screen is unlocked again (the start question that follows holds the window itself). True when
+    Stop was pressed in its last second (after the last tick): nothing must start then either."""
+    asked = False
     label = getattr(window, "status_label", None)
     if label is not None and label.text().startswith("Measuring the PC at rest"):
         label.setText("")                   # owner 2026-12-13: it still read "1 s left" during the second run
     page = getattr(window, "tests_page", None)
+    if page is not None:
+        asked, page.rest_stop = bool(getattr(page, "rest_stop", False)), False
     if page is not None and getattr(page, "rest_locked", False):
         page.rest_locked = False
+        page.stop_btn.setText("Stop")
         page.progress_box.setVisible(False)
         page.set_busy(False)
+    return asked
 
 
 def rested(window, started: bool) -> None:

@@ -566,15 +566,20 @@ class AutomationPanel(QGroupBox):
             confirmed = (confirm or self.confirm)(text)
             now = None
             while confirmed:
-                from app.ui.tests_page import resting
+                from app.ui.tests_page import RestStopped, resting
                 try:
                     now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
+                except RestStopped:               # Stop during the rest check: nothing is run
+                    now, confirmed = None, False
                 except Exception:                 # a check that fails must never stop a run
                     logger.exception("Could not read the PC's conditions")
                     now = None
                 self.rest_left = None
                 from app.ui.tests_page import rest_done
-                rest_done(self.window())
+                if rest_done(self.window()):      # Stop in its last second
+                    confirmed = False
+                if not confirmed:
+                    break
                 from app.ui import check_dialog
                 if not check_dialog.problems((now or {}).get("items")):
                     break

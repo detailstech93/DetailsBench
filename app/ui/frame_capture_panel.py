@@ -1064,13 +1064,18 @@ class FrameCapturePanel(QGroupBox):
         if self.remote_check():
             text += "\n\n" + REMOTE_WARNING
         from app.environment import conditions as pc_now
-        from app.ui.tests_page import rest_done, rested, resting
+        from app.ui.tests_page import RestStopped, rest_done, rested, resting
         try:
             now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
+        except RestStopped:               # Stop during the rest check: the game is not started
+            now = "stopped"
         except Exception:                 # a check that fails must never stop a run
             logger.exception("Could not read the PC's conditions")
             now = None
-        rest_done(self.window())
+        if rest_done(self.window()) or now == "stopped":
+            rested(self.window(), False)
+            self.status_label.setText("Stopped; nothing was started.")
+            return False
         if now and now["items"]:
             text += "\n\n" + pc_now.text(now["items"])
         if confirmed:

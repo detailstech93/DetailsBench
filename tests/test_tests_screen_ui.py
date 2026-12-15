@@ -1123,3 +1123,24 @@ def test_installs_in_line_get_an_amber_dot_with_their_place():
     assert state.marks == {"vray": "installing", "ycruncher": "queued", "passmark": "queued"}
     assert state.order == ["ycruncher", "passmark"]       # numbered as the button: in line 1, 2
     assert with_install_dot(RunState(False, 0, None, ""), "vray", ["x"]).marks == {}
+
+
+def test_stop_works_during_the_rest_check():
+    """Owner 2026-12-15: Stop did nothing during the 30 s rest check before a run."""
+    import pytest
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    from app.ui.tests_page import RestStopped, TestsPage, rest_done, resting
+    QApplication.instance() or QApplication([])
+    page = TestsPage()
+    window = SimpleNamespace(tests_page=page, status_label=QLabel())
+    tick = resting(window, [])
+    tick(30)
+    assert page.stop_btn.isEnabled() and page.rest_locked
+    page.stop_btn.click()
+    assert page.stop_btn.text() == "Stopping..."
+    with pytest.raises(RestStopped):
+        tick(29)
+    assert rest_done(window) is True and page.stop_btn.text() == "Stop" and not page.busy
+    tick(30)
+    assert rest_done(window) is False          # a later check starts clean
