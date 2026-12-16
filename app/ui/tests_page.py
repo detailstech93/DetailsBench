@@ -452,7 +452,7 @@ class TestsPage(QWidget):
         row.setContentsMargins(14, 10, 14, 10)
         self.games_info = QLabel("")
         self.games_info.setVisible(False)
-        self.hint = look.mark(QLabel("Nothing ticked: the button reads <b>Run all tests...</b>"), "sub")
+        self.hint = look.mark(QLabel("Nothing ticked: the button runs all the tests"), "sub")
         self.run_btn = look.mark(QPushButton("Run selected..."), "amber")
         self.run_btn.clicked.connect(self.run_selected)
         self.run_plan_btn = QPushButton("Run a saved plan...")
@@ -848,15 +848,17 @@ class TestsPage(QWidget):
         # one button (owner 2026-12-08): the ticked tests, or with none ticked every test of this section
         self.run_btn.setEnabled((n > 0 or bool(self.section_entries())) and not self.blocked())
         self.run_plan_btn.setEnabled(bool(self.entries) and not self.blocked())
-        self.run_btn.setText(f"Run selected ({n})..." if n else
-                             "Run all games..." if self.section == "games" else "Run all tests...")
+        # owner 2026-12-16: with nothing ticked the name says it runs all of them, and how many
+        every = len([e for e in self.section_entries() if e.can_run() or self.can_install(e)])
+        kind = ("game" if self.section == "games" else "test") + ("" if every == 1 else "s")
+        self.run_btn.setText(f"Run selected ({n})..." if n else f"Nothing ticked: run all {every} {kind}...")
         if self.section == "games":
             chosen = self.selected() or [e for e in self.section_entries() if e.can_run()]
             minutes = sum(e.expected_minutes or 0 for e in chosen)
             self.games_info.setText(f"<b>{len(chosen)} games</b>&nbsp;&nbsp;"
                                     + (f"<b>about {round(minutes)} min</b>&nbsp;&nbsp;" if minutes else "")
                                     + '<span style="color:#9BA1A9">rest check before · one summary at the end'
-                                    + ("" if n else " · nothing ticked: Run all games") + "</span>")
+                                    + ("" if n else " · nothing ticked: all of them run") + "</span>")
         self.run_btn.setToolTip("" if n else "Every test for this PC. Tests that are not installed are listed "
                                              "first: install them, then everything runs, or run only what is "
                                              "installed.")
