@@ -81,7 +81,7 @@ def test_tests_page_marks_selection_links_and_run(qapp):
     assert not page.items["gone"].flags() & Qt.ItemIsUserCheckable
     page.tree.itemWidget(page.items["gone"], 5).click()
     assert opened == ["https://example.org/dl"]
-    assert page.run_btn.text() == "Nothing ticked: run all 2 tests..."      # nothing ticked: the one button runs them all
+    assert page.run_btn.text() == "Run all 2 tests..."      # nothing ticked: the one button runs them all
     page.select_all_installed()
     assert sorted(page.selected_ids()) == ["a", "b"] and page.run_btn.text() == "Run selected (2)..."
     page.set_entries(page.entries)                             # a rescan keeps the ticks
@@ -448,7 +448,7 @@ def test_games_have_their_own_section(qapp):
     page.set_checked("a")
     page.set_section("games")
     assert list(page.items) == ["g"] and page.head.text() == "Games" and page.selected_ids() == []
-    assert page.run_btn.text() == "Nothing ticked: run all 1 game..." and page.tools_box.isHidden()   # nothing ticked
+    assert page.run_btn.text() == "Run all 1 game..." and page.tools_box.isHidden()   # nothing ticked
     assert page.buttons_box.isHidden() and page.legend.isHidden()      # the mock-up: no Install row on Games
     assert [e.id for e in page.section_entries()] == ["g"] and "built-in benchmark" in page.summary.text()
     page.select_all_installed()
@@ -506,7 +506,7 @@ def test_queue_next_shows_while_tests_run_and_hands_the_ticked_tests_to_the_run(
     state = RunState(True, 0, 2, "x", marks={"tool_a": "running"})
     page.watch(lambda: state, lambda: None)
     row = {k: page.tree.itemWidget(page.items[k], 5) for k in ("tool_a", "tool_b")}
-    assert page.run_btn.text().startswith("Nothing ticked: run all") and not page.run_btn.isEnabled() and not page.tree.isEnabled()
+    assert page.run_btn.text().startswith("Run all") and not page.run_btn.isEnabled() and not page.tree.isEnabled()
     taking["now"] = True
     page.refresh_progress()                    # the plan has started: a test's Run is Queue next (2026-10-24)
     assert page.tree.isEnabled()
@@ -904,7 +904,7 @@ def test_one_run_button_runs_the_ticked_tests_or_all_of_them(qapp):
     ran, all_ = [], []
     page.run_requested.connect(ran.append)
     page.run_all_requested.connect(all_.append)
-    assert page.run_btn.text() == "Nothing ticked: run all 2 tests..." and page.run_btn.isEnabled()
+    assert page.run_btn.text() == "Run all 2 tests..." and page.run_btn.isEnabled()
     page.run_btn.click()
     assert [e.id for e in all_[0]] == ["a", "b"] and ran == []
     page.set_checked("a")

@@ -848,10 +848,10 @@ class TestsPage(QWidget):
         # one button (owner 2026-12-08): the ticked tests, or with none ticked every test of this section
         self.run_btn.setEnabled((n > 0 or bool(self.section_entries())) and not self.blocked())
         self.run_plan_btn.setEnabled(bool(self.entries) and not self.blocked())
-        # owner 2026-12-16: with nothing ticked the name says it runs all of them, and how many
+        # owner 2026-12-16: with nothing ticked the name says how many it runs (Run all 5 games...)
         every = len([e for e in self.section_entries() if e.can_run() or self.can_install(e)])
         kind = ("game" if self.section == "games" else "test") + ("" if every == 1 else "s")
-        self.run_btn.setText(f"Run selected ({n})..." if n else f"Nothing ticked: run all {every} {kind}...")
+        self.run_btn.setText(f"Run selected ({n})..." if n else f"Run all {every} {kind}...")
         if self.section == "games":
             chosen = self.selected() or [e for e in self.section_entries() if e.can_run()]
             minutes = sum(e.expected_minutes or 0 for e in chosen)
