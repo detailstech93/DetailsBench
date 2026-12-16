@@ -114,8 +114,8 @@ class LibraryIndex:
                     db.execute("INSERT OR REPLACE INTO same VALUES (?, ?, ?, ?)",
                                (rel, data["part_key"], data.get("same_as"), data.get("at")))
                 elif rel.startswith("events/"):
-                    if not isinstance(data, dict) or data.get("action") not in ("delete", "restore"):
-                        skipped.append(f"{rel}: not a delete or restore")
+                    if not isinstance(data, dict) or data.get("action") not in ("delete", "restore", "use"):
+                        skipped.append(f"{rel}: not a delete, restore or use")
                         continue
                     db.execute("INSERT OR REPLACE INTO events VALUES (?, ?, ?, ?, ?, ?)",
                                (rel, data.get("package_id"), data["action"], data.get("at"), data.get("reason"),
@@ -151,9 +151,15 @@ class LibraryIndex:
         out = {}
         with self._db() as db:
             for pid, action, at, reason, by, path in db.execute(
-                    "SELECT package_id, action, at, reason, by, path FROM events ORDER BY path"):
+                    "SELECT package_id, action, at, reason, by, path FROM events WHERE action IN ('delete', "
+                    "'restore') ORDER BY path"):
                 out[pid] = {"action": action, "at": at, "reason": reason, "by": by}
         return {pid: e for pid, e in out.items() if e["action"] == "delete"}
+
+    def used(self) -> dict:
+        """{package id: when it was last chosen as its PC's result to compare with other PCs}."""
+        with self._db() as db:
+            return dict(db.execute("SELECT package_id, MAX(at) FROM events WHERE action = 'use' GROUP BY package_id"))
 
     def names(self) -> dict:
         """{part key: the owner's newest name} (an empty newest name takes it back)."""
@@ -164,7 +170,7 @@ class LibraryIndex:
         return {k: v for k, v in out.items() if v}
 
     def results(self, include_deleted: bool = False, part: Optional[str] = None) -> List[dict]:
-        gone = self.deleted()
+        gone, used = self.deleted(), self.used()
         query, args = "SELECT json FROM packages", []
         if part:
             query, args = query + " WHERE part = ?", [part]
@@ -188,6 +194,7 @@ class LibraryIndex:
                     pkg["attribution"]["joined_from"] = pkg["attribution"].get("part_key")    # its name stays
                     pkg["attribution"]["part_key"] = pkg["pc"]["system_key"] = key
                 pkg["deleted"] = gone.get(pkg["package_id"])
+                pkg["used"] = used.get(pkg["package_id"])
                 pkg["test"]["unit"] = canonical(pkg["test"].get("unit"))     # "pts" written before 2026-10-25
                 if include_deleted or not pkg["deleted"]:
                     out.append(pkg)

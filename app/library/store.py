@@ -138,7 +138,7 @@ def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
 
 def write_event(library: Path, package_id: str, action: str, unit_id: str, reason: str = "",
                 now: Optional[datetime] = None) -> Path:
-    if action not in ("delete", "restore"):
+    if action not in ("delete", "restore", "use"):      # use: the result compared with other PCs (2026-12-16)
         raise ValueError(action)
     library = open_library(library)
     now = now or datetime.now()

@@ -176,6 +176,10 @@ class LibraryTab(QWidget):
         self.delete_btn.setToolTip("Hides the result from the library and its comparisons, with your reason (for "
                                    "a retest). Nothing is erased: it can be restored.")
         self.delete_btn.clicked.connect(self.delete)
+        self.use_btn = QPushButton("Use to compare")
+        self.use_btn.setToolTip("This PC had more than one setup for this test (RAM, graphics memory, driver...): "
+                                "compare this result with other PCs instead of the one marked USED.")
+        self.use_btn.clicked.connect(lambda: self._event("use", "chosen to compare with other PCs"))
         self.restore_btn = QPushButton("Restore")
         self.restore_btn.setToolTip("Tick \"Show deleted results\", then choose the grey result.")
         self.restore_btn.clicked.connect(self.restore)
@@ -185,7 +189,7 @@ class LibraryTab(QWidget):
         self.readings_btn.setToolTip("The chosen result's readings over the test (temperature, power, clock, load) "
                                      "as a chart; pick the reading from a list.")
         self.readings_btn.clicked.connect(self.readings_chart)
-        for w in (self.readings_btn, self.name_btn, self.delete_btn, self.restore_btn, self.show_deleted):
+        for w in (self.readings_btn, self.name_btn, self.delete_btn, self.use_btn, self.restore_btn, self.show_deleted):
             bar.addWidget(w)
         bar.addStretch()
         rl.addLayout(bar)
@@ -583,6 +587,11 @@ class LibraryTab(QWidget):
         if r["deleted"]:
             for c in range(len(COLUMNS)):
                 item.setForeground(c, Qt.gray)
+        elif r.get("in_comparisons") is False:     # another setup of this PC (owner 2026-12-16): clearly apart
+            font = item.font(0)
+            font.setItalic(True)
+            for c in range(len(COLUMNS)):
+                item.setFont(c, font)
         return item
 
     def _selected_row(self) -> Optional[dict]:
@@ -596,6 +605,7 @@ class LibraryTab(QWidget):
         self.delete_btn.setEnabled(bool(row and not row["deleted"] and has_folder))
         self.readings_btn.setEnabled(bool(row))
         self.restore_btn.setEnabled(bool(row and row["deleted"] and has_folder))
+        self.use_btn.setEnabled(bool(row and not row["deleted"] and row.get("in_comparisons") is False and has_folder))
         self.compare_btn.setEnabled(len(self._selected_parts()) >= 2)
         self.os_btn.setEnabled(len(self._selected_parts()) == 1)
         self.drivers_btn.setEnabled(len(self._selected_parts()) == 1)

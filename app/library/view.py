@@ -62,6 +62,56 @@ def _version_key(text: Optional[str]):
     return [int(x) if x.isdigit() else x for x in re.split(r"(\d+)", text or "")]
 
 
+def pick(pkgs: List[Mapping]) -> Mapping:
+    """The result compared with other PCs: the one last chosen with "Use to compare" (owner 2026-12-16: one setup
+    of a PC at a time), else the newest driver, then the newest date on it."""
+    return max(pkgs, key=lambda p: (p.get("used") or "",
+                                    _version_key((p["attribution"].get("context") or {}).get("driver")),
+                                    p["session"].get("created_at") or p.get("created_at") or ""))
+
+
+def setup(pkg: Mapping) -> Dict[str, Optional[str]]:
+    """What a result's PC was set up with besides its parts; None where not recorded."""
+    pc, run = pkg.get("pc") or {}, pkg.get("run") or {}
+    mem, os_ = pc.get("memory") or {}, pc.get("os") or {}
+    gb = lambda v: f"{v:g} GB" if isinstance(v, (int, float)) else None
+    return {"RAM installed": gb(mem.get("installed_gb")), "RAM usable": gb(mem.get("usable_gb")),
+            "graphics memory": " + ".join(f"{v} MB" for v in mem.get("graphics_mb") or []) or None,
+            "GPU driver": "; ".join(run.get("gpu_drivers") or []) or None, "Mesa": run.get("mesa"),
+            "OS": " ".join(str(os_[k]) for k in ("name", "version") if os_.get(k)) or None,
+            "kernel": os_.get("kernel"), "BIOS": (pc.get("device") or {}).get("bios"),
+            "power plan": run.get("power_plan")}
+
+
+def setup_changes(before: Mapping, now: Mapping) -> List[str]:
+    """"name old -> new" for what both results recorded and differs."""
+    a, b = setup(before), setup(now)
+    return [f"{k} {a[k]} -> {b[k]}" for k in a if a[k] is not None and b[k] is not None and a[k] != b[k]]
+
+
+def _setups(pkgs: List[Mapping]) -> Dict[str, dict]:
+    """{package id: {"changed": text or None, "in_comparisons": True/False/None}} for one PC's results of one test:
+    what changed since its result before, and, when it had more than one setup, whether it is the one compared
+    with other PCs."""
+    pkgs = sorted(pkgs, key=lambda p: p["session"].get("created_at") or p.get("created_at") or "")
+    out, several = {}, False
+    for before, now in zip([None] + pkgs[:-1], pkgs):
+        changes = setup_changes(before, now) if before else []
+        text = None
+        if changes:
+            several = True
+            a, b = before["result"].get("mean"), now["result"].get("mean")
+            delta = f"; {(b - a) / a * 100:+.1f}% vs then" if isinstance(a, (int, float)) and isinstance(b, (int, float)) and a else ""
+            text = (f"setup changed since {(before['session'].get('created_at') or '')[:10]}: "
+                    + ", ".join(changes) + delta)
+        out[now["package_id"]] = {"changed": text, "in_comparisons": None}
+    if several:
+        chosen = pick([p for p in pkgs if not p.get("deleted")] or pkgs)["package_id"]
+        for pid in out:
+            out[pid]["in_comparisons"] = pid == chosen
+    return out
+
+
 def _number(value: Optional[float]) -> str:
     if value is None:
         return "-"
@@ -188,6 +238,11 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
     pkgs.sort(key=lambda p: (_version_key((p["attribution"].get("context") or {}).get("driver")),
                              p["session"].get("created_at") or p.get("created_at") or ""), reverse=True)
     pkgs.sort(key=lambda p: p["test"].get("name") or p["test"]["id"])
+    groups: Dict[tuple, List[Mapping]] = {}
+    for p in pkgs:
+        if p["attribution"].get("kind") not in ("info", "stress"):
+            groups.setdefault((p["pc"]["unit_id"], p["test"]["id"], p["test"].get("fingerprint")), []).append(p)
+    setups = {pid: s for g in groups.values() for pid, s in _setups(g).items()}
     out = []
     for p in pkgs:
         a, r = p["attribution"], p["result"]
@@ -196,6 +251,12 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
         source = "imported" if p["pc"]["unit_id"].startswith("imported-") else "measured"     # the sheets' units
         if device and source not in flags:
             flags.insert(0, source)
+        s = setups.get(p["package_id"]) or {}
+        if s.get("in_comparisons") is not None:     # owner 2026-12-16: one setup of a PC compared with other PCs
+            flags.insert(0, "USED to compare with other PCs" if s["in_comparisons"]
+                         else "another setup: NOT used to compare with other PCs")
+        if s.get("changed"):
+            flags.append(s["changed"])
         out.append({"package_id": p["package_id"], "test": p["test"].get("name") or p["test"]["id"],
                     "result": (r.get("text") or "-") if a.get("kind") == "info" else stress_text(p) if stress
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
@@ -205,7 +266,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
                     "pc": pc_name(p, names, devices),
                     "date": (p["session"].get("created_at") or p.get("created_at") or "")[:16].replace("T", " "),
                     "notes": ", ".join(flags), "stress": stress,
-                    "deleted": p.get("deleted")})
+                    "deleted": p.get("deleted"), "in_comparisons": s.get("in_comparisons")})
     return out
 
 

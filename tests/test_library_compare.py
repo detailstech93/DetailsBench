@@ -317,3 +317,32 @@ def test_an_ai_model_split_between_card_and_memory_is_ranked_apart():
     split = fingerprint_of("llama_benchy_qwen38_27b", {**base, "model_placement": "split: graphics card + PC memory"})
     saved = fingerprint_of("llama_benchy_qwen38_27b", {**base, "lmstudio_saved": "numCpuExpertLayersRatio = 1"})
     assert len({plain, split, saved}) == 3
+
+
+def _bc250(mean, date, usable, graphics, kernel, used=None):
+    p = pkg("cpu:bc250", "sevenzip", mean, os="Bazzite", date=date)
+    p["pc"].update(unit_id="f84e", memory={"installed_gb": None, "usable_gb": usable, "graphics_mb": [graphics]},
+                   os={"name": "Bazzite", "version": "45", "kernel": kernel})
+    p["used"] = used
+    return p
+
+
+def test_a_pc_with_two_setups_shows_both_the_change_and_which_one_is_compared():
+    # owner 2026-12-16: the BC-250 with 512 MB of graphics memory (14.8 GB RAM) and with 6 GB (9.4 GB RAM)
+    from app.library import view
+    old = _bc250(48680, "2026-12-15T00:52:27", 14.8, 512, "7.3.6")
+    new = _bc250(46034, "2026-12-16T14:38:12", 9.4, 6144, "7.3.8")
+    rows = {r["date"][:10]: r for r in view.rows([old, new], "cpu:bc250")}
+    assert rows["2026-12-16"]["in_comparisons"] is True and rows["2026-12-15"]["in_comparisons"] is False
+    assert rows["2026-12-16"]["notes"].startswith("USED to compare with other PCs")
+    assert "another setup: NOT used" in rows["2026-12-15"]["notes"]
+    assert ("setup changed since 2026-12-15: RAM usable 14.8 GB -> 9.4 GB, graphics memory 512 MB -> 6144 MB, "
+            "kernel 7.3.6 -> 7.3.8; -5.4% vs then") in rows["2026-12-16"]["notes"]
+    assert compare.ranking([old, new], ("sevenzip", "Linux", "points"))["rows"][0]["cells"][0]["mean"] == 46034
+    old["used"] = "2026-12-16T15:00:00"             # "Use to compare" on the older setup
+    rows = {r["date"][:10]: r for r in view.rows([old, new], "cpu:bc250")}
+    assert rows["2026-12-15"]["in_comparisons"] is True and rows["2026-12-16"]["in_comparisons"] is False
+    assert compare.ranking([old, new], ("sevenzip", "Linux", "points"))["rows"][0]["cells"][0]["mean"] == 48680
+    same = _bc250(46100, "2026-12-16T16:00:00", 9.4, 6144, "7.3.8")      # same setup again: no mark
+    rows = view.rows([new, same], "cpu:bc250")
+    assert all(r["in_comparisons"] is None and "setup changed" not in r["notes"] for r in rows)

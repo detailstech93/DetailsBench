@@ -551,3 +551,21 @@ def test_a_device_with_only_processor_and_card_results_gets_its_card_and_joins_i
     joined = {"attribution": {"part_key": "system:build:f84e", "part_name": "AMD Bc -250",
                               "joined_from": "system:imported:amd-bc-250"}, "created_at": "2026-11-13"}
     assert part_name([joined], {"system:imported:amd-bc-250": "AMD BC-250"}) == "AMD BC-250"
+
+
+def test_use_marks_the_result_compared_with_other_pcs_and_never_deletes(tmp_path):
+    # owner 2026-12-16: a PC with two setups (RAM, graphics memory) keeps both; one is chosen for comparisons
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    store.open_library(lib, create=True)
+    pkgs = pk.build_packages(export())[0][:1]
+    store.to_outbox(tmp_path / "o", pkgs)
+    store.send(tmp_path / "o", lib)
+    index = LibraryIndex(tmp_path / "i.db")
+    pid = pkgs[0]["package_id"]
+    store.write_event(lib, pid, "delete", "c502", "x", now=datetime(2026, 12, 16, 12))
+    store.write_event(lib, pid, "use", "c502", now=datetime(2026, 12, 16, 13))     # a use is not a restore
+    index.refresh(lib)
+    assert index.results() == [] and index.results(include_deleted=True)[0]["used"] == "2026-12-16T13:00:00"
+    with pytest.raises(ValueError):
+        store.write_event(lib, pid, "erase", "c502")

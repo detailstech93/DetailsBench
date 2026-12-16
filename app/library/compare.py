@@ -106,9 +106,7 @@ def _test_name(pkg: Mapping) -> str:
 
 
 def _pick(pkgs: List[Mapping]) -> Mapping:
-    """Newest driver first, then the newest date on it."""
-    return max(pkgs, key=lambda p: (view._version_key((p["attribution"].get("context") or {}).get("driver")),
-                                    p["session"].get("created_at") or p.get("created_at") or ""))
+    return view.pick(pkgs)
 
 
 def _scorable(p: Mapping) -> bool:

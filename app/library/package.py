@@ -108,6 +108,17 @@ def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note:
             "drawn_at": (DRAWN_AT.search(note or "") or [None, None])[1]}
 
 
+def memory_of(environment: Mapping, hw: Mapping) -> Optional[dict]:
+    """RAM installed and usable and each card's own memory (owner 2026-12-16: the BC-250's graphics memory took 5.4 GB
+    of its RAM, and the library could not tell those results apart). None when none was recorded."""
+    ram = hw.get("ram") if isinstance(hw.get("ram"), Mapping) else {}
+    usable = environment.get("ram_gb")
+    usable = usable.get("value") if isinstance(usable, Mapping) else None
+    graphics = [g["vram_mb"] for g in hw.get("gpus") or [] if isinstance(g, Mapping) and isinstance(g.get("vram_mb"), int)]
+    out = {"installed_gb": ram.get("total_gb"), "usable_gb": usable, "graphics_mb": graphics or None}
+    return out if any(v is not None for v in out.values()) else None
+
+
 def work_curves(measured: List[Mapping]) -> Optional[List[dict]]:
     """A stress test's per-second work (% of its best second) of each measured run, so a dip can be matched to the
     other programs' share at that time (owner, 2026-11-19); None for other tests."""
@@ -220,7 +231,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             "created_at": now or datetime.now().isoformat(timespec="seconds"),
             "app": export.get("app"),
             "pc": {"unit_id": hw["unit_id"], "device": hw.get("device"), "os": hw.get("os"),
-                   "system_key": (system_part(hw) or {}).get("part_key")},
+                   "system_key": (system_part(hw) or {}).get("part_key"), "memory": memory_of(environment, hw)},
             "session": {k: session.get(k) for k in ("id", "name", "created_at")},
             "test": {"id": test_id, "name": name, "group": group, "version": measured[0].get("benchmark_version"),
                      "unit": unit, "settings": settings,
