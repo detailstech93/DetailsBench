@@ -159,11 +159,16 @@ def faded_scenes(frametimes_ms: List[float], after: float, scenes: int, look_sec
     # the cut to the results screen: the first fast frames over last_seconds in, with the results screen after
     # (laptop 2026-11-16: lone ones up to 129 s in, the cut 132-136 s; a fast frame 0.2 s before the end is closing)
     last, was_fast, begin = [], False, ends[first] - frametimes_ms[first] / 1000.0
+    scene_at = found[-1][1]
     for ms, end in zip(frametimes_ms[first:], ends[first:]):
         fast = ms < limit
         if fast and not was_fast and end - begin > last_seconds and ends[-1] - end >= RESULTS_SECONDS:
             return kept + [last], start, end - ms / 1000.0
-        last.append(ms)
+        # the fade's fast frames between its hitch and the scene are not the scene's: BC-250 2026-12-16, RDR2's
+        # 15 s fade had slow frames early in it, and from there the last scene took up to 10 s of 500 FPS fade
+        # (61-66 FPS for the game's 42.5-48.9)
+        if not (fast and end <= scene_at):
+            last.append(ms)
         was_fast = fast
     return None                             # the last scene did not end in the recording
 

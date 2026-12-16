@@ -1106,7 +1106,13 @@ class GameBenchmark:
                                  f"black fades between them left out), the game started anew, "
                                  f"{spec.warmup_runs} warm-up run(s) before were not counted")
                 if scenes_spec.get("own_is_last_scene"):
-                    measured_text += "; " + self._last_scene_check(result, scenes[-1], done["own"])
+                    check = self._last_scene_check(result, scenes[-1], done["own"])
+                    measured_text += "; " + check
+                    if "DO NOT MATCH" in check:     # the app's scenes are not the game's: never a score
+                        seen = check.split("the app measured that scene at ", 1)[-1]
+                        result = WorkloadResult(status="invalid", command=command, error=(
+                            f"the app's last scene ({seen}) does not match the game's own average, so the scenes "
+                            f"were not measured right (the frames measured {result.score:.1f} FPS; not stored)"))
             elif result.score and (done["own"] or {}).get("avg"):     # owner, 2026-11-14: as RDR2's
                 measured_text += ("; the game's own average next to the app's: the app " +
                                   _match_text(float(result.score), float(done["own"]["avg"]),
@@ -1138,8 +1144,9 @@ class GameBenchmark:
         result.metrics["last_scene_fps"] = (round(fps, 2), "FPS")
         text = f"the game's own average covers only its last scene: the app measured that scene at {fps:.2f} FPS"
         game = (own or {}).get("avg")
-        if game and not 0.75 <= float(game) / fps <= 1.33:
-            # BC-250 2026-12-15: the screen read 42.2838 as 442.28; the same scene cannot differ that much
+        if game and not 0.5 <= float(game) / fps <= 2.0:
+            # BC-250 2026-12-15: the screen read 42.2838 as 442.28; the same scene cannot differ that much. Not a
+            # narrower band: 2026-12-16 the game's right 42.55 was left out as misread next to a wrong 61.03
             own.pop("avg")
             return text + f"; the game's own average was misread from its screen ({float(game):g}), left out"
         if game:

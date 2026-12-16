@@ -295,3 +295,28 @@ def test_a_misread_game_average_far_from_the_measured_scene_is_left_out():
     assert "misread" in text and "avg" not in own
     GameBenchmark._add_own(r, own)
     assert "game_avg_fps" not in r.metrics
+
+
+def test_the_fade_before_the_last_scene_is_not_counted_when_it_has_slow_frames_early():
+    """BC-250 (RDR2, Proton) 2026-12-16: the 15 s fade before the last scene had 41-176 ms frames early in it; the
+    last scene began at that hitch and took up to 10 s of 500 FPS fade: 61-66 FPS for the game's 42.5-48.9."""
+    from app.frames.segments import faded_scenes
+    fade = [2.0] * 2500                                                      # 5 s at 500 FPS
+    scene = [40.0] * 625                                                     # 25 s at 25 FPS
+    last = [24.0] * 5625                                                     # 135 s at 41.7 FPS
+    long_fade = [2.0] * 1000 + [176.0, 90.0] + [2.0] * 5000                  # a hitch 2 s in, then 10 s of fade
+    frames = [20.0] * 500 + fade + scene + fade + scene + fade + scene + fade + scene + long_fade + last
+    frames += [2.0, 2.0] + [30.0] * 300                                      # the cut, the results screen
+    found = faded_scenes(frames, 0.0, 5, last_seconds=130)[0]
+    assert found[-1] == [176.0, 90.0] + last                                 # the hitch, not the fade's fast frames
+    assert 1000 * len(found[-1]) / sum(found[-1]) == pytest.approx(41.6, abs=0.1)
+
+
+def test_a_last_scene_far_from_the_games_average_is_a_mismatch_not_a_misread():
+    """BC-250 2026-12-16: the app's wrong 61.03 next to the game's right 42.55 left the game's number out as
+    misread; only a far-off number (442 for 42) is a misread."""
+    from app.automation.workload import WorkloadResult
+    from app.frames.game_benchmark import GameBenchmark
+    own = {"avg": 42.55}
+    text = GameBenchmark._last_scene_check(WorkloadResult(status="completed", score=54.4), [1000 / 61.03] * 1000, own)
+    assert "DO NOT MATCH" in text and own == {"avg": 42.55}
