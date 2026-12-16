@@ -30,7 +30,7 @@ def test_one_install_gets_the_clip_then_handbrakecli():
 
 def test_linux_cli_comes_from_the_package(monkeypatch):
     monkeypatch.setattr(hb, "_os_key", lambda: "linux")
-    monkeypatch.setattr(hb, "bundle_plan", lambda arch=None: None)    # ARM: no HandBrake file, the old ways
+    monkeypatch.setattr(hb, "user_flathub", lambda arch=None: False)    # ARM: no HandBrake file, the old ways
     assert hb.cli_path(which=lambda n: "/usr/bin/HandBrakeCLI" if n == "HandBrakeCLI" else None) == \
         Path("/usr/bin/HandBrakeCLI")
     monkeypatch.setattr(hb, "cli_path", lambda *a, **k: None)
@@ -47,7 +47,7 @@ def test_linux_cli_comes_from_the_package(monkeypatch):
 def test_fedora_gets_handbrakes_flatpak(monkeypatch, tmp_path):
     # Fedora has no HandBrakeCLI package (RPM Fusion only): HandBrake's Flatpak from Flathub, as root
     monkeypatch.setattr(hb, "_os_key", lambda: "linux")
-    monkeypatch.setattr(hb, "bundle_plan", lambda arch=None: None)    # ARM: no HandBrake file, the old ways
+    monkeypatch.setattr(hb, "user_flathub", lambda arch=None: False)    # ARM: no HandBrake file, the old ways
     exe = tmp_path / "app" / hb.FLATPAK_ID / "current" / "active" / "files" / "bin" / "HandBrakeCLI"
     assert hb.flatpak_cli(roots=[tmp_path]) is None
     exe.parent.mkdir(parents=True)
@@ -142,25 +142,39 @@ def test_its_own_report_section():
     assert _handbrake_section({"runs": []}) == ""
 
 
-def test_linux_x64_gets_handbrakes_own_flatpak_file_per_user(monkeypatch, tmp_path):
-    # owner, 2026-11-19: every distribution, the same 1.11.2 as Windows, no password
+def test_linux_x64_gets_handbrake_and_its_runtime_from_flathub_per_user(monkeypatch):
+    # owner, 2026-12-16: the latest HandBrake; its runtime for the user too (a system update removed the system copy)
     monkeypatch.setattr(hb, "_os_key", lambda: "linux")
-    plan = hb.bundle_plan("x64")
-    assert plan["version"] == HANDBRAKE_CLI["windows"]["x64"]["version"] and plan["single"]
-    assert plan["url"].startswith("https://github.com/HandBrake/HandBrake/releases/download/")
-    assert hb.bundle_plan("arm64") is None
-    monkeypatch.setattr(hb, "bundle_plan", lambda arch=None: plan)
+    assert hb.user_flathub("x64") and not hb.user_flathub("arm64")
+    monkeypatch.setattr(hb, "user_flathub", lambda arch=None: True)
     monkeypatch.setattr(hb, "cli_path", lambda *a, **k: None)
-    got = []
-    monkeypatch.setattr(direct, "install", lambda name, p, **k: got.append(p) or direct.Outcome(True, "ok"))
-    monkeypatch.setattr(direct, "target_folder", lambda p, data_dir=None: tmp_path)
+    monkeypatch.setattr(hb, "flatpak_runtime", lambda roots=None: ("org.gnome.Platform/x86_64/49", True))
     ran = []
     out = hb.install_cli(None, run=lambda argv: (ran.append(argv), "done")[1], which={"flatpak": "/usr/bin/flatpak"}.get)
-    assert out.ok and got == [plan] and "1.11.2" in out.message
+    assert out.ok and "Flathub" in out.message
     assert ran == [[["/usr/bin/flatpak", "remote-add", "--user", "--if-not-exists", "flathub", hb.FLATHUB_REPO],
-                    ["/usr/bin/flatpak", "install", "--user", "-y", "--noninteractive", "--bundle",
-                     str(tmp_path / plan["exe"])]]]
-    assert not any("pkexec" in a for argv in ran[0] for a in argv)
-    got.clear()
+                    ["/usr/bin/flatpak", "install", "--user", "-y", "--noninteractive", "--reinstall", "flathub",
+                     hb.FLATPAK_ID]],
+                   [["/usr/bin/flatpak", "install", "--user", "-y", "--noninteractive", "flathub",
+                     "runtime/org.gnome.Platform/x86_64/49"]]]
+    assert not any("pkexec" in a for step in ran for argv in step for a in argv)
     out = hb.install_cli(None, run=lambda argv: "done", which=lambda n: None)
-    assert not out.ok and "flatpak is not installed" in out.message and got == []    # nothing downloaded
+    assert not out.ok and "flatpak is not installed" in out.message
+
+
+def test_a_handbrake_flatpak_without_its_runtime_is_not_installed(monkeypatch, tmp_path):
+    # BC-250 2026-12-16: the system's GNOME 49 was removed by an update; every encode failed to start
+    monkeypatch.setattr(hb, "_os_key", lambda: "linux")
+    app = tmp_path / "app" / hb.FLATPAK_ID / "current" / "active"
+    (app / "files" / "bin").mkdir(parents=True)
+    (app / "files" / "bin" / "HandBrakeCLI").write_bytes(b"")
+    (app / "metadata").write_text("[Application]\nname=fr.handbrake.ghb\nruntime=org.gnome.Platform/x86_64/49\n")
+    assert hb.flatpak_runtime([tmp_path]) == ("org.gnome.Platform/x86_64/49", False)
+    assert hb.flatpak_cli([tmp_path]) is None
+    (tmp_path / "runtime" / "org.gnome.Platform" / "x86_64" / "49" / "active").mkdir(parents=True)
+    assert hb.flatpak_runtime([tmp_path]) == ("org.gnome.Platform/x86_64/49", True)
+    assert hb.flatpak_cli([tmp_path]) == app / "files" / "bin" / "HandBrakeCLI"
+    monkeypatch.setattr(hb, "flatpak_runtime", lambda roots=None: ("org.gnome.Platform/x86_64/49", False))
+    w = hb.HandBrakeWorkload(cli=None, clip=tmp_path)
+    ok, why = w.availability()
+    assert not ok and "org.gnome.Platform/x86_64/49 is missing" in why and "Install" in why

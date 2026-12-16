@@ -12,8 +12,12 @@ What is downloaded, all by the same Install button (data/installers.py), after t
   not add: there it is HandBrake's own Flatpak from Flathub (fr.handbrake.ghb, which carries HandBrakeCLI), installed
   as root through pkexec and run with "flatpak run --command=HandBrakeCLI" (owner, 2026-10-22: on Fedora the clip
   came but HandBrakeCLI never did). The Linux version can differ from Windows' (the run notes it). Since 2026-11-19
-  (owner) Linux x86-64 on every distribution gets HandBrake's own Flatpak file from the same GitHub release as
-  Windows (1.11.2, size and SHA-256 pinned), installed per user with no password; ARM keeps the ways above.
+  (owner) Linux x86-64 on every distribution gets HandBrake per user with no password; ARM keeps the ways above.
+  Since 2026-12-16 (owner: the latest HandBrake, updates add support for new hardware) that is HandBrake's Flathub
+  Flatpak, not its pinned GitHub file, so system updates keep it current; and its runtime is installed for the user
+  too. On the BC-250 a per-user HandBrake had borrowed the system's GNOME 49 runtime, and Bazzite's update (which
+  removes unused runtimes as root, blind to per-user apps) took it away: every encode failed with "runtime ... not
+  installed". A missing runtime now makes HandBrake not installed (Install puts it back) instead of failed runs.
 
 Command (HandBrakeCLI --help): HandBrakeCLI -i <clip> -o <run folder>/<file> --preset "<preset>". At the end
 HandBrake prints "average encoding speed for job is <fps> fps" (its libhb work loop): that is the score, higher is
@@ -67,38 +71,65 @@ def clip_path(data_dir: Optional[Path] = None) -> Optional[Path]:
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"
 
 
-def bundle_plan(arch: Optional[str] = None) -> Optional[dict]:
-    """Linux: HandBrake's own Flatpak file for this architecture (x86-64 only; ARM keeps the package / Flathub)."""
-    from data.installers import HANDBRAKE_CLI
+def user_flathub(arch: Optional[str] = None) -> bool:
+    """Linux: HandBrake from Flathub for this user (x86-64 only: Flathub has no ARM HandBrake; ARM keeps the
+    package / system Flathub)."""
     if _os_key() != "linux":
-        return None
+        return False
     if arch is None:
         from app.frames.provision import native_arch
         arch = native_arch()
-    return HANDBRAKE_CLI["linux_bundle"].get(arch)
+    return arch == "x64"
 
 
-def bundle_commands(flatpak: str, bundle: Path) -> list:
-    """Per user, no password: Flathub for the runtime, then HandBrake's file."""
+def flatpak_runtime(roots=FLATPAK_ROOTS) -> Tuple[Optional[str], bool]:
+    """(the installed HandBrake Flatpak's runtime, e.g. "org.gnome.Platform/x86_64/49", whether it is installed),
+    read from Flatpak's own files (nothing is run). (None, True) when there is no HandBrake Flatpak."""
+    for root in roots:
+        meta = Path(root) / "app" / FLATPAK_ID / "current" / "active" / "metadata"
+        try:
+            found = re.search(r"^runtime=(\S+)", meta.read_text(encoding="utf-8", errors="replace"), re.M)
+        except OSError:
+            continue
+        if not found:
+            return None, True
+        runtime = found.group(1)
+        return runtime, any((Path(r) / "runtime" / runtime / "active").is_dir() for r in roots)
+    return None, True
+
+
+def user_commands(flatpak: str) -> list:
+    """Per user, no password: Flathub, then HandBrake from it (--reinstall: also replaces an earlier copy from
+    HandBrake's own file, which updates never reach)."""
     return [[flatpak, "remote-add", "--user", "--if-not-exists", "flathub", FLATHUB_REPO],
-            [flatpak, "install", "--user", "-y", "--noninteractive", "--bundle", str(bundle)]]
+            [flatpak, "install", "--user", "-y", "--noninteractive", "--reinstall", "flathub", FLATPAK_ID]]
 
 
-def _install_bundle(plan, progress, run, which):
-    from app.install import direct, winget
+def runtime_commands(flatpak: str, runtime: str) -> list:
+    """HandBrake's runtime for this user too: a system copy can be removed by a system update that does not see
+    per-user apps (BC-250, 2026-12-16)."""
+    return [[flatpak, "install", "--user", "-y", "--noninteractive", "flathub", "runtime/" + runtime]]
+
+
+def _install_user(progress, run, which):
+    from app.install import winget
     flatpak = which("flatpak")
     if not flatpak:
         return winget.Outcome(False, "The test clip was downloaded; HandBrake was not installed: flatpak is not "
                                      "installed (install the flatpak package, then press Install again).")
-    progress(f"Downloading HandBrake {plan['version']} (Flatpak)...")
-    out = direct.install(plan["product"], plan)
-    if not out.ok:
-        return winget.Outcome(False, "The test clip was downloaded; " + out.message)
-    progress(f"Installing HandBrake {plan['version']} for this user (its runtime comes from Flathub)...")
-    text = run(bundle_commands(flatpak, direct.target_folder(plan) / plan["exe"]))
+    progress("Installing HandBrake from Flathub for this user...")
+    text = run(user_commands(flatpak))
     if text != "done":
         return winget.Outcome(False, f"The test clip was downloaded; HandBrake's Flatpak was not installed: {text}")
-    return winget.Outcome(True, f"The test clip and HandBrake {plan['version']} (Flatpak, this user) are ready.")
+    runtime = flatpak_runtime()[0]
+    if not runtime:
+        return winget.Outcome(False, "The test clip was downloaded and HandBrake installed, but its runtime could "
+                                     "not be read: press Install again.")
+    progress(f"Installing HandBrake's runtime ({runtime}) for this user...")
+    text = run(runtime_commands(flatpak, runtime))
+    if text != "done":
+        return winget.Outcome(False, f"The test clip was downloaded; HandBrake's runtime was not installed: {text}")
+    return winget.Outcome(True, "The test clip and HandBrake (Flathub, this user) are ready.")
 
 
 def cli_plan(arch: Optional[str] = None) -> Optional[dict]:
@@ -117,7 +148,7 @@ def flatpak_cli(roots=FLATPAK_ROOTS) -> Optional[Path]:
     for root in roots:
         exe = Path(root) / "app" / FLATPAK_ID / "current" / "active" / "files" / "bin" / "HandBrakeCLI"
         if exe.is_file():
-            return exe
+            return exe if flatpak_runtime(roots)[1] else None     # without its runtime it cannot start
     return None
 
 
@@ -153,13 +184,9 @@ def cli_install_text() -> str:
         return (f"Then HandBrakeCLI {plan['version']} from HandBrake's own GitHub release: {plan['url']} "
                 f"({size_text(plan['size'])}, {direct.checksum_text(plan)}), extracted to "
                 f"{direct.target_folder(plan)}.")
-    bundle = bundle_plan()
-    if bundle:
-        from app.install import direct
-        from app.install.winget import size_text
-        return (f"Then HandBrake {bundle['version']}, the same version as on Windows: HandBrake's own Flatpak file "
-                f"from its GitHub release ({bundle['url']}, {size_text(bundle['size'])}, {direct.checksum_text(bundle)}), "
-                "installed for this user with no password; its runtime comes from Flathub (added for this user)."
+    if user_flathub():
+        return (f"Then HandBrake's own Flatpak from Flathub ({FLATPAK_ID}, its latest version, it carries "
+                "HandBrakeCLI) and its runtime, both for this user with no password (Flathub is added for this user)."
                 + ("" if shutil.which("flatpak") else " flatpak itself is installed first (your password, once)."))
     from app.install.plans import this_host
     from data.installers import HANDBRAKE_CLI
@@ -217,9 +244,8 @@ def install_cli(clip, progress=lambda text: None, commands=None, run=None, famil
                                            "The test clip was downloaded; " + outcome.message))
     if run is None:
         from app.ui.frame_capture_panel import run_commands as run
-    bundle = bundle_plan()
-    if bundle:
-        return _install_bundle(bundle, progress, run, which)
+    if user_flathub():
+        return _install_user(progress, run, which)
     from app.install.plans import this_host
     from data.installers import HANDBRAKE_CLI
     family = family or this_host().family or ""
@@ -281,6 +307,9 @@ class HandBrakeWorkload(Workload):
         if not self.clip:
             return False, "the test clip is not installed (Install button)"
         if not self.cli:
+            runtime, there = flatpak_runtime() if _os_key() == "linux" else (None, True)
+            if not there:
+                return False, f"HandBrake's runtime {runtime} is missing (a system update can remove it): Install puts it back"
             return False, "HandBrakeCLI is not installed (Install button)"
         return True, str(self.cli)
 
