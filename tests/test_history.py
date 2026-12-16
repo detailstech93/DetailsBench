@@ -126,3 +126,36 @@ def test_power_label_from_runs_else_the_start_check():
     assert power_label([0, 0]) == "charger" and power_label([100]) == "battery" and power_label([100, 0]) == "mixed"
     assert power_label([None], "on battery (87%)") == "battery" and power_label([], "plugged in") == "charger"
     assert power_label([]) is None
+
+
+def _bc250(ram_gb, vram_mb, kernel, mesa):
+    # the BC-250 2026-12-16: graphics memory 512 MB -> 6 GB took the RAM from 14.8 to 9.4 GB
+    env = dict(ENV, ram_gb={"value": ram_gb}, os_family={"value": "linux"},
+               hardware={"unit_id": "f84e774bf02f2dbf", "cpu": {"name": "AMD BC-250"},
+                         "gpus": [{"name": "Cyan Skillfish [BC-250]", "vram_mb": vram_mb, "driver": None}],
+                         "os": {"name": "Bazzite", "version": "45", "kernel": kernel}, "device": {"bios": "P3.00"}})
+    return env, mesa
+
+
+def test_the_same_pc_with_less_ram_is_compared_and_the_change_is_named(tmp_path):
+    db = Database(str(tmp_path / "h.db"))
+    def one(scores, env, mesa):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        for i, score in enumerate(scores, 1):
+            db.create_result(sid, "tool_a", "cpu", score, "pts", benchmark_version="1.0", run_index=i)
+        db.save_session_manifest(sid, dict(manifest(env), conditions={"mesa": mesa}))
+        time.sleep(1.05)
+        return sid
+    before = one([48500.0, 48700.0], *_bc250(14.8, 512, "7.3.6", "26.3.1"))
+    env, mesa = _bc250(9.4, 6144, "7.3.8", "26.3.2")
+    now = one([46000.0, 46000.0], env, mesa)
+    rows = build_session_export(db, now)["earlier"]
+    assert [e["session_id"] for e in rows[0]["earlier"]] == [before]      # RAM size alone no longer hides it
+    assert rows[0]["changes"] == ["RAM usable 14.8 GB -> 9.4 GB", "graphics memory 512 MB -> 6144 MB",
+                                  "Mesa 26.3.1 -> 26.3.2", "kernel 7.3.6 -> 7.3.8"]
+    assert rows[0]["compare"]["status"] == "ok" and round(rows[0]["compare"]["delta_percent"], 1) == -5.3
+    html = _earlier_section(build_session_export(db, now))
+    assert "-5.3%" in html and "Changed since then" in html and "RAM usable 14.8 GB -&gt; 9.4 GB" in html
+    other, _ = _bc250(9.4, 6144, "7.3.8", "26.3.2")
+    other["hardware"] = dict(other["hardware"], unit_id="another")       # another PC with the same parts: never
+    assert not __import__("app.history", fromlist=["same_pc"]).same_pc(manifest(other), manifest(env))

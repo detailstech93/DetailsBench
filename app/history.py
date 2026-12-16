@@ -1,8 +1,11 @@
 """Earlier runs of the same tests on the same PC, for the report (ReBench's idea of comparing over time, owner
 2026-10-19).
 
-"Same PC" is read from the sessions' manifests: the same CPU, GPU(s), RAM size and OS family. A session without
-those (or with a different one) is never used. For each test of this session the earlier sessions with completed
+"Same PC" is read from the sessions' manifests: the same unit id (the PC itself), or, for sessions made before it was
+recorded, the same CPU, GPU(s), RAM size and OS family. A session without those (or with a different one) is never
+used. A part or setting that changed between the two (RAM, graphics memory, kernel, driver, BIOS...) does not stop the
+comparison: it is named next to it, so the difference can be put down to it (owner 2026-12-16: the BC-250's RAM went
+from 14.8 to 9.4 GB when its graphics memory went to 6 GB, and every memory-heavy test dropped). For each test of this session the earlier sessions with completed
 runs of it are listed, newest first (at most HISTORY_LIMIT); the newest is compared with this one through
 app/compare.py, so a different major version, architecture, runtime or emulation still says "not comparable".
 Test sessions are only compared with test sessions. Nothing is changed in the database.
@@ -38,6 +41,62 @@ def pc_key(manifest: Optional[Mapping]) -> Optional[tuple]:
     except (TypeError, ValueError):
         ram = None
     return str(cpu).strip(), gpus, ram, _value(env, "os_family")
+
+
+def _hardware(manifest: Optional[Mapping]) -> Mapping:
+    env = (manifest or {}).get("environment") if isinstance(manifest, Mapping) else None
+    hw = env.get("hardware") if isinstance(env, Mapping) else None
+    return hw if isinstance(hw, Mapping) else {}
+
+
+def same_pc(a: Optional[Mapping], b: Optional[Mapping]) -> bool:
+    """The same PC: its unit id when both sessions have one, else the same CPU, GPUs, RAM and OS family."""
+    ua, ub = _hardware(a).get("unit_id"), _hardware(b).get("unit_id")
+    if ua and ub:
+        return ua == ub
+    key = pc_key(a)
+    return key is not None and key == pc_key(b)
+
+
+def _setup(manifest: Optional[Mapping]) -> Dict[str, Any]:
+    """The parts and settings a score depends on, by name; None where not recorded."""
+    env = (manifest or {}).get("environment") if isinstance(manifest, Mapping) else None
+    hw = _hardware(manifest)
+    gpus = [g for g in hw.get("gpus") or [] if isinstance(g, Mapping)]
+    ram = hw.get("ram") if isinstance(hw.get("ram"), Mapping) else {}
+    modules = [m for m in ram.get("modules") or [] if isinstance(m, Mapping)]
+    speeds = sorted({m.get("configured_mts") or m.get("speed_mts") for m in modules} - {None})
+    os_ = hw.get("os") if isinstance(hw.get("os"), Mapping) else {}
+    conditions = (manifest or {}).get("conditions") if isinstance(manifest, Mapping) else None
+    conditions = conditions if isinstance(conditions, Mapping) else {}
+    plan = next((i.get("value") for i in conditions.get("items") or []
+                 if isinstance(i, Mapping) and i.get("name") == "Power plan"), None)
+    usable = _value(env, "ram_gb") if isinstance(env, Mapping) else None
+
+    def joined(values):
+        values = [str(v) for v in values if v not in (None, "")]
+        return " + ".join(values) or None
+    return {
+        "CPU": (hw.get("cpu") or {}).get("name") if isinstance(hw.get("cpu"), Mapping) else
+               (_value(env, "cpu") if isinstance(env, Mapping) else None),
+        "GPU": joined(g.get("name") for g in gpus),
+        "RAM installed": f"{ram['total_gb']:g} GB" if isinstance(ram.get("total_gb"), (int, float)) else None,
+        "RAM speed": " + ".join(f"{v} MT/s" for v in speeds) or None,
+        "RAM usable": f"{float(usable):g} GB" if isinstance(usable, (int, float)) else None,
+        "graphics memory": joined(f"{g['vram_mb']} MB" for g in gpus if isinstance(g.get("vram_mb"), int)),
+        "GPU driver": joined(g.get("driver") for g in gpus),
+        "Mesa": conditions.get("mesa"),
+        "OS": joined((os_.get("name"), os_.get("version"), os_.get("build"))),
+        "kernel": os_.get("kernel"),
+        "BIOS": (hw.get("device") or {}).get("bios") if isinstance(hw.get("device"), Mapping) else None,
+        "power plan": plan,
+    }
+
+
+def setup_changes(before: Optional[Mapping], now: Optional[Mapping]) -> List[str]:
+    """What changed between two sessions of the same PC, as "name old -> new"; only what both recorded."""
+    a, b = _setup(before), _setup(now)
+    return [f"{k} {a[k]} -> {b[k]}" for k in a if a[k] is not None and b[k] is not None and a[k] != b[k]]
 
 
 def _side(runs: List[Mapping], manifest, is_test: bool) -> dict:
@@ -201,8 +260,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
     """One row per test of this session that has earlier results on this PC:
     {benchmark, unit, now: mean, earlier: [{session_id, name, created_at, mean, runs, version}], compare: {...}}."""
     from app.compare import compare_benchmark
-    key = pc_key(manifest)
-    if key is None:
+    if pc_key(manifest) is None and not _hardware(manifest).get("unit_id"):
         return []
     is_test = bool(session.get("is_test"))
     grouped: Dict[str, List[Mapping]] = {}
@@ -223,7 +281,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         if all(len(v) >= HISTORY_LIMIT for v in found.values()):
             break
         other_manifest = db.get_session_manifest(s["id"])
-        if pc_key(other_manifest) != key:
+        if not same_pc(other_manifest, manifest):
             continue
         other_runs: Dict[str, List[Mapping]] = {}
         for run in db.get_runs(s["id"], include_test=True):
@@ -260,9 +318,13 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
                 result["status"] = "not_comparable"
             elif result["status"] == "ok":
                 result["status"] = "warning"
+        changes = setup_changes(before["manifest"], manifest)
+        if changes:                         # named, not blocking: the change may be the point (owner 2026-12-16)
+            result["issues"].append({"level": "info", "code": "setup_changed",
+                                     "message": "Changed since then: " + ", ".join(changes) + "."})
         for e in found[name][1:]:
             e.pop("side", None)
-        rows.append({"benchmark": name, "unit": _unit(grouped[name]),
+        rows.append({"benchmark": name, "unit": _unit(grouped[name]), "changes": changes,
                      "now": now_sides[name]["summary"]["stats"]["mean"], "earlier": found[name],
                      "compare": {k: result.get(k) for k in ("status", "delta_percent", "issues")}})
     return rows

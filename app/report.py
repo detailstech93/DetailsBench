@@ -1791,8 +1791,8 @@ def _earlier_section(export: Mapping) -> str:
             f"<td>{'not comparable' if blocked else change}</td>"
             f'<td class="note">{esc(why) if why else "-"}</td><td>{history}</td></tr>')
     return ("<section><h2>Compared with earlier runs on this PC</h2>"
-            '<p class="muted">The same test on the same PC (same CPU, GPU, RAM and OS family) in earlier sessions. '
-            "Change is this run against the newest earlier one. For scores, higher is faster; for times (ms, s) "
+            '<p class="muted">The same test on the same PC in earlier sessions. A part or setting that changed since '
+            "(RAM, graphics memory, kernel, driver...) is named in Notes. Change is this run against the newest earlier one. For scores, higher is faster; for times (ms, s) "
             "lower is faster. A different major version, architecture or runtime is not comparable.</p>"
             '<div class="table-wrap"><table><thead><tr><th>Test</th><th>Now</th><th>Before</th><th>Change</th>'
             "<th>Notes</th><th>Earlier sessions (newest first)</th></tr></thead><tbody>"
