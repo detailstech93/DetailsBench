@@ -1447,3 +1447,15 @@ def test_a_pick_puts_the_mouse_on_its_word_when_the_keys_light_nothing(tmp_path)
     assert "nothing lit after 8 key(s): the mouse on 'options'" in p.summary()
     assert "'options' lit after 8 arrow key(s)" in p.summary()
     assert [e[1] for e in desk.events if e[0] in ("down", "press")][-1] == parse_chord("enter")
+
+
+def test_bl3_options_page_on_linux_is_known_by_any_of_its_words(tmp_path):
+    """Owner 2026-12-17 (BC-250): BL3's slanted VISUALS was read "VIS UAL," for 30 s and the run stopped; SOUND was
+    read each time. On Linux nothing is clicked there, so any word of the page is enough."""
+    steps = menu_steps_for(397540)[:2]
+    timeline = [(0, ["PLAY", "SOCIAL", "OPTIONS"]), (8, ["VIS UAL,", "SOUND", "CONTR ROI"])]
+    p, desk, clock = player(tmp_path, steps, timeline)
+    p.platform = "linux"
+    p.run()
+    assert p.problem is None
+    assert [e[1] for e in desk.events if e[0] in ("press", "up")][-1] == parse_chord("e")

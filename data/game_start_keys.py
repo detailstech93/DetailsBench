@@ -171,7 +171,10 @@ GAME_MENU_STEPS: Dict[int, dict] = {
              "linux": {"click": None, "press": "down, down, e", "tap": 0.15}},
             {"see": "visuals", "within": 30, "again": {"press": "enter", "every": 5, "while": "options"},
              "settle": 1, "click": "visuals", "wait": 3,
-             "linux": {"again": None, "click": None, "press": "e"}},     # its Options page opens on VISUALS
+             # owner 2026-12-17 (BC-250): its slanted VISUALS was read "VIS UAL" / "VISUA|" for 30 s and the run
+             # stopped; on Linux nothing is clicked, so any word of that page shows it opened (SOUND was read each
+             # time; "ccessib" is ACCESSIBILITY read without its first letter)
+             "linux": {"see": ["visuals", "sound", "ccessib"], "again": None, "click": None, "press": "e"}},
             # the Visuals page opens on its first tab (Basic): C moves one tab right until the Benchmark tab shows
             # marked at its Start click: measuring starts where the load after it ends (its "fps" overlay was read
             # 44 s to 2 min late, 2026-10-30)
@@ -189,7 +192,10 @@ GAME_MENU_STEPS: Dict[int, dict] = {
              "wait": 3, "linux": {"click": None, "press": "down, down, e", "tap": 0.15}},
             {"see": "visuals", "within": 30, "again": {"press": "enter", "every": 5, "while": "options"},
              "settle": 1, "click": "visuals", "wait": 3,
-             "linux": {"again": None, "click": None, "press": "e"}},     # its Options page opens on VISUALS
+             # owner 2026-12-17 (BC-250): its slanted VISUALS was read "VIS UAL" / "VISUA|" for 30 s and the run
+             # stopped; on Linux nothing is clicked, so any word of that page shows it opened (SOUND was read each
+             # time; "ccessib" is ACCESSIBILITY read without its first letter)
+             "linux": {"see": ["visuals", "sound", "ccessib"], "again": None, "click": None, "press": "e"}},
             {"see": "start benchmark", "within": 40, "again": {"press": "c", "every": 4}, "tap": 0.15, "settle": 2,
              "shot": "benchmark_result"},       # the name the report shows (app/report.py PROOF_SHOTS)
         ],
