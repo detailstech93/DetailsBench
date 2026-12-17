@@ -352,6 +352,13 @@ class PresetBox(QGroupBox):
         loaded = getattr(self, "loaded", None)
         if loaded is None:
             return p
+        if self.page:       # owner 2026-12-17: one game's own card; a row it lacks asks nothing (BL3 was unticked
+            keep = presets.KEEP     # for the FSR / ray tracing it kept from the shared settings, with no row to change)
+            if self.hidden.get("mode"):
+                p = dataclasses.replace(p, upscaler=keep, upscaler_mode=keep, frame_gen=keep)
+            if self.hidden.get("ray_tracing"):
+                p = dataclasses.replace(p, ray_tracing=keep)
+            return p
         if self.hidden.get("mode"):
             p = dataclasses.replace(p, upscaler=loaded.upscaler, upscaler_mode=loaded.upscaler_mode,
                                     frame_gen=loaded.frame_gen)

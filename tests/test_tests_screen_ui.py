@@ -1279,3 +1279,16 @@ def test_a_game_card_shows_its_last_run_with_the_settings_shown():
     assert last_result(db, "steam_2369390", "2369390", wanted) == ("58.0", "FPS", "15 Dec")
     assert last_result(db, "steam_2369390", "2369390", {"resolution": "3840x2160"}) is None
     assert not forced_matches("Settings used: a", wanted)                     # no Forced part: not this setting
+
+
+def test_a_game_card_never_asks_what_its_game_lacks(qapp):
+    """Owner 2026-12-17: Borderlands 3 could not be ticked; its card kept FSR and ray tracing from the shared
+    settings, rows it does not have, so it was unticked again at once and left out of the run."""
+    from app.games import presets
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import GameSettings
+    shared = GamePreset(upscaler="fsr", ray_tracing="on", frame_gen="x2", resolution="1920x1080")
+    box = GameSettings([("397540", "Borderlands 3")], {"397540": (None, None)}, {"397540": shared})
+    mine = box.presets()["397540"]
+    assert mine.upscaler == mine.ray_tracing == mine.frame_gen == presets.KEEP
+    assert box.missing("397540") == []
