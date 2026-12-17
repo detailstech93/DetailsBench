@@ -54,6 +54,24 @@ def test_the_dialog_offers_what_was_matched_with_the_owner():
     assert "lowest" not in game_values(1091500, None, "quality", list(presets.QUALITIES[1:]))
 
 
+def test_each_game_lists_its_own_ray_tracing_levels():
+    """Owner 2026-12-17: Far Cry 6 listed "Medium" for its on/off ray tracing, and Cyberpunk lacked its Low."""
+    from app.games import cyberpunk2077 as cp, presets
+    levels = list(presets.RAY_TRACING[1:])
+    assert game_values(1091500, {"ray_tracing": list(cp.RT_LEVELS)}, "ray_tracing", levels) == [
+        "off", "low", "medium", "ultra"]
+    assert game_values(2369390, None, "ray_tracing", levels) == ["off", "on"]
+    assert [v for v, _ in presets.page_game_lists(2369390, None)["ray_tracing"]] == ["off", "on", presets.KEEP]
+    # one level for several games still turns Far Cry 6's ray tracing on (owner 2026-11-17)
+    for level in ("low", "ultra"):
+        assert presets.missing(2369390, None, GamePreset(ray_tracing=level)) == []
+        assert plan_preset(2369390, GamePreset(ray_tracing=level), {"dxr_reflections": [True, False],
+                                                                     "dxr_shadows": [True, False]})[0][
+            "dxr_reflections"] is True
+    # Shadow of the Tomb Raider has no Low: it is not listed
+    assert "low" not in game_values(750920, None, "ray_tracing", levels)
+
+
 def test_a_resolution_the_screen_offers_is_written_in_exclusive_full_screen(monkeypatch):
     from app.games import screen_modes
     monkeypatch.setattr(sotr._rt, "_desktop", lambda: "1920x1080")

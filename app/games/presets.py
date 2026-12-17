@@ -13,7 +13,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 KEEP = "keep"
 RESOLUTIONS = (KEEP, "1280x720", "1920x1080", "2560x1440", "3840x2160")
 UPSCALERS = (KEEP, "off", "dlss", "fsr", "xess")
-RAY_TRACING = (KEEP, "off", "medium", "high", "ultra", "on")      # the levels only where the game has them
+RAY_TRACING = (KEEP, "off", "low", "medium", "high", "ultra", "on")      # the levels only where the game has them
 FRAME_GEN = (KEEP, "off", "x2", "x3", "x4")      # off, or on with that many frames shown per rendered one
 # how strong the upscaler is (owner, 2026-10-29: DLSS strength); offered only where the game has the mode
 UPSCALER_MODES = (KEEP, "ultra_quality", "quality", "balanced", "performance", "ultra_performance")
@@ -26,7 +26,7 @@ LABELS = {KEEP: "Keep the game's own", "off": "Off", "on": "On", "dlss": "DLSS",
           "x2": "On, 2x", "x3": "On, 3x (multi frame)", "x4": "On, 4x (multi frame)"}
 # offered only where the game's own list has them (owner, 2026-10-29: Shadow of the Tomb Raider's own presets and
 # ray tracing levels), never as a value "not seen yet"
-GAME_ONLY = {"quality": ("lowest", "highest"), "ray_tracing": ("medium", "high", "ultra"),
+GAME_ONLY = {"quality": ("lowest", "highest"), "ray_tracing": ("low", "medium", "high", "ultra"),
              "upscaler_mode": UPSCALER_MODES[1:]}
 CHOICE_NAMES = {"resolution": "Resolution", "upscaler": "Upscaler", "upscaler_mode": "Upscaler mode", "ray_tracing": "Ray tracing",
                 "frame_gen": "Frame generation", "quality": "Quality"}
@@ -98,7 +98,7 @@ def _contains(choice: str, offered: list) -> Optional[object]:
 
 def _on_off(choice: str, offered: list) -> Optional[object]:
     # a level on a game with only on / off is on (owner, 2026-11-17: Far Cry 6 was left out of an RT Ultra line)
-    choice = "on" if choice in ("medium", "high", "ultra") else choice
+    choice = "on" if choice in ("low", "medium", "high", "ultra") else choice
     if choice not in ("on", "off"):
         return None
     value = choice == "on"
@@ -368,6 +368,12 @@ def game_values(app_id, offered: Optional[Dict[str, list]], choice: str, candida
         requested, skipped = plan_preset(app_id, GamePreset(**{choice: value}), offered)
         why = skipped.get(choice)
         if value in GAME_ONLY.get(choice, ()) and why is not None:
+            continue
+        # owner 2026-12-17: Far Cry 6 listed "Medium" for its on/off ray tracing; a level is listed only where the
+        # game has levels, so an on/off game shows On (a level asked alone, as for several games, still means on)
+        keys = GAME_TARGETS[str(app_id)][choice].keys
+        if value in GAME_ONLY.get(choice, ()) and "on" in candidates and \
+                all(isinstance(requested.get(k), bool) for k in keys):
             continue
         if why is None and requested in written:        # e.g. Ultra when the game's own Highest is offered
             continue
