@@ -3,12 +3,20 @@ simple window: a card per problem (what it is, what to do), the checks that were
 three buttons. The same question shows on the phone page (app/ui/remote_control.py)."""
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 AGAIN, RUN, CANCEL = "Check again", "Run anyway", "Cancel"
 CHOICES = (AGAIN, RUN, CANCEL)
 AMBER = "#d97706"
+# owner 2026-12-17: nobody answers -> after 4 min it checks again; still CHECK and no answer 4 min later -> it runs
+# (8 min in all), so a line never waits all night for someone at the PC
+AUTO_SECONDS = 240
+
+
+def auto_choice(timed_out_before: bool) -> str:
+    """What the window answers by itself: Check again, or Run anyway when the last window was not answered too."""
+    return RUN if timed_out_before else AGAIN
 
 
 def problems(items: List[dict]) -> List[dict]:
@@ -33,9 +41,11 @@ def phone_text(found: List[dict], fine: int) -> str:
 class CheckDialog(QDialog):
     """exec() -> its choice via .choice (AGAIN / RUN / CANCEL); answer(choice) closes it from the phone too."""
 
-    def __init__(self, items: List[dict], parent=None):
+    def __init__(self, items: List[dict], parent=None, auto: Optional[str] = None, after: int = AUTO_SECONDS):
         super().__init__(parent)
         self.choice = CANCEL
+        self.timed_out = False
+        self.auto, self.left = auto, after
         self.items = list(items or [])
         found = problems(items)
         fine = len(items or []) - len(found)
@@ -77,21 +87,44 @@ class CheckDialog(QDialog):
             row.addWidget(b)
             self.buttons[text] = b
         self.buttons[AGAIN].setDefault(True)
+        self.auto_note = QLabel("")
+        self.auto_note.setStyleSheet("color: gray;")
+        layout.addWidget(self.auto_note)
         layout.addLayout(row)
         self.setMinimumWidth(520)
+        self.timer = QTimer(self)
+        if auto in (AGAIN, RUN):
+            self.timer.timeout.connect(self.tick)
+            self.timer.start(1000)
+            self._show_left()
+
+    def _show_left(self) -> None:
+        self.auto_note.setText(f"No answer: {self.auto.lower()} in {self.left // 60}:{self.left % 60:02d}")
+
+    def tick(self) -> None:
+        self.left -= 1
+        if self.left > 0:
+            self._show_left()
+            return
+        self.timer.stop()
+        self.timed_out = True
+        self.answer(self.auto)
 
     def answer(self, choice: str) -> bool:
         if choice not in CHOICES:
             return False
         self.choice = choice
+        self.timer.stop()
         self.done(1)
         return True
 
 
-def ask(parent, items: List[dict], on_open: Optional[Callable[[CheckDialog], None]] = None) -> str:
-    """Shows the window and waits; on_open(dialog): the panel keeps it, so the phone can answer."""
-    dialog = CheckDialog(items, parent)
+def ask(parent, items: List[dict], on_open: Optional[Callable[[CheckDialog], None]] = None,
+        timed_out_before: bool = False):
+    """Shows the window and waits: (choice, answered by itself). on_open(dialog): the panel keeps it, so the phone
+    can answer."""
+    dialog = CheckDialog(items, parent, auto=auto_choice(timed_out_before))
     if on_open is not None:
         on_open(dialog)
     dialog.exec()
-    return dialog.choice
+    return dialog.choice, dialog.timed_out

@@ -948,3 +948,44 @@ def test_a_summarys_links_to_the_reports_beside_it_open_on_the_phone():
     from app.remote.page import PAGE
     assert 'name.split("/").map(encodeURIComponent).join("/")' in PAGE
     assert '"/report/" + encodeURIComponent(' not in PAGE
+
+
+def test_the_check_window_answers_itself_after_4_minutes_and_a_games_shows_on_the_phone(qapp, monkeypatch):
+    """Owner 2026-12-17: nobody answers -> Check again after 4 min; still CHECK and no answer 4 min later -> Run
+    anyway (8 min in all). A game's check window shows on the phone too, as the tests' did."""
+    from app.ui import check_dialog
+    from app.ui.frame_capture_panel import FrameCapturePanel
+    from app.ui.remote_control import RemoteApi
+    items = [{"name": "Background load", "value": "5% CPU in use", "advice": "Close other programs", "ok": False}]
+    d = check_dialog.CheckDialog(items, auto=check_dialog.AGAIN, after=2)
+    assert "check again in 0:02" in d.auto_note.text()
+    d.tick()
+    assert not d.timed_out and "0:01" in d.auto_note.text()
+    d.tick()
+    assert d.timed_out and d.choice == check_dialog.AGAIN
+    assert check_dialog.AUTO_SECONDS == 240 and check_dialog.auto_choice(True) == check_dialog.RUN
+    answered = check_dialog.CheckDialog(items, auto=check_dialog.RUN, after=2)
+    answered.answer(check_dialog.CANCEL)                    # pressed at the PC: the count stops
+    assert not answered.timer.isActive() and not answered.timed_out
+
+    asked = []
+
+    def fake_ask(parent, its, on_open, timed_out_before):
+        asked.append(timed_out_before)
+        on_open("open")
+        assert parent.check_question == "open"
+        return check_dialog.auto_choice(timed_out_before), True
+    monkeypatch.setattr(check_dialog, "ask", fake_ask)
+    panel = SimpleNamespace(check_timed_out=False, check_question=None)
+    assert FrameCapturePanel.ask_check(panel, items) == check_dialog.AGAIN
+    assert FrameCapturePanel.ask_check(panel, items) == check_dialog.RUN
+    assert asked == [False, True] and panel.check_question is None
+
+    game = SimpleNamespace(check_question=check_dialog.CheckDialog(items))
+    game.answer_check = lambda choice: FrameCapturePanel.answer_check(game, choice)
+    api = RemoteApi(SimpleNamespace(automation_panel=SimpleNamespace(), frame_panel=game),
+                    SimpleNamespace(run=lambda fn: fn()))
+    dialog = game.check_question
+    assert api.answer_windows(check_dialog.RUN) == (True, "Run anyway: done.")
+    assert dialog.choice == check_dialog.RUN and game.check_question is None
+    assert api.answer_windows(check_dialog.RUN)[0] is False

@@ -565,6 +565,7 @@ class AutomationPanel(QGroupBox):
         try:
             confirmed = (confirm or self.confirm)(text)
             now = None
+            self.check_timed_out = False          # a new run: its own 4 + 4 minutes when nobody answers
             while confirmed:
                 from app.ui.tests_page import RestStopped, resting
                 try:
@@ -736,7 +737,9 @@ class AutomationPanel(QGroupBox):
 
     def ask_check(self, items) -> str:
         from app.ui import check_dialog
-        return check_dialog.ask(self, items, on_open=lambda d: setattr(self, "check_question", d))
+        choice, self.check_timed_out = check_dialog.ask(self, items, lambda d: setattr(self, "check_question", d),
+                                                        getattr(self, "check_timed_out", False))
+        return choice
 
     def answer_check(self, choice: str) -> bool:
         """The CHECK window's answer from the phone; False when it is not open."""

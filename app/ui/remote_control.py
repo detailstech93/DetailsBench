@@ -372,6 +372,15 @@ def kde_line(state=None) -> str:
     return KDE_NOT_ALLOWED if found and not found[1] else ""
 
 
+def asking_check(window):
+    """The panel whose CHECK window waits before a run: the tests' or, since 2026-12-17 (owner), a game's."""
+    for name in ("automation_panel", "frame_panel"):
+        panel = getattr(window, name, None)
+        if getattr(panel, "check_question", None) is not None:
+            return panel
+    return None
+
+
 def battery_line(window) -> str:
     """Plan 3.4: the battery test on the phone: live while it runs, else the newest result."""
     try:
@@ -602,7 +611,8 @@ class RemoteApi:
         if long and not out["windows_question"]:
             out["windows_question"] = {"title": "This test takes long", "choices": list(LONG_CHOICES),
                                        "text": long[0] + ". Go on and wait for all its runs?"}
-        check = getattr(panel, "check_question", None)      # the PC is not ready for the run (2026-12-14)
+        checking = asking_check(w)
+        check = getattr(checking, "check_question", None)   # the PC is not ready for the run (2026-12-14)
         if check is not None and not out["windows_question"]:
             from app.ui import check_dialog
             items = getattr(check, "items", [])
@@ -670,8 +680,8 @@ class RemoteApi:
         """The owner's tap on a Windows question over a game: clicked on the PC by the game's menu steps."""
         from app.frames import windows_prompt
         from app.ui import check_dialog
-        panel = getattr(self.window, "automation_panel", None)
-        if getattr(panel, "check_question", None) is not None and choice in check_dialog.CHOICES:
+        panel = asking_check(self.window)
+        if panel is not None and choice in check_dialog.CHOICES:
             if not self.main.run(lambda: panel.answer_check(choice)):
                 return False, "That question is no longer on the PC's screen."
             logger.info("Before the run: %s tapped on the phone page", choice)

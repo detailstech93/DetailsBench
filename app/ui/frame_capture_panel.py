@@ -1116,6 +1116,7 @@ class FrameCapturePanel(QGroupBox):
             self.status_label.setText("Cancelled; nothing was started.")
             return False
         self.user_stopped = False
+        self.check_timed_out = False          # a new game: its own 4 + 4 minutes when nobody answers
         while True:
             try:
                 now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
@@ -1171,9 +1172,21 @@ class FrameCapturePanel(QGroupBox):
         from app.frames.game_close import processes_in_folder
         return sorted({os.path.basename(i.exe) for i in processes_in_folder(folder).values()})
 
+    check_question = None       # the CHECK window before a game, also answered on the phone (owner 2026-12-17)
+
     def ask_check(self, items) -> str:
         from app.ui import check_dialog
-        return check_dialog.ask(self, items)
+        try:
+            choice, self.check_timed_out = check_dialog.ask(self, items, lambda d: setattr(self, "check_question", d),
+                                                            getattr(self, "check_timed_out", False))
+        finally:
+            self.check_question = None
+        return choice
+
+    def answer_check(self, choice: str) -> bool:
+        """The CHECK window's answer from the phone; False when it is not open."""
+        dialog, self.check_question = self.check_question, None
+        return dialog is not None and dialog.answer(choice)
 
     def linux_ready(self) -> Optional[str]:
         """MangoHud's path when a Linux game run can start, else None (the status says why). The first time, the
