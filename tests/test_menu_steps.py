@@ -391,6 +391,21 @@ def test_shadow_of_the_tomb_raider_path_and_launch(tmp_path):
     assert "closed a popup ('adapter')" in p.summary()
 
 
+
+def test_sottr_back_from_audio_and_languages_when_enter_opened_it(tmp_path):
+    """BC-250 2026-12-18: the second run's Enter opened Audio and Languages and the run stopped there; Esc goes
+    back to the options list and the run goes on."""
+    timeline = [(0, ["Square Enix"]), (32, ["Continue", "New Game", "Options", "Exit"]),
+                (48, ["AUDIO AND LANGUAGES", "MUSIC VOLUME", "Adjust the volume of the game music."]),
+                (60, ["Display and Graphics", "Audio and Languages"]),
+                (70, ["Display", "Graphics", "Run Benchmark"]), (80, ["Loading"]), (90, ["FPS 41"])]
+    p, desk, clock = player(tmp_path, menu_steps_for(750920), timeline)
+    p.lit = lit_by_keys(desk, "new game")
+    p.run()
+    assert p.problem is None and 90 <= p.mark_time < 92
+    esc = parse_chord("esc")
+    assert any(e[:2] == ("down", esc) for e in desk.events) and "closed a popup ('adjust the volume')" in p.summary()
+
 def test_far_cry_6_path(tmp_path):
     from data.game_start_keys import benchmark_seconds_for
     assert benchmark_seconds_for(2369390) == 60

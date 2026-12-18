@@ -81,7 +81,10 @@ GAME_MENU_STEPS: Dict[int, dict] = {
              "settle": 12, "pick": "options", "tap": 0.15, "wait": 3,
              "menu": ["continue", "load game", "new game", "challenge tombs", "options", "credits", "quit game"]},
             # menus remember the last item: click the word where it is read, then Enter if the click was missed
+            # BC-250 2026-12-18: the second run's Enter opened Audio and Languages (the lit item of the options
+            # list) and the run stopped there: Esc back to the list, read by that page's own words only
             {"see": "graphics", "within": 30, "again": {"press": "enter", "every": 5, "while": "options"},
+             "dismiss": {"adjust the volume": "esc", "dialogue volume": "esc"}, "tap": 0.15,
              "settle": 1, "click": "graphics", "wait": 3},
             # R runs the benchmark from the Display and Graphics page. 2026-10-29: an instant R was not seen (five
             # times) and MarkBench's up, right first changed a setting on the page: R alone, held 0.15 s

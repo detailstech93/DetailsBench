@@ -1292,3 +1292,17 @@ def test_a_game_card_never_asks_what_its_game_lacks(qapp):
     mine = box.presets()["397540"]
     assert mine.upscaler == mine.ray_tracing == mine.frame_gen == presets.KEEP
     assert box.missing("397540") == []
+
+
+def test_a_game_queued_next_starts_without_asking_again_when_its_turn_comes(monkeypatch):
+    """Owner, 2026-12-18 (BC-250): a game added to a line with Queue next asked "Capture frames?" when its turn
+    came; its Queue next dialog was the OK, so it starts by itself like the line's other games."""
+    from app.ui import run_tests
+    from types import SimpleNamespace
+    chosen = run_tests.Prepared(automatic=[], others=["game"], choice=None)
+    monkeypatch.setattr(run_tests, "split_entries", lambda e: ([], [SimpleNamespace(source="steam")]))
+    monkeypatch.setattr(run_tests, "choose_run", lambda *a, **k: chosen)
+    entry = SimpleNamespace(waits_for_typed_score=lambda: False, ref=None)
+    assert run_tests.prepare_one(None, entry) is chosen and chosen.confirmed
+    monkeypatch.setattr(run_tests, "choose_run", lambda *a, **k: None)
+    assert run_tests.prepare_one(None, entry) is None          # cancelled: nothing queued

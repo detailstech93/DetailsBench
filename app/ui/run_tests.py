@@ -1127,6 +1127,9 @@ def prepare_one(window, entry: TestEntry, ask=ask_choice) -> Optional[Prepared]:
         if not settings:
             return None
         prepared.settings = {wl.id: settings}
+    if prepared is not None:
+        # owner 2026-12-18: this dialog, answered now, is the OK: no "Capture frames?" when its turn comes
+        prepared.confirmed = True
     return prepared
 
 
