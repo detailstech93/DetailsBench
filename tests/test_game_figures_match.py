@@ -94,6 +94,24 @@ def test_sottr_span_up_to_its_load_takes_a_mark_read_late_and_never_runs_past_th
     assert (a, b) == (pytest.approx(83.0, abs=0.1), pytest.approx(240.0, abs=0.1))
 
 
+def test_sottr_stutter_inside_its_benchmark_is_measured_not_taken_for_its_end():
+    """BC-250 2026-12-18 (ray tracing Ultra, too little memory): 0.2-1.2 s frames inside the benchmark, after the
+    mark, were taken for loads and every run measured 37 s of its 157 s (all four reached the results)."""
+    from types import SimpleNamespace
+    from app.frames.game_benchmark import GameBenchmark
+    me = SimpleNamespace(spec=SimpleNamespace(app_id=750920))
+    # load into it (15 s, ends at 20.5 s), 180 s of benchmark with stutter at ~66 s and ~140 s, the 2.5 s load
+    # before the results at 200.7 s, the results
+    frames = ([20.0] * 250 + [15000.0] + [20.0] * 2300 + [700.0] + [20.0] * 3700 + [1200.0] + [20.0] * 2940
+              + [2500.0] + [15.0] * 2000)
+    (a, b), = GameBenchmark._marked_windows(me, frames, [(0.0, 157.0)], 26.0)
+    assert (a, b) == (pytest.approx(20.0, abs=0.1), pytest.approx(200.7, abs=0.1))      # the whole of it
+    # a frame of a load's length after the mark is still a load: the span is not taken whole
+    frames[2551] = 2500.0
+    (a, b), = GameBenchmark._marked_windows(me, frames, [(0.0, 157.0)], 26.0)
+    assert b - a < 157.0
+
+
 def test_sottr_span_never_holds_the_load_into_it():
     """GEEKOM Windows 2026-11-20 runs 2-3: the load's end rounded over it in ms and its 1.1 s frame was measured
     (frame times with 4 decimals as PresentMon's; seeds 0, 98 and 185 took it in before the fix)."""

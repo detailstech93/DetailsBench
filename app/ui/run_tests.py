@@ -1162,6 +1162,10 @@ def queue_tests(window, entries: List[TestEntry], licenses=check_licenses, ask=a
             continue
         line.append(Waiting(e, prepared))
         later.append(e.name)
+    if later and getattr(window, "line_sessions", None) is None:
+        # owner 2026-12-18 (BC-250): one game run, games queued after it: a line like the one started together,
+        # one general report at its end (the run going on now joins it when it ends)
+        window.line_sessions = []
     parts = [f"Queued after the tests going on (same report): {', '.join(queued)}."] if queued else []
     if later:
         parts.append(f"In line, each on its own after the run going on: {', '.join(later)}.")

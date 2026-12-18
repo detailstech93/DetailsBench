@@ -552,6 +552,8 @@ def test_queue_next_shows_while_tests_run_and_hands_the_ticked_tests_to_the_run(
     assert queue_tests(window, [a, b, game], licenses=lambda w, e: e) == ["tool_b", "game"]
     assert queued_refs == ["A", "B"] and asked_for == ["game"]          # the game's dialog opened now
     assert [(w.entry.id, w.prepared) for w in window.run_line] == [("game", "chosen")]
+    # owner 2026-12-18: a game queued after a run makes a line: one general report at its end
+    assert window.line_sessions == []
     assert run_tests.line_marks(window) == {"game": "queued"}
     text = window.status_label.text()
     assert "Queued after the tests going on (same report): tool_b." in text
