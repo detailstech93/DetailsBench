@@ -1308,3 +1308,12 @@ def test_a_game_queued_next_starts_without_asking_again_when_its_turn_comes(monk
     assert run_tests.prepare_one(None, entry) is chosen and chosen.confirmed
     monkeypatch.setattr(run_tests, "choose_run", lambda *a, **k: None)
     assert run_tests.prepare_one(None, entry) is None          # cancelled: nothing queued
+
+
+def test_a_games_progress_line_counts_games_not_runs():
+    """Owner, 2026-12-18 (BC-250): a game showed "run 1 of 1" (the games of its line) beside its own "run 2 of 3"."""
+    from app.ui.tests_page import RunState, progress_line
+    text = "Shadow of the Tomb Raider, run 2 of 3: benchmark 40 of 180 s"
+    assert progress_line(RunState(True, 0, 1, text, counts="game")) == text
+    assert progress_line(RunState(True, 1, 3, text, counts="game")) == text + " · game 2 of 3"
+    assert progress_line(RunState(True, 1, 3, "Blender")) == "Blender · run 2 of 3"

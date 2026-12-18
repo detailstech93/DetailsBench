@@ -48,6 +48,7 @@ class RunState:
     marks: Optional[Dict[str, str]] = None  # a plan: test id -> running / ok / failed / skipped (the dots)
     order: Optional[List[str]] = None       # a plan: the tests in the order they run (the number in each dot)
     warmups: int = 0                # of total: runs that are not counted (owner 2026-12-15: "1 of 9" read as 7 runs)
+    counts: str = "run"             # what done / total count: "game" in a line of games (its own runs are in text)
 
 
 def with_install_dot(state: RunState, test_id: Optional[str], queued: List[str] = ()) -> RunState:
@@ -108,8 +109,9 @@ def last_result(db, test_id: str, app_id: Optional[str] = None,
 def progress_line(state: RunState) -> str:
     """The mock-up's line: "Running Blender... run 2 of 3 · test 3 of 8"."""
     bits = [state.text]
-    if state.total:
-        bits.append(f"run {min(state.done + 1, state.total)} of {state.total}"
+    # owner 2026-12-18: a game showed "run 1 of 1" (the games of its line); its own runs are in its text
+    if state.total and (state.counts != "game" or state.total > 1):
+        bits.append(f"{state.counts} {min(state.done + 1, state.total)} of {state.total}"
                     + (f" ({state.warmups} of them warmups, not counted)" if state.warmups else ""))
     order, marks = state.order or [], state.marks or {}
     now = next((n for n, t in enumerate(order, 1) if marks.get(t) == "running"), None)

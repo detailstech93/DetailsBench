@@ -1633,7 +1633,8 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
                 busy = installing()             # owner 2026-12-15: the tool it needs installs first (blue dot)
                 running = frame.is_running() or frame.lhm.active() or busy
                 return RunState(running, *line_count(window, running), frame.status_label.text(),
-                                marks={entry.id: "installing" if busy else "running"} if running else {})
+                                marks={entry.id: "installing" if busy else "running"} if running else {},
+                                counts="game")
 
             def skip_game():                    # owner, 2026-11-04: as Skip in a plan; the line goes on
                 skipped.append(True)
