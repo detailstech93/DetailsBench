@@ -340,6 +340,7 @@ def end_downloads(window, wait: float = 5.0) -> None:
         while ours() and time.monotonic() < deadline:
             time.sleep(0.2)                 # the download's own Stop ends it first
         for child in ours():
+            logger.info("Closing: still running after %.0f s, ended: %s (%s)", wait, child.name(), child.pid)    # owner 2026-12-21: closing waited 5 s, for what
             terminate_tree(child.pid)
     except psutil.Error:
         pass
