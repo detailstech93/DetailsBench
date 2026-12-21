@@ -141,3 +141,14 @@ def test_report_names_the_screen_and_says_dsr_only_for_a_size_the_screen_lacks()
     assert screen_text("2560x1440 at 60 Hz", leaf) == ("2560x1440 at 60 Hz on LeafKVM (drawn bigger than the "
                                                        "screen's own 1920x1080 and scaled down to it: DSR / VSR)")
     assert screen_text("1920x1080 at 60 Hz", None) == "1920x1080 at 60 Hz"
+
+
+def test_a_size_the_screen_announces_beyond_its_own_is_not_offered_but_a_dsr_size_is():
+    """Owner 2026-12-21: the LeafKVM announces 1440p and 4K on a 1080p screen and goes black at 1440p."""
+    kvm = {"native": (1920, 1080), "name": "LeafKVM", "sizes": {(1920, 1080), (1280, 720), (2560, 1440), (3840, 2160)}}
+    assert screen_modes.beyond_screen("2560x1440", kvm) and screen_modes.beyond_screen("3840x2160", kvm)
+    assert not screen_modes.beyond_screen("1920x1080", kvm) and not screen_modes.beyond_screen("1280x720", kvm)
+    plain = dict(kvm, sizes={(1920, 1080), (1280, 720)})        # 1440p only from DSR: drawn by the card, kept
+    assert not screen_modes.beyond_screen("2560x1440", plain)
+    assert not screen_modes.beyond_screen("2560x1440", None)     # unknown screen: nothing hidden
+    assert not screen_modes.beyond_screen("2560x1440", dict(kvm, sizes=None))

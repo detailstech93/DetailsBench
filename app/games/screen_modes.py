@@ -470,6 +470,18 @@ def screen_text(display_mode: Optional[str], screen: Optional[dict]) -> str:
             + drawn_bigger(display_mode, screen.get("native"), screen.get("sizes")))
 
 
+def beyond_screen(value, screen: Optional[dict]) -> bool:
+    """A size bigger than the main screen's own one that the screen itself announces (its EDID), not one DSR / VSR
+    draws: the signal goes out at that size, and the screen or a KVM in between may not show it (owner 2026-12-21:
+    the LeafKVM announces 1440p and 4K on a 1080p screen and goes black at 1440p). A DSR / VSR size is drawn by the
+    card and scaled down to the screen's own size, so it stays offered."""
+    size, native = parse(value), (screen or {}).get("native")
+    sizes = (screen or {}).get("sizes")
+    if size is None or not native or not sizes or (size[0] <= native[0] and size[1] <= native[1]):
+        return False
+    return size in sizes
+
+
 def refusal(value, modes: Optional[Set[Tuple[int, int]]]) -> Optional[str]:
     """Why a forced resolution cannot be used on these screens, or None (offered, unknown, or not a size)."""
     size = parse(value)

@@ -129,6 +129,7 @@ class PresetBox(QGroupBox):
         self.games, self.offered, self.gpu, self.page = games, offered, gpu, page
         from app.games import screen_modes
         self.screens = screen_modes.resolutions()    # None: unknown, every resolution offered
+        self.main_screen = screen_modes.main_screen()    # its own size and the sizes it announces
         hint = screen_modes.bigger_hint(self.screens, screen_modes.native_size(), screen_modes.screen_adapter())
         self.per_game: Dict[str, presets.GamePreset] = {app_id: initial for app_id, _ in games}
         self.all_preset = initial
@@ -299,9 +300,12 @@ class PresetBox(QGroupBox):
         quality = self._allowed("quality", list(presets.QUALITIES[1:]))
         self._fill("quality", [(q, self._own_word(q)) for q in quality or []] + keep, p.quality)
         res = presets.resolutions_offered([o for o, _ in self.offered.values() if o])
+        from app.games import screen_modes
         from app.games.screen_modes import refusal
         # owner, 2026-10-29: 2560x1440 was offered on a 1080p screen and the run stayed at 1080p
         res = [r for r in res if refusal(r, self.screens) is None]
+        # owner 2026-12-21: not a size the screen announces beyond its own (a KVM showed black at 1440p)
+        res = [r for r in res if not screen_modes.beyond_screen(r, self.main_screen)]
         res = self._allowed("resolution", res[1:])
         if self.page and res:       # owner 2026-12-15: only the well-known sizes on the Games screen
             res = [r for r in res if r in self.COMMON] or res
@@ -1579,7 +1583,8 @@ def game_report(window, session_id: Optional[int], summary, opener=None) -> Opti
         if getattr(window.tests_page, "get_state", None) is not None:
             window.tests_page.refresh_progress()
     window.tests_page.offer_report(lambda: opener(path))
-    opener(path)
+    if getattr(window, "line_sessions", None) is None:     # owner 2026-12-21: in a line only the general report opens
+        opener(path)
     return path
 
 

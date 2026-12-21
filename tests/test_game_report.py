@@ -33,3 +33,14 @@ def test_no_report_when_nothing_was_stored(tmp_path, monkeypatch):
     assert run_tests.game_report(w, None, RunSummary(records=["x"]), opener=opened.append) is None
     assert run_tests.game_report(w, 37, "failed: the game did not start", opener=opened.append) is None
     assert run_tests.game_report(w, 37, RunSummary(), opener=opened.append) is None and opened == []
+
+
+def test_a_game_in_a_line_saves_its_report_but_only_the_general_one_opens(tmp_path, monkeypatch):
+    """Owner 2026-12-21: each game's report is written and offered; it opens only for a game run alone."""
+    opened, offered = [], []
+    monkeypatch.setattr(reports_folder, "folder", lambda window: tmp_path)
+    monkeypatch.setattr(run_tests, "write_report", lambda db, sid, folder: Path(folder) / "BL3.html")
+    w = _window(tmp_path, offered)
+    w.line_sessions = []
+    assert run_tests.game_report(w, 41, RunSummary(records=["one run"]), opener=opened.append) == tmp_path / "BL3.html"
+    assert opened == [] and "offer" in offered
