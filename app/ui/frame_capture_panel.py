@@ -1119,12 +1119,14 @@ class FrameCapturePanel(QGroupBox):
         self.check_timed_out = False          # a new game: its own 4 + 4 minutes when nobody answers
         while True:
             try:
-                now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", [])))
+                # owner 2026-12-21: its seconds left in the line's progress line too (it read the sensors' text)
+                now = pc_now.timed_check(tick=resting(self.window(), getattr(self, "rest_ids", []), self))
             except RestStopped:               # Stop during the rest check: the game is not started
                 now = "stopped"
             except Exception:                 # a check that fails must never stop a run
                 logger.exception("Could not read the PC's conditions")
                 now = None
+            self.rest_left = None
             if rest_done(self.window()) or now == "stopped":
                 rested(self.window(), False)
                 self.user_stopped = True        # a line of games ends here too (owner 2026-12-15)

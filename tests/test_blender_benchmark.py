@@ -312,3 +312,20 @@ def test_closing_the_app_leaves_the_steam_it_started():
         assert not main_window.kept_at_close(SimpleNamespace(name=lambda: "x", pid=os.getpid()))
     else:
         assert not main_window.kept_at_close(installer)
+
+
+def test_closing_with_no_download_ends_our_children_at_once():
+    """Owner 2026-12-21: closing waited 5 s for LibreHardwareMonitor, which never ends by itself."""
+    import subprocess
+    import sys
+    import time
+    from types import SimpleNamespace
+    from app.ui.main_window import end_downloads
+    child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        started = time.monotonic()
+        end_downloads(SimpleNamespace(), wait=20)
+        assert time.monotonic() - started < 10 and child.wait(timeout=15) is not None
+    finally:
+        if child.poll() is None:
+            child.kill()

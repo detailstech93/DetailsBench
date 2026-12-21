@@ -326,14 +326,17 @@ def end_downloads(window, wait: float = 5.0) -> None:
     import time
     import psutil
     from app.automation.process import terminate_tree
+    stopped = False
     for name in ("install_flow", "run_all_flow"):
         flow = getattr(window, name, None)
         if flow is not None and getattr(flow, "busy", lambda: False)():
+            stopped = True
             try:
                 flow._stop()
             except Exception:
                 logger.exception("Stopping %s at close", name)
-    deadline = time.monotonic() + wait
+    # owner 2026-12-21: with no download stopped nothing ends by itself (LibreHardwareMonitor held closing 5 s)
+    deadline = time.monotonic() + (wait if stopped else 0)
     try:
         me = psutil.Process()
         ours = lambda: [c for c in me.children() if not kept_at_close(c)]

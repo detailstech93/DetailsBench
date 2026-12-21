@@ -1638,8 +1638,11 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
         if frame.is_running() or frame.lhm.active() or installing():
             def game_state() -> RunState:      # a game on its own gets its blinking dot too (owner, 2026-10-22)
                 busy = installing()             # owner 2026-12-15: the tool it needs installs first (blue dot)
-                running = frame.is_running() or frame.lhm.active() or busy
-                return RunState(running, *line_count(window, running), frame.status_label.text(),
+                left = getattr(frame, "rest_left", None)     # owner 2026-12-21: the rest check before it
+                # owner 2026-12-21: during the rest check its mark and text came and went each second, not only the dot
+                running = frame.is_running() or frame.lhm.active() or busy or left is not None
+                text = f"Measuring the PC at rest before the run: {left} s left..." if left else frame.status_label.text()
+                return RunState(running, *line_count(window, running), text,
                                 marks={entry.id: "installing" if busy else "running"} if running else {},
                                 counts="game")
 
