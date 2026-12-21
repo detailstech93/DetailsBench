@@ -102,6 +102,38 @@ SETTINGS: Dict[str, Setting] = {
 SETS_ITSELF = ("AmbientOcclusionQualityMode",)
 
 
+# The game's own check of the PC. When the graphics card is not the one named here, the game measures it again and
+# sets its recommended preset over the one written (owner's laptop, 2026-12-21/22: "Intel(R) Graphics" from one
+# start on 2026-11-14, and every session's warm-up ran Ultra instead of Badass)
+HARDWARE_KEYS = ("RecommendedGraphicsQualityMode", "LastCPUBenchmarkResult", "LastGPUBenchmarkResult",
+                 "LastCPUBenchmarkSteps", "LastGPUBenchmarkSteps", "LastGPUBenchmarkMultiplier",
+                 "LastBenchmarkResultCPUName", "LastBenchmarkResultGPUName")
+HARDWARE_NAMES = ("LastBenchmarkResultCPUName", "LastBenchmarkResultGPUName")
+
+
+def keep_hardware_check(own: "IniData", left: "IniData") -> "IniData":
+    """The user's file (put back after the runs) with the check the game left, when that is of other hardware:
+    otherwise the next session starts with the old card's name and is reset again. own itself when nothing to do."""
+    if all(get_value(left, SECTION, k) in (None, "", get_value(own, SECTION, k)) for k in HARDWARE_NAMES):
+        return own
+
+    def places(data: "IniData") -> List[int]:
+        found, inside = [], False
+        for i, line in enumerate(data.lines):
+            if line.strip().startswith("["):
+                inside = line.strip() == "[" + SECTION + "]"
+            elif inside and line.split("=")[0].strip() in HARDWARE_KEYS:
+                found.append(i)
+        return found
+
+    old = places(own)
+    if not old:
+        return own
+    lines = [line for i, line in enumerate(own.lines) if i not in old]
+    lines[old[0]:old[0]] = [left.lines[i] for i in places(left)]
+    return IniData(lines, own.newline, own.final_newline)
+
+
 def _preset_name(data: "IniData") -> Optional[str]:
     """The preset whose lines the file has (a line the file lacks is not compared); "Custom" for none."""
     if get_value(data, SECTION, "GraphicsQualityMode") is None:

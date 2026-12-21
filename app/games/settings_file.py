@@ -639,11 +639,12 @@ class ForcedSettings:
         mark: a game its launcher started after the stop writes the forced values back when it quits (RDR2,
         2026-10-29), so the next run or the app's next start checks the file again (recover_pending)."""
         mod = self.adapter.module
+        left = None
         if self._launch:
             self._finish_launch(mod)
         elif self.backup.is_file():
             try:
-                data = self.store.read()
+                data = left = self.store.read()
                 accepted = {k: v for k, v in self.requested.items() if k not in self.record.refused}
                 self.record.mismatch_after_run = _mismatches(mod.verify(data, accepted))
                 learn_indices(self.data_dir, self.app_id, self.adapter, data)
@@ -654,6 +655,12 @@ class ForcedSettings:
             try:
                 self.store.restore(self.backup)
                 self.record.restored = True
+                if left is not None and hasattr(mod, "keep_hardware_check"):
+                    own = self.store.read()
+                    kept = mod.keep_hardware_check(own, left)
+                    if kept is not own:
+                        self.store.write(kept)
+                        self.record.notes.append("the game's own check of this PC's graphics card was kept in your file")
                 if not stopped:
                     self._clear_pending()
             except (OSError, ValueError) as e:

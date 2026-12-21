@@ -140,6 +140,24 @@ def test_borderlands3_ini_in_documents_keeps_every_other_byte(tmp_path):
     assert rec.verified and path.read_bytes() == BL3.encode("utf-8")
 
 
+def test_borderlands3_keeps_the_games_own_check_of_a_new_card(tmp_path):
+    """Owner's laptop, 2026-12-22: the user's file named the Intel card, so the game measured the PC again and set
+    its recommended Ultra over Badass in every session's warm-up."""
+    docs = tmp_path / "docs"
+    path = docs / "My Games" / "Borderlands 3" / "Saved" / "Config" / "WindowsNoEditor" / "GameUserSettings.ini"
+    path.parent.mkdir(parents=True)
+    own = BL3.replace("Steps=2.0\r\n", "Steps=2.0\r\nLastBenchmarkResultGPUName=Intel(R) Graphics\r\n")
+    checked = own.replace("Steps=1.0\r\nLastGPUBenchmarkSteps=2.0", "Steps=7.0").replace("Intel(R) Graphics", "RTX 5090")
+    path.write_bytes(own.encode("utf-8"))
+    fs = ForcedSettings("397540", {"vsync": True}, tmp_path / "run", tmp_path / "data",
+                        env={"PCBM_DOCUMENTS": str(docs)})
+    fs.apply()
+    path.write_bytes(checked.replace("bUseVSync=False", "bUseVSync=True").encode("utf-8"))     # the game's own save
+    rec = fs.finish()
+    assert rec.verified and rec.restored
+    assert path.read_bytes() == checked.encode("utf-8")         # the user's V-Sync back, the new card's check kept
+
+
 def test_learned_value_is_refused_until_seen(tmp_path):
     docs = tmp_path / "docs"
     path = docs / "My Games" / "Borderlands 3" / "Saved" / "Config" / "WindowsNoEditor" / "GameUserSettings.ini"
