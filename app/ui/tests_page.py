@@ -1295,7 +1295,8 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
                     page.stop_btn.setEnabled(True)      # owner 2026-12-15: Stop works during the rest check too
                 page.skip_btn.setEnabled(False)
                 page.progress_box.setVisible(True)
-            page.show_marks({i: "running" for i in ids})
+            # owner 2026-12-21: the tests in line keep their marks (they came and went each second with the watch's)
+            page.show_marks({**getattr(page, "waiting", dict)(), **{i: "running" for i in ids}})
     return tick
 
 

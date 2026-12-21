@@ -1317,3 +1317,14 @@ def test_a_games_progress_line_counts_games_not_runs():
     assert progress_line(RunState(True, 0, 1, text, counts="game")) == text
     assert progress_line(RunState(True, 1, 3, text, counts="game")) == text + " · game 2 of 3"
     assert progress_line(RunState(True, 1, 3, "Blender")) == "Blender · run 2 of 3"
+
+
+def test_the_rest_check_keeps_the_marks_of_the_tests_in_line(qapp):
+    """Owner 2026-12-21: during the 30 s check "In line" on the other games came and went each second."""
+    from types import SimpleNamespace
+    from app.ui.tests_page import resting
+    page = TestsPage()
+    page.set_entries([entry("a"), entry("b")])
+    page.waiting = lambda: {"b": "queued"}
+    resting(SimpleNamespace(status_label=None, tests_page=page), ["a"])(30)
+    assert page.marks == {"a": "running", "b": "queued"}
