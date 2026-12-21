@@ -1373,7 +1373,9 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
         typed = len(automatic) == 1 and automatic[0].waits_for_typed_score() and not stopped
         # a score still to be typed: the report is saved but opens only once the scores are in (owner, Fedora s10
         # 2026-11-19: a report of "invalid" runs opened before the scores were typed)
-        report = written_report(session_id, text, show=not typed)
+        # owner 2026-12-21: in a line of games only the general report opens (Cyberpunk's opened on its own)
+        report = written_report(session_id, text,
+                                show=not typed and getattr(window, "line_sessions", None) is None)
         from app.library.sync import after_run
         after_run(window, session_id)           # the results library (in the background; never raises)
         _line_session(window, session_id)

@@ -122,7 +122,7 @@ def test_presentmon_job_takes_only_the_apps_capture_flags(tmp_path):
     out = admin_helper.presentmon_args(args, r"C:\Windows\Temp\pcbm-1\r.csv")
     assert out[out.index("--output_file") + 1] == r"C:\Windows\Temp\pcbm-1\r.csv"
     assert out.count("--process_name") == 2 and "--terminate_on_proc_exit" in out
-    for bad in (["--process_name", r"..\x.exe", "--output_file", "a"], ["--output_file", "a"],
+    for bad in (["--process_name", r"..\x.exe", "--output_file", "a"], ["--process_name", "g.exe"],
                 ["--process_name", "g.exe", "--output_file", "a", "--etl_file", "b"],
                 ["--process_name", "g.exe", "--output_file", "a", "--session_name", "Other"]):
         with pytest.raises(ValueError):
@@ -180,3 +180,13 @@ def test_a_capture_through_the_helper_comes_back_in_parts(tmp_path, monkeypatch)
     assert out.read_text() == "a,b\n1,2\n3,4\n"
     h.close()
     t.join(5)
+
+
+def test_a_game_s_runs_record_every_program_so_no_run_is_lost_by_name():
+    """Owner 2026-12-21: PresentMon 2.6 filtered by name missed BL3 runs 1-2 twice; the app picks each run's game by
+    its process id, so the capture names no process and the helper takes that."""
+    from app.frames.presentmon import capture_game_args
+    args = capture_game_args(r"C:\Users\x\run\presentmon.csv", [], 600, until_exit=False)
+    assert "--process_name" not in args and "--terminate_on_proc_exit" not in args
+    out = admin_helper.presentmon_args(args, r"C:\Windows\Temp\pcbm-1\r.csv")
+    assert out[out.index("--output_file") + 1] == r"C:\Windows\Temp\pcbm-1\r.csv"

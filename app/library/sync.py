@@ -97,7 +97,8 @@ def after_run(window, session_id: Optional[int]) -> None:
         return
     try:
         data_dir = Path(window.frame_panel.data_dir)
-        if folder_setting(data_dir) is not None and not auto_setting(data_dir):
+        # owner 2026-12-21: off means off, also with the default folder (no folder picked by hand)
+        if not auto_setting(data_dir):
             return
         runs_root = getattr(window.automation_panel, "output_root", None)
         db = window.db

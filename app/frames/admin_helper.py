@@ -311,8 +311,8 @@ def presentmon_args(args, output_file: str) -> list:
             raise ValueError(f"flag not allowed: {flag!r}")
         out += [flag, output_file if flag == "--output_file" else args[i + 1]]
         i += 2
-    if "--output_file" not in out or not any(f in out for f in ("--process_name", "--process_id")):
-        raise ValueError("no output file or no process to record")
+    if "--output_file" not in out:      # no process named: every program's frames (picked by process id after)
+        raise ValueError("no output file")
     return out
 
 

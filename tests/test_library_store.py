@@ -569,3 +569,15 @@ def test_use_marks_the_result_compared_with_other_pcs_and_never_deletes(tmp_path
     assert index.results() == [] and index.results(include_deleted=True)[0]["used"] == "2026-12-16T13:00:00"
     with pytest.raises(ValueError):
         store.write_event(lib, pid, "erase", "c502")
+
+
+def test_adding_by_itself_off_adds_nothing_even_with_no_folder_picked(tmp_path, monkeypatch):
+    """Owner 2026-12-21: with no library folder picked by hand (the default one used) and adding by itself off,
+    sessions 196-197 still went to the library."""
+    from types import SimpleNamespace
+    import threading
+    from app.paths import save_setting
+    save_setting(tmp_path, sync.AUTO_KEY, False)
+    monkeypatch.setattr(threading, "Thread", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("added")))
+    sync.after_run(SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path), db=None,
+                                   automation_panel=SimpleNamespace(output_root=None)), 196)

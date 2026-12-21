@@ -953,7 +953,9 @@ class GameBenchmark:
         if not exes:
             return GameCapture("failed", f"no .exe file found in {spec.install_path}; the game was not started")
         # PresentMon must outlive each run's game: it is stopped by the app after the last one
-        args = capture_game_args(str(self.csv_path), exes, spec.max_record_seconds(), until_exit=False)
+        # owner 2026-12-21: no name filter; PresentMon 2.6 missed whole runs by name (BL3 runs 1-2 with no frame,
+        # twice, the game on a network drive); each run's game is picked by its own process id
+        args = capture_game_args(str(self.csv_path), [], spec.max_record_seconds(), until_exit=False)
         command = [spec.presentmon_path] + args
         halt, running, outcome = threading.Event(), threading.Event(), {}
 
