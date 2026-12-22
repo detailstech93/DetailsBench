@@ -787,6 +787,57 @@ def test_skip_on_a_game_in_line_ends_only_that_game(qapp, tmp_path, monkeypatch)
         w.close()
 
 
+def test_a_line_whose_first_test_waits_for_the_sensors_keeps_its_games(qapp, tmp_path, monkeypatch):
+    """Owner, 2026-12-22: LibreHardwareMonitor was not running yet, so Cyberpunk (first of 4 games) started a moment
+    later; that was taken for "not started" and the 3 games after it were dropped."""
+    from types import SimpleNamespace
+    import app.ui.run_tests as rt
+    from app.ui import reports_folder
+    monkeypatch.setattr(reports_folder, "folder", lambda window: tmp_path)
+    monkeypatch.setattr(rt, "_one_prompt_for_games", lambda window: "")
+    workload = SimpleNamespace(id="cp", display_name="cp", availability=lambda: (True, ""))
+    game = entry("2", mode=ASSISTED, group="game", source="steam",
+                 ref={"app_id": "2", "name": "Game 2", "store": "steam"})
+    for starts in (True, False):               # it starts after the wait; or it is cancelled then
+        with patch.object(MainWindow, "start_scan"):
+            w = MainWindow(Database(str(tmp_path / f"{starts}.db")), {"cpu_brand": "quick name"})
+        try:
+            w.frame_panel.data_dir = tmp_path / "data"
+            panel, answers = w.automation_panel, []
+            panel.telemetry_box.setChecked(True)
+            panel.output_root = tmp_path
+            lhm = panel.lhm
+            lhm.platform_name, lhm.declined = "win32", False
+            lhm.running, lhm.finder, lhm.confirm = (lambda: False), (lambda: "lhm.exe"), (lambda *a: True)
+            lhm.configurer = lhm.launcher = lambda exe: None
+            lhm._run = lambda fn, on_done: answers.append(on_done)
+            real = panel.start_plan
+            monkeypatch.setattr(panel, "start_plan", lambda tools_ready=False, *a, **k:
+                                starts if tools_ready else real(tools_ready, *a, **k))
+            p = rt.Prepared([entry("cp", group="game", ref=workload)], [game], RunChoice(3, 1, 0), order=["cp", "2"])
+            assert rt.begin(w, p) and lhm.active()
+            assert [x.entry.id for x in w.run_line] == ["2"] and w.line_sessions == []
+            answers[0](None)                    # LibreHardwareMonitor answers
+            assert [x.entry.id for x in w.run_line] == (["2"] if starts else [])
+            assert panel.on_not_started is None and (panel.on_plan_finished is not None) == starts
+        finally:
+            w.close()
+
+
+def test_a_games_card_gives_its_lists_the_whole_width(qapp):
+    """Owner, 2026-12-22: "DLSS (recommende", "On + frame genera": the lists took half of the card."""
+    from app.ui.run_tests import PresetBox
+    from app.games import presets
+    box = PresetBox([("1091500", "Cyberpunk 2077")], {"1091500": (None, None)}, presets.GamePreset(), page=True)
+    box.resize(440, 400)
+    box.show()
+    qapp.processEvents()
+    combo = box.combos["quality"]
+    assert combo.width() > 280
+    assert all(r.fontMetrics().horizontalAdvance(r.text()) <= 120 for r in box.rows.values())
+    box.close()
+
+
 def test_a_plan_with_steam_games_runs_the_plan_then_each_game_and_a_general_report(qapp, tmp_path, monkeypatch):
     """Owner, 2026-11-04: Cyberpunk (a plan test) with four Steam games ran Cyberpunk only; now the games follow it
     in line, one dialog for all, and the line ends with one general report of every session."""

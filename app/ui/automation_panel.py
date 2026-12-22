@@ -219,6 +219,7 @@ class AutomationPanel(QGroupBox):
         self.last_summary = None
         self.reports: list = []
         self.on_plan_finished: Optional[Callable[[int, str], None]] = None    # set by the Tests screen
+        self.on_not_started: Optional[Callable[[], None]] = None     # the same, while the sensors are prepared
         self.on_failures: Optional[Callable[[str, int], None]] = None    # a test did not complete: offer a report
         self.on_step_report: Optional[Callable[[int, int, str], None]] = None  # each step (a test's report)
         self.asking = False          # the "start these runs?" question is open (after the sensors were prepared)
@@ -533,8 +534,13 @@ class AutomationPanel(QGroupBox):
         if self.telemetry_box.isChecked() and not tools_ready:
             # LibreHardwareMonitor for CPU sensors: asks to download/start it only when it is not running.
             started = []
-            self.lhm.ensure(lambda: started.append(self.start_plan(True, workloads, profile, extra_runs, confirm,
-                                                                   settings)))
+
+            def go():
+                started.append(self.start_plan(True, workloads, profile, extra_runs, confirm, settings))
+                callback, self.on_not_started = self.on_not_started, None
+                if callback is not None and not started[0]:
+                    callback()                       # cancelled after the wait: whoever waits for this run is told
+            self.lhm.ensure(go)
             return bool(started and started[0])      # empty: it asks or downloads first, the run starts later
         chosen = {}
         for wl in workloads:

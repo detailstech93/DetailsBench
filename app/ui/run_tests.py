@@ -160,6 +160,7 @@ class PresetBox(QGroupBox):
             grid.setContentsMargins(0, 4, 0, 0)
             grid.setVerticalSpacing(4)
             grid.setColumnStretch(1, 1)             # the lists fill the card
+            grid.setColumnStretch(2, 0)             # no notes here: they took half of it and cut the choices
         self.same = QCheckBox("One preset for every game")
         self.same.setChecked(True)
         self.which = QComboBox()
@@ -206,7 +207,7 @@ class PresetBox(QGroupBox):
             label = grey(name) if page else QLabel(name + ":")
             if page:
                 label.setWordWrap(False)                # "Ray tracing" on one line
-                label.setFixedWidth(92)                 # the lists start at one place in every card
+                label.setFixedWidth(120)                # the lists start at one place in every card
                 # owner 2026-12-15: a long choice must not widen the card (cards of one width, no side scrollbar)
                 combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
                 combo.setMinimumContentsLength(6)
@@ -1418,7 +1419,15 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
     started = panel.start_plan(tools_ready=tools_ready, workloads=[e.ref for e in automatic],
                                profile=plan_profile(window.selected_profile(), choice), extra_runs=choice.extra_runs,
                                confirm=confirm, **({"settings": settings} if settings else {}))
-    if started or panel.lhm.active():
+    # owner 2026-12-22: LibreHardwareMonitor starting first is a run on its way, not a refused one (Cyberpunk, first
+    # in a line of 4 games, ran and the 3 others were dropped)
+    waiting = not started and panel.lhm.active()
+    if waiting:
+        def not_started():                     # cancelled after all: the line ends like a stopped one
+            panel.on_plan_finished = panel.on_step_report = None
+            (after or (lambda s: line_next(window, s)))(True)
+        panel.on_not_started = not_started
+    if started or waiting:
         # stay on the Tests screen: green bar, percent and Stop there (Ctrl+Shift+X still works)
         # Skip also when other tests wait in line after it (owner, 2026-11-19: Cyberpunk, a script game, ran alone
         # in its plan with games in line, and only Stop or Ctrl+Shift+X could end it)
@@ -1428,7 +1437,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
     else:
         panel.on_plan_finished = None          # cancelled; a later plan must not open this report
         panel.on_step_report = None
-    return started
+    return started or waiting
 
 
 RESULT_PAGE = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
