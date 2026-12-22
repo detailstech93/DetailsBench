@@ -8,6 +8,7 @@ comparison: it is named next to it, so the difference can be put down to it (own
 from 14.8 to 9.4 GB when its graphics memory went to 6 GB, and every memory-heavy test dropped). For each test of this session the earlier sessions with completed
 runs of it are listed, newest first (at most HISTORY_LIMIT); the newest is compared with this one through
 app/compare.py, so a different major version, architecture, runtime or emulation still says "not comparable".
+A session whose test is marked "Run again" is left out (owner 2026-12-23: it made this PC's "normal" range wider).
 Test sessions are only compared with test sessions. Nothing is changed in the database.
 """
 
@@ -275,9 +276,23 @@ def _driver_shares(db, runs: List[Mapping], key: str = "tel_cpu_driver_avg") -> 
     return out
 
 
+def run_again(db, manifest: Optional[Mapping], runs: List[Mapping]) -> bool:
+    """Other programs or drivers were busy during these runs of one test: its report says Run again (app/trust.py).
+    shortcut: drivers are judged against the session's own runs, not its earlier ones; pass those too if a report
+    and this ever disagree."""
+    from app.export import typed_only
+    from app.metrics_summary import metrics_dict
+    from app.report_set import busy_runs
+    if not hasattr(db, "get_result_metrics"):
+        return False
+    runs = [dict(r, metrics=metrics_dict(db.get_result_metrics(r["id"]))) for r in typed_only(runs)]
+    return any(busy_runs({"runs": runs, "manifest": manifest}, name) for name in {r["benchmark_name"] for r in runs})
+
+
 def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs: List[Mapping]) -> List[dict]:
     """One row per test of this session that has earlier results on this PC:
-    {benchmark, unit, now: mean, earlier: [{session_id, name, created_at, mean, runs, version}], compare: {...}}."""
+    {benchmark, unit, now: mean, earlier: [{session_id, name, created_at, mean, runs, version}], compare: {...},
+    left_out: [the sessions marked Run again]}; earlier is empty when all of them are."""
     from app.compare import compare_benchmark
     if pc_key(manifest) is None and not _hardware(manifest).get("unit_id"):
         return []
@@ -290,6 +305,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
     if not wanted:
         return []
     found: Dict[str, List[dict]] = {n: [] for n in wanted}
+    left_out: Dict[str, List[dict]] = {n: [] for n in wanted}
     now_power = {n: power_label(_driver_shares(db, grouped[n], POWER_KEY), start_power(manifest)) for n in wanted}
     now_mode = {n: mode_label(_driver_shares(db, grouped[n], MODE_KEY)) for n in wanted}
     sessions = [s for s in db.search_sessions(include_test=True)
@@ -319,11 +335,18 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             mode = mode_label(_driver_shares(db, group, MODE_KEY))
             if mode and now_mode[name] and "changed" not in (mode, now_mode[name]) and mode != now_mode[name]:
                 continue                    # another power mode (Balanced vs Best performance)
+            if run_again(db, other_manifest, group):
+                left_out[name].append({"session_id": s["id"], "driver": _driver_shares(db, group)})
+                continue
             found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
                                 "driver": _driver_shares(db, group), "side": side})
     rows = []
-    for name in sorted(n for n in wanted if found[n]):
+    for name in sorted(n for n in wanted if found[n] or left_out[n]):
+        if not found[name]:
+            rows.append({"benchmark": name, "unit": _unit(grouped[name]), "changes": [], "earlier": [], "compare": {},
+                         "now": now_sides[name]["summary"]["stats"]["mean"], "left_out": left_out[name]})
+            continue
         same = [e for e in found[name] if e["side"]["speculative"] == now_sides[name]["speculative"]]
         if name.startswith("llama_benchy") and same:     # only runs with the same MTP setting, when there are any
             found[name] = same
@@ -350,5 +373,6 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             e.pop("side", None)
         rows.append({"benchmark": name, "unit": _unit(grouped[name]), "changes": changes,
                      "now": now_sides[name]["summary"]["stats"]["mean"], "earlier": found[name],
+                     "left_out": left_out[name],
                      "compare": {k: result.get(k) for k in ("status", "delta_percent", "issues")}})
     return rows

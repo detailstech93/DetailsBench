@@ -274,6 +274,13 @@ def _earlier_means(t: _Test) -> list:
     return [e for e in (t.earlier or {}).get("earlier") or [] if isinstance(e, Mapping) and _num(e.get("mean"))]
 
 
+def outside_percent(t: _Test, means: list) -> float:
+    """How far this result is outside these earlier ones, in % (+ faster, - slower); 0 inside their range. Up to 1 %,
+    or what the test's own runs differ, it is still normal for this PC."""
+    lo, hi = min(means), max(means)
+    return 0.0 if lo <= t.mean <= hi else faster_percent(t.mean, hi if t.mean > hi else lo, t.lower)
+
+
 def _compare_facts(t: _Test) -> list:
     """Normal for this PC (the earlier sessions' range), then the last session (owner 2026-12-03: one session against
     the last one alone says little; sessions on one PC differ several %)."""
@@ -291,7 +298,7 @@ def _compare_facts(t: _Test) -> list:
     if len(means) >= 2:
         lo, hi = min(means), max(means)
         span = f"(earlier: {esc(number(lo))} - {esc(number(hi, t.unit))})"
-        if lo <= t.mean <= hi:
+        if abs(outside_percent(t, means)) <= max(1.0, t.cv or 0.0):
             facts.append(f"<span><strong>Normal for this PC</strong> {span}</span>")
         else:
             better = (t.mean < lo) if t.lower else (t.mean > hi)
@@ -580,6 +587,11 @@ def _before(t: _Test) -> str:
     earlier = _earlier_means(t)
     if t.mean is None:
         return ""
+    out = len((t.earlier or {}).get("left_out") or [])
+    left = f"{out} earlier session{'s' if out > 1 else ''} left out: marked Run again." if out else ""
+    if not earlier and left:
+        return ('<details><summary>On this PC before <span class="r">no good earlier result</span></summary>'
+                f'<div class="in"><p class="sub">{left}</p></div></details>')
     if not earlier:         # shown also then, so it is never missing (owner 2026-12-11)
         return ('<details><summary>On this PC before <span class="r">first time here</span></summary><div class="in">'
                 '<p class="sub">No earlier result of this test on this PC (the same processor, graphics card, '
@@ -594,6 +606,7 @@ def _before(t: _Test) -> str:
     spread = 100.0 * max(means) / min(means) - 100.0 if min(means) > 0 else 0.0
     note = (f'<tr><td colspan="3" class="sub">Sessions here differ up to {spread:.0f}%: compare with the range, '
             "not only the last one.</td></tr>") if len(earlier) > 1 else ""
+    note += f'<tr><td colspan="3" class="sub">{left}</td></tr>' if left else ""
     facts = _compare_facts(t)
     state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""
     state = state.split(" (")[0]

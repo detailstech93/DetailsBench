@@ -208,7 +208,7 @@ def _driver_busy(export: Mapping, name: str) -> List[str]:
     shares = [((r.get("metrics") or {}).get(DRIVER) or {}).get("value") for r in runs]
     shares = [v for v in shares if isinstance(v, (int, float)) and not isinstance(v, bool)]
     before = [v for row in export.get("earlier") or [] if isinstance(row, Mapping) and row.get("benchmark") == name
-              for e in row.get("earlier") or [] if isinstance(e, Mapping)
+              for e in (row.get("earlier") or []) + (row.get("left_out") or []) if isinstance(e, Mapping)
               for v in e.get("driver") or [] if isinstance(v, (int, float))]
     if len(before) >= 3:
         base, said = statistics.median(before), "this test's earlier runs here"

@@ -48,6 +48,48 @@ def test_same_pc_earlier_sessions_are_compared_and_others_left_out(tmp_path):
     assert first_export["earlier"] == [] and _earlier_section(first_export) == ""
 
 
+def test_a_session_marked_run_again_is_left_out(tmp_path):
+    """Owner 2026-12-23: 7-Zip's session with other programs busy (s223, 164,629) became the low end of "normal"."""
+    from app.report import _earlier_section
+    from app.run_report import against_this_pc
+    from app.test_report import _before, _Test
+    db = Database(str(tmp_path / "a.db"))
+
+    def busy(sid):
+        for run, share in zip(db.get_runs(sid), (3.0, 12.0)):
+            db.save_result_metrics(run["id"], {"tel_cpu_other_avg": (share, "%")})
+        return sid
+    only_busy = busy(session(db, [90.0, 92.0]))
+    now = build_session_export(db, session(db, [100.0, 102.0]))
+    row, = now["earlier"]
+    assert row["earlier"] == [] and [e["session_id"] for e in row["left_out"]] == [only_busy]
+    t = _Test(now)
+    assert "1 earlier session left out: marked Run again." in _before(t) and "first time" not in _before(t)
+    assert against_this_pc(t) == ("no good earlier result", "") and _earlier_section(now) == ""
+    good = now["session"]["id"]
+    busy(session(db, [80.0, 82.0]))
+    last = build_session_export(db, session(db, [104.0, 106.0]))
+    row, = last["earlier"]
+    assert [e["session_id"] for e in row["earlier"]] == [good] and len(row["left_out"]) == 2
+    assert round(row["compare"]["delta_percent"], 1) == 4.0             # against the good one, not the newest
+    page = _before(_Test(last))
+    assert "2 earlier sessions left out: marked Run again." in page and "81" not in page and "91" not in page
+
+
+def test_a_little_outside_the_earlier_range_is_still_normal(tmp_path):
+    """s224's 7-Zip: 0.7 % under the earlier ones with runs 2.1 % apart. The summary said normal, its own report not."""
+    from app.run_report import against_this_pc
+    from app.test_report import _compare_facts, _Test
+    db = Database(str(tmp_path / "n.db"))
+    for scores in ([100.0] * 3, [101.0] * 3):
+        session(db, scores)
+    for scores, short, long in (([97.5, 100.0, 100.5], "normal", "Normal for this PC"),
+                                ([95.0] * 3, "4.4% slower than ever", "Slower than ever on this PC"),
+                                ([105.0] * 3, "4.0% faster than ever", "Faster than ever on this PC")):
+        t = _Test(build_session_export(db, session(db, scores)))
+        assert against_this_pc(t)[0] == short and long in _compare_facts(t)[0]
+
+
 def test_a_new_major_version_is_not_comparable(tmp_path):
     db = Database(str(tmp_path / "v.db"))
     session(db, [100.0, 100.0], version="5.1")

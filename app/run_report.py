@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Optional
 
 from app.report import esc
-from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, run_tiles)
+from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles)
 
 PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Drive"), ("web", "Web browser"),
          ("game", "Games"), ("stress", "Stress tests")]
@@ -46,11 +46,10 @@ def against_this_pc(t: _Test) -> tuple:
         return "not compared (other conditions)", ""
     means = [e["mean"] for e in _earlier_means(t)]
     if not means:
-        return "first time", ""
+        return ("no good earlier result" if (t.earlier or {}).get("left_out") else "first time"), ""
     up, down = ("higher", "lower") if t.kind == "stress" else ("faster", "slower")
     if len(means) >= 2:
-        lo, hi = min(means), max(means)
-        pct = 0.0 if lo <= t.mean <= hi else faster_percent(t.mean, hi if t.mean > hi else lo, t.lower)
+        pct = outside_percent(t, means)
         if abs(pct) <= max(1.0, t.cv or 0.0):
             return "normal", ""
         return f"{abs(pct):.1f}% {up if pct > 0 else down} than ever", (UP if pct > 0 else DOWN)

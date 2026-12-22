@@ -1762,7 +1762,7 @@ def _conditions_section(export: Mapping) -> str:
 
 def _earlier_section(export: Mapping) -> str:
     """This session's score next to the same test on the same PC before (newest earlier session first)."""
-    rows = [m for m in (_mapping(r) for r in export.get("earlier") or []) if m]
+    rows = [m for m in (_mapping(r) for r in export.get("earlier") or []) if m and m.get("earlier")]
     if not rows:
         return ""
     titles = _game_titles(export)
