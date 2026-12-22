@@ -61,7 +61,7 @@ def test_a_game_result_is_shown_under_its_cpu_too():
     assert len(view.rows(shown, cpu["part_key"])) == 1
     labels = [label for _, label in compare.tests(shown)]
     assert any("- processors" in x for x in labels) and any("- graphics cards" in x for x in labels)
-    assert compare.ranking(shown, compare.rank_key(shown[1]))["parts"][0]["key"] == cpu["part_key"]
+    assert compare.ranking(shown, compare._test_key(shown[1]))["parts"][0]["key"] == cpu["part_key"]
 
 
 def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
@@ -102,14 +102,14 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     page.rt_filter.setCurrentIndex(page.rt_filter.findData("off"))
     assert "Doom Eternal" not in texts(1)       # its options were not recorded: it passes no filter
     page.rt_filter.setCurrentIndex(page.rt_filter.findData(""))
-    page.rank_by(compare.rank_key(app_run))    # an app's Rank link shows the apps
-    assert page.games is False and page.rank_rows and page.rank_key == compare.rank_key(app_run)
-    page.rank_by(compare.rank_key(native))
+    page.rank_by(compare._test_key(app_run))    # an app's Rank link shows the apps
+    assert page.games is False and page.rank_rows and page.rank_key == compare._test_key(app_run)
+    page.rank_by(compare._test_key(native))
     sets = [page.set_box.itemText(n) for n in range(page.set_box.count())]      # one set of options at a time
     assert page.rank_rows[0][1].startswith("144") and len(sets) == 2 and sets[0].endswith("native")
     page.set_box.setCurrentIndex(1)
     assert page.rank_rows[0][1].startswith("429") and any("upscaler DLSS Quality" in t for t in texts(3))
-    page.rank_by(compare.rank_key(dlss), games.option_set(dlss))       # a result's Rank link opens on its options
+    page.rank_by(compare._test_key(dlss), games.option_set(dlss))       # a result's Rank link opens on its options
     assert page.set_box.currentIndex() == 1
     # Compare with one device: its game on each set of options, against native
     page.chosen = [native["attribution"]["part_key"]]
@@ -121,7 +121,7 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     page.chosen = [native["attribution"]["part_key"], "gpu:b"]
     page.games, page.rt = True, ""
     page.show_view(2)
-    assert "No result of this kind: B" in texts(2) and not any("ran. Bars" in t for t in texts(2))
+    assert "No result of this kind: B" in texts(2) and not any("ran on the same system" in t for t in texts(2))
     page.kind_pills[0].click()
     assert "Blender" in texts(2) and not any("No result" in t for t in texts(2))
 
@@ -154,9 +154,9 @@ def test_two_devices_compare_only_on_the_same_options():
     assert not any(r["all"] for r in compare.compare([a[1], b[0]], ["a", "b"])["rows"])
     assert not any(r["all"] for r in compare.compare([a[0], unknown], ["a", "b"])["rows"])
     # a ranking is one set of options, native without ray tracing first
-    first = compare.ranking(a + b, compare.rank_key(a[0]))
+    first = compare.ranking(a + b, compare._test_key(a[0]))
     assert [c["mean"] for c in first["rows"][0]["cells"]] == [100, 80] and len(first["sets"]) == 5
-    fg = compare.ranking(a + b, compare.rank_key(a[0]), options=games.option_set(a[3]))
+    fg = compare.ranking(a + b, compare._test_key(a[0]), options=games.option_set(a[3]))
     assert [c["mean"] for c in fg["rows"][0]["cells"]] == [300, 240]
 
 
@@ -184,28 +184,33 @@ def test_results_screen_says_when_the_options_differ(monkeypatch):
     said = [w.text() for w in page.stack.widget(2).widget().findChildren(QLabel)]
     assert any("the options differ" in t and "A: RT on, native" in t and "B: RT off, native" in t for t in said)
     assert not any("faster</b>" in t for t in said)
+    row = {"cells": [{"mean": 39.0}, {"mean": 36.0}], "lower_is_better": False, "no_best": True}
+    assert results_page.faster_text(row, ["A", "B"]) == "A <b>8% more</b>"      # power drawn: not faster
 
 
-def test_a_game_compares_between_windows_and_linux():
-    """Owner 2026-12-22: the 5090 ran on Windows and the BC-250 on Linux, and no game of theirs lined up."""
-    def on(p, os):
+def test_windows_against_linux_only_on_one_device(monkeypatch):
+    """Owner 2026-12-22: between two devices each OS on its own; Windows against Linux on the same device."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    app = QApplication.instance() or QApplication([])      # kept: the page needs it
+    from app.ui import results_page
+    def on(p, os, device, unit):
         p["attribution"]["context"] = dict(p["attribution"].get("context") or {}, os=os)
-        p["package_id"] += os
+        p["pc"].update(system_key=device, unit_id=unit)
+        p["package_id"] += os + device
         return p
-    a, b = on(_game("a", 100), "Windows 11"), on(_game("b", 80), "Bazzite")
-    row, = compare.compare([a, b], ["a", "b"])["rows"]
-    assert row["all"] and row["os"] == "Linux / Windows" and "another system: Linux / Windows" in row["notes"]
-    assert row["cells"][0]["options"].endswith("on Windows") and row["cells"][1]["options"].endswith("on Linux")
-    # one OS in common: those results, not the newest of any OS
-    both = on(_game("b", 90, when="2026-11-20T10:00:00"), "Windows 11")
-    rows = [r for r in compare.compare([a, b, both], ["a", "b"])["rows"] if r["all"]]
-    assert [(r["os"], [c["mean"] for c in r["cells"]]) for r in rows] == [("Windows", [100, 90])]
-    # one ranking for both, a device once for each OS
-    (key, label), = compare.tests([a, b, both])
-    assert label.endswith("(Linux / Windows)")
-    out = compare.ranking([a, b, both], key)
-    assert [(p["key"], c["mean"]) for p, c in zip(out["parts"], out["rows"][0]["cells"])] == [
-        ("a", 100), ("b", 90), ("b", 80)]
-    # an app keeps one OS per comparison
-    apps = [dict(p, test={"id": "blender", "name": "Blender", "unit": "points", "group": "gpu"}) for p in (a, b)]
-    assert not any(r["all"] for r in compare.compare(apps, ["a", "b"])["rows"]) and len(compare.tests(apps)) == 2
+    win, lin = on(_game("a", 40), "Windows 11", "system:geekom", "u1"), on(_game("a", 30), "Fedora", "system:geekom", "u2")
+    far = on(_game("b", 80), "Bazzite", "system:bc250", "u3")
+    assert not any(r["all"] for r in compare.compare([win, far], ["a", "b"])["rows"])
+    row, = compare.device_systems([win, lin, far])
+    assert [c["mean"] for c in row["cells"]] == [40, 30] and games.set_name(row["options"]) == "RT off, native"
+    # the same part in another device, or other options: not the same device or test
+    assert compare.device_systems([win, on(_game("a", 30), "Fedora", "system:other", "u4")]) == []
+    assert compare.device_systems([win, on(_game("a", 30, rt="On"), "Fedora", "system:geekom", "u2")]) == []
+    monkeypatch.setattr(results_page, "my_runs", lambda db: [])
+    library = SimpleNamespace(results=games.with_cpu([win, lin]), names={}, load=lambda: None, _unit=lambda: "none")
+    page = results_page.ResultsPage(library, lambda: None)
+    page.chosen, page.games = ["a"], True
+    page.show_view(2)
+    said = [w.text() for w in page.stack.widget(2).widget().findChildren(QLabel)]
+    assert said.count("Windows") == said.count("Linux") == 1 and any("<b>33% faster</b>" in t for t in said)

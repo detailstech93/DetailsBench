@@ -100,34 +100,6 @@ def _test_key(pkg: Mapping) -> tuple:
     return (test, os_family(pkg), pkg["test"].get("unit") or "")
 
 
-def rank_key(pkg: Mapping) -> tuple:
-    """The ranking a result is in: its test on its OS; a game's is one for every OS (owner 2026-12-22)."""
-    test, os, unit = _test_key(pkg)
-    return (test, "" if games.of(pkg) else os, unit)
-
-
-def _systems(pkgs) -> str:
-    return " / ".join(sorted({os_family(p) or "OS not recorded" for p in pkgs}))
-
-
-def _across_systems(chosen: Dict[str, Dict[tuple, Mapping]]) -> Dict[str, Dict[tuple, Mapping]]:
-    """A game compares between Windows and Linux too (owner 2026-12-22): where the devices have no OS in common for
-    it, each one's result is lined up whatever its OS. Where they have, those results are, one row per OS."""
-    found: Dict[tuple, Dict[str, List[tuple]]] = {}
-    for part, by_test in chosen.items():
-        for k in by_test:
-            if len(k) > 3:
-                found.setdefault((k[0], k[2], k[3]), {}).setdefault(part, []).append(k)
-    out = {part: dict(by_test) for part, by_test in chosen.items()}
-    for (test, unit, options), by_part in found.items():
-        if len(by_part) < 2 or set.intersection(*({k[1] for k in keys} for keys in by_part.values())):
-            continue
-        picks = {part: _pick([out[part].pop(k) for k in keys]) for part, keys in by_part.items()}
-        for part, p in picks.items():
-            out[part][(test, _systems(picks.values()), unit, options)] = p
-    return out
-
-
 def _test_name(pkg: Mapping) -> str:
     """The test's name without the ' - Linux' an imported result carries (the OS has its own column)."""
     return re.sub(r" - (Linux|Windows|macOS)$", "", pkg["test"].get("name") or pkg["test"]["id"])
@@ -182,7 +154,7 @@ def compare(results: List[Mapping], part_keys: List[str], names: Optional[Mappin
         parts.append({"key": key, "name": view.part_name(mine, names)})
         chosen[key] = _chosen(_scores(results, key))
     return {"mode": "parts", "title": " vs ".join(p["name"] for p in parts), "parts": parts,
-            "rows": _rows(parts, _across_systems(chosen))}
+            "rows": _rows(parts, chosen)}
 
 
 def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] = None) -> List[dict]:
@@ -197,7 +169,8 @@ def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] =
             groups.setdefault((_test_name(p).lower(), _test_key(p), p["pc"]["unit_id"], on), {}) \
                 .setdefault(options, []).append(p)
     out, devices = [], view._device_keys(results)
-    several = len({unit for _, _, unit, _ in groups}) > 1
+    several = len({view.pc_name(p, names or {}, devices) for sets in groups.values() for ps in sets.values()
+                   for p in ps}) > 1
     for (_, key, _unit, on), sets in sorted(groups.items()):
         if len(sets) < 2:
             continue
@@ -238,6 +211,18 @@ def os_compare(results: List[Mapping], part_key: str, names: Optional[Mapping[st
     return {"mode": "os", "title": f"{name}: Windows vs Linux", "parts": parts, "rows": rows}
 
 
+def device_systems(results: List[Mapping], names: Optional[Mapping[str, str]] = None) -> List[dict]:
+    """The rows of os_compare for each part, only where one device ran the test on both (owner 2026-12-22: Windows
+    against Linux says something only on the same device)."""
+    devices = view._device_keys(results)
+    groups: Dict[tuple, List[Mapping]] = {}
+    for p in results:
+        device = p["pc"].get("system_key") or devices.get(p["pc"]["unit_id"]) or p["pc"]["unit_id"]
+        groups.setdefault((device, p["attribution"]["part_key"]), []).append(p)
+    rows = [r for (_, part), mine in groups.items() for r in os_compare(mine, part, names)["rows"] if r["all"]]
+    return sorted(rows, key=lambda r: (r["test"].lower(), games.set_order(r["options"]) if r["options"] else ()))
+
+
 def drivers_compare(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> dict:
     """One part on each driver (or firmware, browser) it was tested with, oldest first: the difference is against
     the oldest, so a drop after an update shows as a minus."""
@@ -266,28 +251,22 @@ def drivers_compare(results: List[Mapping], part_key: str, names: Optional[Mappi
 
 def tests(results: List[Mapping]) -> List[tuple]:
     """[(test key, 'name (OS)')] of every test with a score, for the ranking list."""
-    out, ran = {}, {}
-    results = power(results)
-    for p in results:
-        if _scorable(p) and games.of(p):
-            ran.setdefault(rank_key(p), []).append(p)
-    for p in results:
+    out = {}
+    for p in power(results):
         if _scorable(p):
-            key = rank_key(p)
-            where = _systems(ran[key]) if key in ran else key[1] or "OS not recorded"
+            key = _test_key(p)
             by = {"cpu": " - processors", "gpu": " - graphics cards"}.get(p["attribution"].get("part"), "") \
                 if games.of(p) else ""
             on = condition(p)
             if on and on != CHARGER:            # its own ranking: battery results only, same power mode
-                out.setdefault(key + (on,), f"{_test_name(p)}{by} ({where}, on {on})")
-            out.setdefault(key, f"{_test_name(p)}{by} ({where})")
+                out.setdefault(key + (on,), f"{_test_name(p)}{by} ({key[1] or 'OS not recorded'}, on {on})")
+            out.setdefault(key, f"{_test_name(p)}{by} ({key[1] or 'OS not recorded'})")
     return sorted(out.items(), key=lambda kv: kv[1].lower())
 
 
 def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str, str]] = None,
             options: Optional[tuple] = None) -> dict:
-    """Every part with a result of the test on that OS (a game: on any OS, a part once for each), best first (its
-    newest driver). Results run in WSL, a VM,
+    """Every part with a result of the test on that OS, best first (its newest driver). Results run in WSL, a VM,
     emulated, or whose power changed between runs are set aside and counted; battery results rank only with battery results in the same power mode (test_key[3]).
     A game ranks one set of options at a time (owner 2026-12-22): options, else the first it has, native without ray
     tracing; "sets" are the ones to choose from."""
@@ -297,7 +276,7 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
     test_key = tuple(test_key)
     wanted = test_key[3] if len(test_key) > 3 else CHARGER
     for p in results:
-        if not _scorable(p) or rank_key(p) != test_key[:3]:
+        if not _scorable(p) or _test_key(p) != test_key[:3]:
             continue
         on = condition(p)
         if any(f in (p["attribution"].get("flags") or []) for f in SET_ASIDE) or on is None:
@@ -309,21 +288,19 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
     sets = sorted({o for o in map(games.option_set, ranked) if o}, key=games.set_order)
     if options not in sets:
         options = sets[0] if sets else None
-    by_part: Dict[tuple, List[Mapping]] = {}
+    by_part: Dict[str, List[Mapping]] = {}
     for p in ranked:
         if games.option_set(p) == options:
-            by_part.setdefault((p["attribution"]["part_key"], os_family(p)), []).append(p)
+            by_part.setdefault(p["attribution"]["part_key"], []).append(p)
     picks = {k: _pick(v) for k, v in by_part.items()}
     devices = view._device_keys(results)
     lower = lower_is_better(test_key[2])
     order = sorted(picks, key=lambda k: picks[k]["result"]["mean"], reverse=not lower)
-    parts = [{"key": k[0], "id": k,
-              "name": view.part_name([q for q in results if q["attribution"]["part_key"] == k[0]], names)}
+    parts = [{"key": k, "name": view.part_name([q for q in results if q["attribution"]["part_key"] == k], names)}
              for k in order]
-    where = _systems(picks.values()) if picks else test_key[1] or 'OS not recorded'
-    row_key = (test_key[0], where if options else test_key[1], test_key[2])
-    rows = _rows(parts, {k: {row_key: picks[k]} for k in order}) if parts else []
+    rows = _rows(parts, {k: {test_key[:3]: picks[k]} for k in order}) if parts else []
     test = rows[0]["test"] if rows else str(test_key[0])
+    where = test_key[1] or 'OS not recorded'
     return {"mode": "ranking", "title": f"Ranking: {test} ({where}{'' if wanted == CHARGER else ', on ' + wanted})"
             + (f", {games.set_name(options)}" if options else ""),
             "parts": parts,
@@ -409,10 +386,7 @@ def run_notes(present: List[Mapping]) -> List[str]:
 def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> List[dict]:
     rows = []
     for test_key in {k for c in chosen.values() for k in c}:
-        picked = [chosen[p.get("id", p["key"])].get(test_key) for p in parts]
-        across = bool(games.of(next(p for p in picked if p))) and " / " in test_key[1]
-        said = lambda p: ", ".join(x for x in (games.options_text(p), f"on {os_family(p) or 'an OS not recorded'}"
-                                               if across else "") if x)
+        picked = [chosen[p["key"]].get(test_key) for p in parts]
         first = next(p for p in picked if p)
         lower = lower_is_better(test_key[2])
         means = [p["result"]["mean"] if p else None for p in picked]
@@ -426,9 +400,9 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             r = p["result"]
             cells.append({"mean": mean, "text": view._number(mean), "diff": diff, "runs": r.get("runs"),
                           "accuracy": r.get("accuracy") or "", "software": view.software(p),
-                          "variant": "; ".join(x for x in (p["attribution"].get("variant"), said(p))
+                          "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p))
                                              if x),
-                          "options": said(p),
+                          "options": games.options_text(p),
                           "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
                           "package_id": p["package_id"]})
             if r.get("runs") == 1 or "low confidence" in (r.get("accuracy") or ""):
@@ -438,8 +412,6 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             if p.get("old_session"):
                 old.append(part["name"])
         present = [p for p in picked if p]
-        if across:
-            notes.append(f"another system: {test_key[1]}")
         if one_run:
             notes.insert(0, "low confidence: all of them (one run, or imported)" if len(one_run) == len(present) > 1
                          else "low confidence (one run, or imported): " + ", ".join(one_run))
@@ -459,7 +431,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             target = min(valued) if lower else max(valued)
             best = means.index(target)
         rows.append({"test": _test_name(first), "os": test_key[1], "unit": test_key[2], "lower_is_better": lower,
-                     "key": (test_key[0], test_key[2]), "options": test_key[3] if len(test_key) > 3 else None,
+                     "key": test_key[:3], "options": test_key[3] if len(test_key) > 3 else None,
                      "group": first["test"].get("group") or "", "cells": cells, "best": best,
                      "no_best": bool(first["test"].get("no_best")),
                      "all": len(valued) == len(parts), "notes": notes})

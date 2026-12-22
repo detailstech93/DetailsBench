@@ -24,7 +24,7 @@ KIND = {"web": "Browser", "game": "Games", "stress": "Stress", "gpu": "Graphics"
         "storage": "Drive", "drive": "Drive", "memory": "Memory"}
 RUNS_SHOWN = 50
 VIEWS = (("My runs", "This PC's runs, newest first"), ("Devices", "Every PC in the library"),
-         ("Compare", "Up to four devices, or one's game options"), ("Rank", "Every device on one test"))
+         ("Compare", "Up to four devices, or one device alone"), ("Rank", "Every device on one test"))
 BAR_COLORS = ("#FFA51F", "#7FA7C9", "#C9C4B8", "#6E7681")     # amber, steel, then two greys (brand tokens)
 MUTED, PAPER = "#9BA1A9", "#F2F0EB"
 ONE_DEVICE = "Add two to four devices (or parts) to see them side by side."
@@ -211,7 +211,9 @@ def faster_text(row: dict, names: List[str]) -> str:
     vals.sort(key=lambda v: v[0], reverse=not row["lower_is_better"])
     (best, who), (second, _) = vals[0], vals[1]
     gain = round(((second / best) if row["lower_is_better"] else (best / second)) * 100 - 100)
-    return f"{who} <b>{gain}% faster</b>" if gain else f"{who} <b>the same</b>"
+    if not gain:
+        return "<b>the same</b>"
+    return f"{who} <b>{gain}% more</b>" if row.get("no_best") else f"{who} <b>{gain}% faster</b>"     # W drawn
 
 
 def shares(means: List[Optional[float]], lower: bool) -> List[float]:
@@ -683,7 +685,7 @@ class ResultsPage(QWidget):
             rows.addWidget(_label(newest["date"][:10], "sub"), n, 2)
             pkg = by_id.get(newest["package_id"])
             if pkg is not None and not newest["stress"]:
-                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare.rank_key(pkg), o=games.option_set(pkg):
+                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg), o=games.option_set(pkg):
                                      self.rank_by(k, o)),
                                n, 3)
             shown = []                          # owner 2026-12-08: a click opens a window of its results and runs
@@ -714,21 +716,61 @@ class ResultsPage(QWidget):
         parts = self._parts()
         return [p for kind, _ in view.KINDS for p in parts.get(kind, [])]
 
+    def _compare_card(self, row: dict, names: List[str], colors: List[str]) -> QFrame:
+        """One test, a bar for each of the names."""
+        from app.library import games
+        card = look.mark(QFrame(), "card")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(16, 10, 16, 10)
+        grid.setColumnStretch(1, 1)
+        head = QHBoxLayout()
+        title = QLabel(row["test"])
+        title.setStyleSheet("font-weight: bold;")
+        head.addWidget(title)
+        head.addWidget(_label((games.set_name(row["options"]) + " · " if row["options"] else "")
+                              + f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
+        head.addStretch(1)
+        head.addWidget(_label(faster_text(row, names), "sub"))
+        grid.addLayout(head, 0, 0, 1, 3)
+        lengths = shares([c["mean"] if c else None for c in row["cells"]], row["lower_is_better"])
+        for n, (name, cell, share) in enumerate(zip(names, row["cells"], lengths), 1):
+            color = colors[n - 1]
+            who = QLabel(name)
+            who.setStyleSheet(f"color: {color if n == 1 else PAPER};")
+            who.setWordWrap(True)          # a long name was cut
+            who.setFixedWidth(240)
+            grid.addWidget(who, n, 0)
+            grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else ""), n, 1)
+            value = QLabel(cell["text"] if cell else "-")
+            value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            value.setMinimumWidth(90)
+            grid.addWidget(value, n, 2)
+        return card
+
     def _fill_one(self, col, key: str):
-        """One device alone: each of its games on its different options (owner 2026-12-22)."""
+        """One device alone (owner 2026-12-22): Windows against Linux on it, and each of its games on its different
+        options."""
         from app.library import compare
         row = QHBoxLayout()
         game = self._apps_or_games(row, self._of_devices([key]))
         row.addStretch(1)
         col.addLayout(row)
-        if not game:
-            return self._empty(col, ONE_DEVICE)
-        cards = compare.options_compare([p for p in self._filtered(True, True) if p["attribution"]["part_key"] == key],
-                                        self._names())
-        if not cards:
-            return self._empty(col, "No game with results on different options here. Add a device to compare with.")
-        col.addWidget(_label("Each game with and without upscaling, frame generation and ray tracing on this device. "
-                             "Add a device to compare with it.", "sub"))
+        # a whole device: what its parts measured, a game once (not again under its CPU)
+        mine = [p for p in self._filtered(game, True) if p["attribution"]["part_key"] == key
+                or p["pc"].get("system_key") == key and not p["attribution"].get("paired")]
+        systems = compare.device_systems(mine, self._names())
+        cards = compare.options_compare(mine, self._names()) if game else []
+        if not systems and not cards:
+            return self._empty(col, "No game here on different options, or on both Windows and Linux. "
+                                    "Add a device to compare with." if game else ONE_DEVICE)
+        if systems:
+            col.addWidget(_label("Windows against Linux on this device, the same test and options.", "sub"))
+        for row in systems:
+            col.addWidget(self._compare_card(row, ["Windows", "Linux"], BAR_COLORS))
+        if cards:
+            col.addWidget(_label("Each game with and without upscaling, frame generation and ray tracing on this "
+                                 "device.", "sub"))
         for found in cards:
             card = look.mark(QFrame(), "card")
             grid = QGridLayout(card)
@@ -791,7 +833,8 @@ class ResultsPage(QWidget):
             return self._empty(col, ONE_DEVICE)
         if len(self.chosen) == 1:
             return self._fill_one(col, self.chosen[0])
-        found = self._filtered(self._filters(col, self.chosen))
+        game = self._filters(col, self.chosen)
+        found = self._filtered(game)
         result = compare.compare(found, self.chosen, self._names())
         names = [p["name"] for p in result["parts"]]
         left = [p["key"] for p in result["parts"]]
@@ -802,37 +845,11 @@ class ResultsPage(QWidget):
             return col.addStretch(1)
         both = [r for r in result["rows"] if r["all"]]
         one = [r for r in result["rows"] if not r["all"]]
-        col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran. "
+        col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
                              f"Bars: % of the faster one.", "sub"))
+        colors = [BAR_COLORS[self.chosen.index(k)] for k in left]       # as on the chips above
         for row in both:
-            card = look.mark(QFrame(), "card")
-            grid = QGridLayout(card)
-            grid.setContentsMargins(16, 10, 16, 10)
-            grid.setColumnStretch(1, 1)
-            head = QHBoxLayout()
-            title = QLabel(row["test"])
-            title.setStyleSheet("font-weight: bold;")
-            head.addWidget(title)
-            head.addWidget(_label((games.set_name(row["options"]) + " · " if row["options"] else "")
-                                  + f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
-            head.addStretch(1)
-            head.addWidget(_label(faster_text(row, names), "sub"))
-            grid.addLayout(head, 0, 0, 1, 3)
-            lengths = shares([c["mean"] if c else None for c in row["cells"]], row["lower_is_better"])
-            for n, (name, cell, share) in enumerate(zip(names, row["cells"], lengths), 1):
-                color = BAR_COLORS[self.chosen.index(left[n - 1])]      # as on its chip above
-                who = QLabel(name)
-                who.setStyleSheet(f"color: {color if n == 1 else PAPER};")
-                who.setWordWrap(True)          # a long name was cut
-                who.setFixedWidth(240)
-                grid.addWidget(who, n, 0)
-                grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else ""), n, 1)
-                value = QLabel(cell["text"] if cell else "-")
-                value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
-                value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-                value.setMinimumWidth(90)
-                grid.addWidget(value, n, 2)
-            col.addWidget(card)
+            col.addWidget(self._compare_card(row, names, colors))
         # every one of them ran the game, never on the same options: said, no percentage (owner 2026-12-22)
         by_game = {}
         for r in result["rows"]:
@@ -855,7 +872,7 @@ class ResultsPage(QWidget):
         rest = look.mark(QFrame(), "card")
         rl = QVBoxLayout(rest)
         rl.setContentsMargins(16, 8, 16, 8)
-        toggle = QPushButton(f"▸ {'Ran on one of them only' if len(names) == 2 else 'Not run on all of them'}   {len(one)} tests · not compared")
+        toggle = QPushButton(f"▸ Not compared   {len(one)} tests not run on {'both' if len(names) == 2 else 'all'} with the same system{' and options' if game else ''}")
         toggle.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left; "
                              "font-weight: bold; }")
         rl.addWidget(toggle)
@@ -880,7 +897,7 @@ class ResultsPage(QWidget):
         """The ranking of a test; a game's, on these options (else native without ray tracing)."""
         self.rank_key, self.rank_options = tuple(key), options
         from app.library import compare
-        self.games = any(_is_game(p) for p in self._results() if compare.rank_key(p) == self.rank_key[:3])
+        self.games = any(_is_game(p) for p in self._results() if compare._test_key(p) == self.rank_key[:3])
         self.show_view(3)
 
     def fill_rank(self):
@@ -900,10 +917,10 @@ class ResultsPage(QWidget):
         # the pills: the tests this PC ran, then the ones most parts ran (four at most)
         ran = {}
         for p in compare.power(results):
-            k = compare.rank_key(p)
+            k = compare._test_key(p)
             if k in labels:
                 ran.setdefault(k, set()).add(p["attribution"]["part_key"])
-        ours = {compare.rank_key(p) for p in results if p["attribution"]["part_key"] in mine}
+        ours = {compare._test_key(p) for p in results if p["attribution"]["part_key"] in mine}
         pills = sorted(ran, key=lambda k: (k not in ours, -len(ran[k]), labels[k].lower()))[:3]
         if self.rank_key not in labels:
             self.rank_key = pills[0] if pills else None
