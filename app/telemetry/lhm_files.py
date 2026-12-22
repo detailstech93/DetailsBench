@@ -19,16 +19,6 @@ _TAG_RE = re.compile(r"^v?(\d+(?:\.\d+){1,3})$")
 _DIGEST_RE = re.compile(r"^sha256:([0-9a-fA-F]{64})$")
 
 WEB_USER = "pcbm"
-WEB_SETTINGS_KEYS = (
-    "runWebServerMenuItem",
-    "listenerPort",
-    "authenticationEnabled",
-    "authenticationUserName",
-    "authenticationPassword",
-    "startMinMenuItem",
-    "minTrayMenuItem",
-    "gpuMenuItem",
-)
 
 
 @dataclass

@@ -19,7 +19,7 @@ from PySide6.QtCore import Qt, Signal, Slot, QThread, QTimer
 from PySide6.QtGui import QFont, QColor
 
 from app.benchmark_manager import (
-    BenchmarkManager, BenchmarkExecutor, BenchmarkInfo,
+    BenchmarkManager, BenchmarkInfo,
     BenchmarkStatus, BenchmarkType, launch_assisted_benchmark
 )
 from app.discovery.result import DiscoveryResult
@@ -381,7 +381,6 @@ class MainWindow(QMainWindow):
         
         # One shared BenchmarkManager instance attribute
         self.benchmark_manager = BenchmarkManager()
-        self.executor = BenchmarkExecutor(self.db)
         
         # Keep background scan worker referenced as an attribute
         self._scan_worker: Optional[BenchmarkWorker] = None

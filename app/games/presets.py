@@ -108,21 +108,6 @@ def _on_off(choice: str, offered: list) -> Optional[object]:
     return value if value in offered and any(isinstance(v, bool) for v in offered) else None
 
 
-def _frame_gen(choice: str, offered: list) -> Optional[object]:
-    """frame generation off / x2 / x3 / x4: an on/off switch, the Off / DLSS / FSR list (on: the DLSS value, else
-    the only other one) or the multi frame list x2 / x3 / x4 (that value; off leaves it as it is)."""
-    if any(isinstance(v, bool) for v in offered):
-        return _on_off("off" if choice == "off" else "on", offered)
-    texts = [v for v in offered if isinstance(v, str)]
-    if any(v.lower() == "x2" for v in texts):
-        return _exact_text(choice, texts) if choice != "off" else None
-    if choice == "off":
-        return _exact_text("off", texts)
-    others = [v for v in texts if v.lower() != "off"]
-    dlss = [v for v in others if "dlss" in v.lower()]
-    return dlss[0] if dlss else (others[0] if len(others) == 1 else None)
-
-
 def _sottr_dlss(choice: str, offered: list) -> Optional[object]:
     """Shadow of the Tomb Raider: DLSS on is its Quality mode; it has no FSR, and its XeSS is not matched yet."""
     return _exact_text({"off": "off", "dlss": "quality"}.get(choice, ""), offered)

@@ -265,15 +265,6 @@ def busy_what(busy: List[str]) -> str:
     return "the CPU and the graphics card" if gpu and cpu else "the graphics card" if gpu else "the CPU"
 
 
-def run_again_text(export: Mapping) -> str:
-    """One line for the app and the phone when a test of this session needs running again, else ""."""
-    titles = display_names(export)
-    found = [(n, b) for n in tested_names(export) for b in [busy_runs(export, n)] if b]
-    busy = [f"{titles.get(n, n)} ({'; '.join(b)})" for n, b in found]
-    return (f"Run again: other programs were using {busy_what([x for _, b in found for x in b])}: "
-            + " · ".join(busy)) if busy else ""
-
-
 def failure_reason(note) -> str:
     from app.report import failure_reason as plain
     return plain(note)

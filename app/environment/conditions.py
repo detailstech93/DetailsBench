@@ -510,11 +510,6 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
         return None
 
 
-def other_idle(source=None, reads: int = IDLE_READS, sleep=wait) -> Optional[float]:
-    rest = other_rest(source, reads, sleep)
-    return rest[0] if rest else None
-
-
 DRIVER_LIMIT = 1.0         # % of the whole CPU in drivers: a third of CV_LIMIT_PERCENT, half of REST_LIMIT (2026-12-03)
 DRIVER_CORE_LIMIT = 10.0   # % of the busiest core: a one-thread test there loses about that share (= BUSY_LIMIT)
 

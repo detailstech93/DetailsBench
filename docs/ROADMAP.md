@@ -26,7 +26,7 @@ Checked, no problem found:
 - New database columns have `DEFAULT 0`.
 
 Open:
-- `_run_d3dmark` (guessed 3DMark arguments) and `_run_glmark2` were removed in Phase A; the unused `BenchmarkExecutor.run_benchmark` still returns manual results only.
+- `_run_d3dmark` (guessed 3DMark arguments) and `_run_glmark2` were removed in Phase A; the unused `BenchmarkExecutor` went on 2026-12-22.
 - `main_window.py` and `benchmark_manager.py` are about 1,600 lines each. Phase A moves the new screens into their own files instead of growing them.
 - The Cyberpunk 2077 script is unverified (Phase B).
 - No run on a second PC yet (Phase C).
@@ -123,7 +123,7 @@ The current tabs (History, Compare, Steam, frame capture details, profiles) rema
 3. **Tests screen:** list, groups, marks, compatible filter, official download link, "check again".
 4. **Run dialog:** repetitions for one test or for a selection / all, then the plan in the existing runner. Assisted and manual tests are asked in order.
 5. **Report with charts** (inline SVG) opened at the end.
-6. Remove the dead `run_benchmark` path.
+6. Remove the dead `run_benchmark` path (done 2026-12-22).
 7. Real check on this PC: 7-Zip ×3 plus a storage test in one plan, report opened; screenshots kept for the docs.
 
 ## Phase B: Cyberpunk 2077 supervised run

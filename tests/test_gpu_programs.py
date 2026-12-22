@@ -51,11 +51,10 @@ def _run(index, gpu, named=None):
 
 
 def test_a_run_with_the_graphics_card_busy_is_run_again():
-    from app.report_set import busy_runs, busy_what, run_again_text
+    from app.report_set import busy_runs, busy_what
     export = {"session": {"id": 1, "name": "s", "created_at": "2026-11-27T10:00:00"},
               "runs": [_run(1, 0.5), _run(2, 9.4, {"msedge.exe": 7.2}), _run(3, 0.6)]}
     assert busy_runs(export, "frames_bl3") == ["run 2: graphics card 9% (msedge.exe 7%), the other runs 1%"]
-    assert run_again_text(export).startswith("Run again: other programs were using the graphics card")
     assert busy_what(["run 1: 12%", "run 2: graphics card 9%"]) == "the CPU and the graphics card"
     calm = dict(export, runs=[_run(1, 0.5), _run(2, 4.0), _run(3, 0.6)])     # under GPU_BUSY_PERCENT: not flagged
     assert busy_runs(calm, "frames_bl3") == []

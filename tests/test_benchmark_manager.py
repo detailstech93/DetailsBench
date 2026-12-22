@@ -17,7 +17,7 @@ import struct
 from unittest.mock import Mock, patch, MagicMock, PropertyMock
 
 from app.benchmark_manager import (
-    BenchmarkManager, BenchmarkExecutor,
+    BenchmarkManager,
     BenchmarkInfo, BenchmarkStatus, BenchmarkType,
     normalize_version, get_pe_architecture, get_pe_version,
     launch_assisted_benchmark, KNOWN_GEEKBENCH_MAJORS,
@@ -1017,74 +1017,6 @@ class TestBrowserChannelIsolation:
             assert any('browser_detection' in d for d in entry.scan_diagnostics)
             assert entry.status == BenchmarkStatus.SCAN_ERROR
             assert 'browser check failed' in entry.reason
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# 18. Browser already running — web benchmark launch status
-# ═══════════════════════════════════════════════════════════════════════════
-
-class TestBrowserAlreadyRunning:
-    """_run_single_execution launches nothing for web benchmarks, so a browser
-    that is already running must never turn into a launch status."""
-
-    def test_web_benchmark_browser_already_running(self):
-        """MOCK: browser process present in the snapshot -> REAL
-        _run_single_execution still returns a plain manual result."""
-        manager = BenchmarkManager()
-        # Fake browser info
-        manager.browser_info = {
-            'Chrome': {
-                'path': r'C:\Program Files\Google\Chrome\Application\chrome.exe',
-                'version': '120.0.6099.71',
-                'architecture': 'x64',
-            }
-        }
-        executor = BenchmarkExecutor()
-        executor.manager = manager
-
-        web_info = BenchmarkInfo(
-            name='speedometer', display_name='Speedometer',
-            type=BenchmarkType.WEB, status=BenchmarkStatus.READY_MANUAL,
-            executable_path=None,
-        )
-
-        with patch('app.benchmark_manager._get_process_snapshot') as mock_snap:
-            mock_snap.return_value = [
-                ('chrome.exe', r'C:\Program Files\Google\Chrome\Application\chrome.exe'),
-                ('svchost.exe', None),
-            ]
-            result = executor._run_single_execution(web_info, timeout_seconds=60)
-
-        assert 'launch_status' not in result
-        assert result['execution_method'] == 'manual'
-        assert result['score'] is None
-
-    def test_web_benchmark_browser_not_running(self):
-        """MOCK: no browser process in snapshot -> normal manual result."""
-        manager = BenchmarkManager()
-        manager.browser_info = {
-            'Chrome': {
-                'path': r'C:\Program Files\Google\Chrome\Application\chrome.exe',
-                'version': '120.0.6099.71',
-                'architecture': 'x64',
-            }
-        }
-        executor = BenchmarkExecutor()
-        executor.manager = manager
-
-        web_info = BenchmarkInfo(
-            name='speedometer', display_name='Speedometer',
-            type=BenchmarkType.WEB, status=BenchmarkStatus.READY_MANUAL,
-            executable_path=None,
-        )
-
-        with patch('app.benchmark_manager._get_process_snapshot') as mock_snap:
-            mock_snap.return_value = [('svchost.exe', None)]
-            result = executor._run_single_execution(web_info, timeout_seconds=60)
-
-        # Should be normal manual result (no launch_status key)
-        assert 'launch_status' not in result
-        assert result['execution_method'] == 'manual'
 
 
 # ═══════════════════════════════════════════════════════════════════════════

@@ -23,17 +23,7 @@ EMULATED_COLOR = "#8E24AA"      # the name of a test that runs emulated (owner, 
 EMULATED_TIP = "Runs emulated: there is no build of it for this computer's processor, Windows runs another one"
 
 
-BAR_STYLE = ("QProgressBar { border: 1px solid #3f3f46; border-radius: 5px; text-align: center; height: 22px; "
-             "font-weight: bold; } QProgressBar::chunk { background-color: #16a34a; border-radius: 4px; }")
-
-
 IN_LINE = "Skip (in line "         # an install waiting in line, as the button says it
-
-
-# the one amber button of a screen (owner, plan 4.3): Run on Tests and Games, Start Testing on This PC
-AMBER_BUTTON = ("QPushButton { font-size: 14px; font-weight: bold; padding: 6px 24px; background: #FFA51F; "
-                "color: #111111; border-radius: 6px; } "
-                "QPushButton:disabled { background: palette(button); color: palette(mid); }")
 
 
 @dataclass
@@ -707,16 +697,6 @@ class TestsPage(QWidget):
 
     def preset_text(self, e: TestEntry) -> str:
         return ""                           # owner 2026-12-15: the card shows its settings themselves
-
-    def _ticked_games(self) -> List[str]:
-        from app.ui.run_tests import game_of
-        out = []
-        for test_id, item in self.items.items():
-            e = self.entry(test_id)
-            g = game_of(e) if isinstance(item, GameCard) and e is not None else None
-            if g and item.checkState(0) == Qt.Checked:
-                out.append(g[0])
-        return out
 
     def ticks_changed(self):
         """A game card ticked or unticked: the settings below follow the ticked games."""

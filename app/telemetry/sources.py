@@ -39,7 +39,6 @@ from app.telemetry.lhm import parse_lhm_data, pick
 from app.telemetry.nvidia_smi import parse_query_output, query_args
 
 Reading = Dict[str, Tuple[float, str]]
-LHM_URL = "http://127.0.0.1:8085/data.json"
 _CPU_HW_PREFIXES = ("/amdcpu", "/intelcpu", "/cpu")
 _LINUX_CPU_CHIPS = ("coretemp", "k10temp", "zenpower", "cpu_thermal", "cpu-thermal")
 

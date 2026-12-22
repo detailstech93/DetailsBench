@@ -16,7 +16,6 @@ from typing import Optional
 LIBRARY_ID = "pugetbench_creators"          # the scanned program (data/benchmark_definitions.py)
 # test id, application shown, unit
 TESTS = (("pugetbench_photoshop", "Photoshop", "points"), ("pugetbench_premiere_pro", "Premiere Pro", "points"))
-USER_GUIDE_URL = "https://www.pugetsystems.com/pugetbench/creators/user-guide/"
 
 
 def test_for(application: str) -> Optional[str]:

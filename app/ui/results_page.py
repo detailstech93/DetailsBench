@@ -194,10 +194,6 @@ def counts(tests: List[dict]) -> List[tuple]:
     return [(k, f"{levels.count(k)} {word}") for k, word in LEVEL.items() if levels.count(k)]
 
 
-def counts_text(tests: List[dict]) -> str:
-    return " · ".join(text for _, text in counts(tests))
-
-
 def run_title(run: dict) -> str:
     tests = run["tests"]
     return tests[0]["name"] if len(tests) == 1 else f"{len(tests)} tests"

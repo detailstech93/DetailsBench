@@ -1458,11 +1458,6 @@ def _run_lines(export: Mapping, name: Any) -> list:
     return lines
 
 
-def _each_run(export: Mapping, name: Any) -> str:
-    return "<br>".join(f"{label}: {value}" + (f" ({note})" if note else "")
-                       for label, value, note in _run_lines(export, name)) or "-"
-
-
 def _summary_section(export: Mapping) -> str:
     """One card per benchmark, readable on a phone: each run on its own line, then the average (mean) and the
     other numbers under it."""
@@ -1996,71 +1991,6 @@ def _style_block() -> str:
         "}"
         "</style>"
     )
-
-
-def render_summary_report(export: Mapping, outcomes: list) -> str:
-    """The final report of a run of several tests (owner, 2026-10-20): the environment, then each test with how many
-    times it ran, a short result (or that it failed, and why), the time it took and a link to its own report.
-    outcomes: app/report_set.py test_outcome() rows with "title" and "file"."""
-    from app.report_set import busy_what
-    export_mapping = _mapping(export) or {}
-    rows = []
-    for o in outcomes:
-        state = ('<span class="warn-text">Skipped</span>' if o.get("skipped") else
-                 '<span class="good-text">Passed</span>' if o.get("passed") else '<span class="bad-text">FAILED</span>')
-        link = f'<a href="{esc(o.get("file"))}">{esc(o.get("title"))}</a>' if o.get("file") else esc(o.get("title"))
-        details = f'<div class="muted">{esc(o.get("details"))}</div>' if o.get("details") else ""
-        trust = o.get("trust") or {}
-        if trust.get("level") in ("trusted", "care"):     # Run again and failures are said below and above
-            cls = "good-text" if trust["level"] == "trusted" else "warn-text"
-            state += f'<div class="{cls}">{esc(trust["text"])}</div>'
-        if o.get("busy"):
-            state += '<div class="uneven">Run again</div>'
-            details += (f'<div class="uneven">Other programs were using {busy_what(o["busy"])}: '
-                        f'{esc("; ".join(o["busy"]))}</div>')
-        rows.append(f"<tr><td>{link}</td><td>{state}</td><td>{esc(o.get('result'))}{details}</td>"
-                    f"<td>{esc(o.get('runs'))}</td><td>{esc(o.get('time'))}</td></tr>")
-    again = [o.get("title") for o in outcomes if o.get("busy")]
-    what = busy_what([b for o in outcomes for b in o.get("busy") or []])
-    # per test, never the whole run (owner 2026-12-03: s181 had one test to run again and one Trusted)
-    others = len(outcomes) - len(again)
-    again = (f'<p class="badge again">{len(again)} of {len(outcomes)} test{"s" if len(outcomes) > 1 else ""} '
-             f'{"need" if len(again) > 1 else "needs"} running again (other programs were using {what}): '
-             f'{esc(" · ".join(again))}.'
-             + (f' The other{"s are" if others > 1 else " is"} not affected.' if others else "") + "</p>"
-             if again else "")
-    passed = sum(1 for o in outcomes if o.get("passed"))
-    skipped = sum(1 for o in outcomes if o.get("skipped"))
-    seconds = sum(o["seconds"] for o in outcomes if isinstance(o.get("seconds"), (int, float)))
-    from app.report_set import duration_text
-    tiles = (f'<div class="tiles"><div class="tile {"good" if passed + skipped == len(outcomes) else "bad"}">'
-             f'<div class="label">Tests passed</div><div class="value">{passed} <span>of {len(outcomes)}'
-             f'{f" ({skipped} skipped)" if skipped else ""}</span></div>'
-             f'</div><div class="tile"><div class="label">Time of all tests</div><div class="value">'
-             f"{esc(duration_text(seconds))}</div></div></div>")
-    return (
-        "<!doctype html>"
-        '<html lang="en">'
-        "<head>"
-        '<meta charset="utf-8">'
-        '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>Benchmark report: Summary - {_session_name(export_mapping.get('session'))}</title>"
-        + _style_block()
-        + "<style>.good-text{color:#1a7f37;font-weight:600}.bad-text{color:#cf222e;font-weight:600}.warn-text{color:#9a6700;font-weight:600}</style>"
-        + "</head><body><main>"
-        + '<section class="header"><h1 dir="auto" class="tested">Summary of the run: '
-          f"{len(outcomes)} tests</h1><p class=\"session\" dir=\"auto\">"
-          f"{_session_name(export_mapping.get('session'))} · started "
-          f"{_text((_mapping(export_mapping.get('session')) or {}).get('created_at'), '-')}</p>" + again + _mtp_badges(export_mapping) + "</section>"
-        + _environment_section(export_mapping)
-        + _conditions_section(export_mapping)
-        + "<section><h2>Tests in this run</h2>" + tiles
-        + '<div class="table-wrap"><table><thead><tr><th>Test</th><th>Outcome</th><th>Result</th><th>Runs</th>'
-          "<th>Time taken</th></tr></thead><tbody>" + "".join(rows) + "</tbody></table></div>"
-        + '<p class="muted">Each test has its own report in this folder (the link on its name), with every run, the '
-          "readings and the charts. The time taken includes warm-ups.</p></section>"
-        + '<section><p class="footer">Generated by DetailsBench.</p></section>'
-        + "</main></body></html>")
 
 
 def render_session_report(export: Mapping) -> str:

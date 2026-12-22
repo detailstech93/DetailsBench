@@ -23,7 +23,6 @@ from typing import Callable, Optional, Tuple
 from app.install.direct import tools_root
 
 SERVER = "https://dl.google.com/linux/chrome/deb/"
-INDEX_URL = SERVER + "dists/stable/main/binary-amd64/Packages"
 RPM_SERVER = "https://dl.google.com/linux/chrome/rpm/stable/"
 DEB_ARCH = {"x64": "amd64", "arm64": "arm64"}
 RPM_ARCH = {"x64": "x86_64", "arm64": "aarch64"}
@@ -33,10 +32,6 @@ PACKAGE = "google-chrome-stable"
 TERMS_URL = "https://www.google.com/chrome/terms/"
 MAX_INDEX_BYTES = 1024 * 1024
 MAX_DEB_BYTES = 600 * 1024 * 1024
-
-
-def deb_path(data_dir: Optional[Path] = None) -> Path:
-    return package_path("debian", "x64", data_dir)
 
 
 def package_path(family: str, arch: str, data_dir: Optional[Path] = None) -> Path:

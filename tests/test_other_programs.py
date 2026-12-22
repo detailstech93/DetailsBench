@@ -40,23 +40,16 @@ def _export():
 
 
 def test_a_busy_run_is_named_with_its_programs_and_a_warmup_is_not():
-    from app.report_set import busy_runs, run_again_text, test_outcome
+    from app.report_set import busy_runs, test_outcome
     assert busy_runs(_export(), "frames_bl3") == ["run 2: 14% (chrome.exe 9%, x.exe 2%), the other runs 8%"]
     assert test_outcome(_export(), "frames_bl3")["busy"] == busy_runs(_export(), "frames_bl3")
-    assert run_again_text(_export()).startswith("Run again: other programs were using the CPU")
     clean = dict(_export(), runs=_export()["runs"][:2])
-    assert busy_runs(clean, "frames_bl3") == [] and run_again_text(clean) == ""
+    assert busy_runs(clean, "frames_bl3") == []
 
 
-def test_the_report_and_the_summary_say_run_again_at_the_top():
-    from app.report import _header_section, render_summary_report
+def test_the_report_says_run_again_at_the_top():
+    from app.report import _header_section
     assert "Run again: other programs were using the CPU" in _header_section(_export())
-    rows = [{"title": "Borderlands 3", "passed": True, "result": "113 FPS", "busy": ["run 2: 14%"]},
-            {"title": "Far Cry 6", "passed": True, "result": "131 FPS", "busy": []}]
-    html = render_summary_report(_export(), rows)
-    top = html[:html.index("</section>")]
-    assert ("1 of 2 tests needs running again (other programs were using the CPU): Borderlands 3. "
-            "The other is not affected.") in top and "Far Cry 6" not in top        # per test, not the whole run
 
 
 def test_a_lone_run_is_measured_against_its_pcs_rest_never_under_5_and_always_at_10():
@@ -95,7 +88,7 @@ def test_runs_are_measured_against_their_sessions_runs_two_points_over_their_mid
 
 
 def test_the_rest_is_the_middle_of_its_reads_and_missing_when_it_cannot_be_read():
-    from app.environment.conditions import other_idle
+    from app.environment.conditions import other_rest
 
     class Src:
         def __init__(self, values):
@@ -107,8 +100,8 @@ def test_the_rest_is_the_middle_of_its_reads_and_missing_when_it_cannot_be_read(
         def read(self):
             return {"cpu_other": (next(self.values), "%")}
 
-    assert other_idle(Src([7.0, 6.0, 30.0, 6.5, 8.0]), reads=5, sleep=lambda s: None) == 7.0
-    assert other_idle(object(), sleep=lambda s: None) is None
+    assert other_rest(Src([7.0, 6.0, 30.0, 6.5, 8.0]), reads=5, sleep=lambda s: None)[0] == 7.0
+    assert other_rest(object(), sleep=lambda s: None) is None
 
 
 def test_on_linux_the_game_is_what_steam_launched_not_another_program():
@@ -139,11 +132,11 @@ def test_on_linux_the_game_is_what_steam_launched_not_another_program():
 
 def test_a_stress_test_is_never_run_again_its_other_programs_are_information():
     from app.report import _header_section
-    from app.report_set import busy_runs, run_again_text
+    from app.report_set import busy_runs
     export = _export()
     for r in export["runs"]:
         r.update(benchmark_name="stress_memory", benchmark_type="stress")
-    assert busy_runs(export, "stress_memory") == [] and run_again_text(export) == ""
+    assert busy_runs(export, "stress_memory") == []
     assert busy_runs(export, "stress_memory", stress=True)[0].startswith("run 2: 14% (chrome.exe 9%")
     top = _header_section(export)
     assert "Run again" not in top and "Other programs during" in top and "(information;" in top

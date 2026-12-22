@@ -128,8 +128,6 @@ Include mocked tests for:
 - The launch worker is stored as `self._launch_worker` on `MainWindow`.
 - `closeEvent` waits for or cancels both workers before the window closes.
 - Two concurrent launches are blocked by a guard check in `_on_launch_clicked`.
-- `BenchmarkExecutor` handles actual benchmark execution; it is a separate class from
-  `BenchmarkWorker` and must not share a class name with it.
 
 ## Working Rules
 

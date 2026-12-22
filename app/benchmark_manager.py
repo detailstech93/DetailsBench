@@ -347,28 +347,6 @@ def _has_new_process(
     return after_count > before_count
 
 
-def is_process_running(process_name_substr: str) -> bool:
-    """Legacy: check if any currently running process name contains the substring.
-
-    Kept for backward compatibility; new code should use snapshot-based
-    confirmation via _get_process_snapshot / _has_new_process.
-    """
-    try:
-        res = subprocess.run(
-            ["tasklist", "/FO", "CSV", "/NH"],
-            capture_output=True, text=True, timeout=5,
-        )
-        if res.returncode == 0 and res.stdout:
-            reader = csv.reader(io.StringIO(res.stdout))
-            target = process_name_substr.lower()
-            for row in reader:
-                if row and target in row[0].lower():
-                    return True
-    except Exception as e:
-        logger.debug(f"Process check error: {e}")
-    return False
-
-
 # ──────────────────────────────────────────────────────────────────────────────
 # Assisted launch — snapshot-based process confirmation
 # ──────────────────────────────────────────────────────────────────────────────
@@ -1408,70 +1386,13 @@ $res | ConvertTo-Json -Depth 3
 
         return self.browser_info
 
-    # ── Legacy alias methods (backward compat for tests / UI) ────────────────
-
     def _detect_geekbench(self, sys_apps_data: Optional[dict] = None) -> List[BenchmarkInfo]:
-        """Legacy alias — delegates to data-driven discovery."""
+        """Geekbench alone, for scripts/verify_geekbench_versions.py."""
         defn = DEFINITIONS_BY_ID.get('geekbench')
         if defn:
             return self._discover_from_definition(defn, sys_apps_data)
         return [BenchmarkInfo('geekbench', 'Geekbench', BenchmarkType.CPU,
                               BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')]
-
-    def _detect_cinebench(self, sys_apps_data: Optional[dict] = None) -> BenchmarkInfo:
-        """Legacy alias — delegates to data-driven discovery."""
-        defn = DEFINITIONS_BY_ID.get('cinebench')
-        if defn:
-            results = self._discover_from_definition(defn, sys_apps_data)
-            return results[0] if results else BenchmarkInfo(
-                'cinebench', 'Cinebench', BenchmarkType.CPU,
-                BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-        return BenchmarkInfo('cinebench', 'Cinebench', BenchmarkType.CPU,
-                             BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-
-    def _detect_d3dmark(self) -> BenchmarkInfo:
-        """Legacy alias — delegates to data-driven discovery."""
-        defn = DEFINITIONS_BY_ID.get('d3dmark')
-        if defn:
-            results = self._discover_from_definition(defn)
-            return results[0] if results else BenchmarkInfo(
-                'd3dmark', '3DMark', BenchmarkType.GPU,
-                BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-        return BenchmarkInfo('d3dmark', '3DMark', BenchmarkType.GPU,
-                             BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-
-    def _detect_glmark2(self) -> BenchmarkInfo:
-        """Legacy alias — delegates to data-driven discovery."""
-        defn = DEFINITIONS_BY_ID.get('glmark2')
-        if defn:
-            results = self._discover_from_definition(defn)
-            return results[0] if results else BenchmarkInfo(
-                'glmark2', 'glmark2', BenchmarkType.GPU,
-                BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-        return BenchmarkInfo('glmark2', 'glmark2', BenchmarkType.GPU,
-                             BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-
-    def _detect_speedometer(self) -> BenchmarkInfo:
-        """Legacy alias — delegates to data-driven discovery."""
-        defn = DEFINITIONS_BY_ID.get('speedometer')
-        if defn:
-            results = self._discover_from_definition(defn)
-            return results[0] if results else BenchmarkInfo(
-                'speedometer', 'Speedometer', BenchmarkType.WEB,
-                BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-        return BenchmarkInfo('speedometer', 'Speedometer', BenchmarkType.WEB,
-                             BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-
-    def _detect_jetstream(self) -> BenchmarkInfo:
-        """Legacy alias — delegates to data-driven discovery."""
-        defn = DEFINITIONS_BY_ID.get('jetstream')
-        if defn:
-            results = self._discover_from_definition(defn)
-            return results[0] if results else BenchmarkInfo(
-                'jetstream', 'JetStream', BenchmarkType.WEB,
-                BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
-        return BenchmarkInfo('jetstream', 'JetStream', BenchmarkType.WEB,
-                             BenchmarkStatus.NOT_INSTALLED, reason='Definition not found')
 
     # ── Public scan / detect ─────────────────────────────────────────────────
 
@@ -1542,83 +1463,3 @@ $res | ConvertTo-Json -Depth 3
                 )]
             self.benchmarks.extend(results)
         return self.benchmarks
-
-    def get_runnable_benchmarks(self) -> List[BenchmarkInfo]:
-        return [bm for bm in self.benchmarks if bm.is_runnable()]
-
-    def get_automatable_benchmarks(self) -> List[BenchmarkInfo]:
-        return [bm for bm in self.benchmarks if bm.is_automatable()]
-
-
-# ──────────────────────────────────────────────────────────────────────────────
-# BenchmarkExecutor (unchanged)
-# ──────────────────────────────────────────────────────────────────────────────
-
-class BenchmarkExecutor:
-    """Executes benchmarks and collects results."""
-
-    def __init__(self, db: Any = None):
-        self.db = db
-        self.manager = BenchmarkManager()
-
-    def run_benchmark(self, benchmark_info: BenchmarkInfo, session_id: int,
-                      repetitions: int = 3, warmup_runs: int = 1,
-                      timeout_seconds: int = 600) -> Dict[str, Any]:
-        result_data = {
-            'benchmark_name': benchmark_info.name,
-            'benchmark_type': benchmark_info.type.value,
-            'status': 'pending',
-            'results': [],
-            'errors': [],
-        }
-        try:
-            if not benchmark_info.is_runnable():
-                result_data['status'] = 'skipped'
-                result_data['error'] = f"Benchmark not runnable: {benchmark_info.reason}"
-                return result_data
-            for i in range(warmup_runs):
-                logger.info(f"Running warmup {i+1}/{warmup_runs} for {benchmark_info.display_name}")
-                self._run_single_execution(benchmark_info, timeout_seconds)
-            for i in range(repetitions):
-                logger.info(f"Running measurement {i+1}/{repetitions} for {benchmark_info.display_name}")
-                execution_result = self._run_single_execution(benchmark_info, timeout_seconds)
-                result_data['results'].append(execution_result)
-            if result_data['results']:
-                valid_results = [r for r in result_data['results'] if r.get('score') is not None]
-                if valid_results:
-                    result_data['average_score'] = sum(r['score'] for r in valid_results) / len(valid_results)
-                    result_data['status'] = 'completed'
-                else:
-                    result_data['status'] = 'completed' if all('error' not in r for r in result_data['results']) else 'failed'
-            else:
-                result_data['status'] = 'failed'
-        except Exception as e:
-            logger.error(f"Error running {benchmark_info.display_name}: {e}")
-            result_data['status'] = 'failed'
-            result_data['error'] = str(e)
-        return result_data
-
-    def _run_single_execution(self, benchmark_info: BenchmarkInfo, timeout_seconds: int) -> Dict[str, Any]:
-        if not benchmark_info.executable_path and benchmark_info.type == BenchmarkType.WEB:
-            # Nothing is launched here (the UI opens the page via _WebLaunchWorker),
-            # so never report a launch status: a running browser proves nothing.
-            return {'score': None, 'unit': 'points', 'execution_method': 'manual',
-                    'timestamp': datetime.now().isoformat()}
-        if benchmark_info.name.startswith('geekbench'):
-            return self._run_geekbench(benchmark_info.executable_path, timeout_seconds)
-        elif benchmark_info.name == 'cinebench':
-            return self._run_cinebench(benchmark_info.executable_path, timeout_seconds)
-        # 3DMark and glmark2 are never started from here: their command lines were never checked on a real
-        # run (a verified tool spec in data/tools is the way to automate them).
-        return {'score': None, 'unit': 'points', 'execution_method': 'manual',
-                'timestamp': datetime.now().isoformat()}
-
-    def _run_geekbench(self, exe_path: Optional[str], timeout_seconds: int) -> Dict[str, Any]:
-        return {'score': None, 'unit': 'points', 'execution_method': 'manual',
-                'timestamp': datetime.now().isoformat(),
-                'message': 'Geekbench requires manual execution. Windows GUI version does not support CLI automation without a Pro license. Please run the benchmark and enter the score.'}
-
-    def _run_cinebench(self, exe_path: Optional[str], timeout_seconds: int) -> Dict[str, Any]:
-        return {'score': None, 'unit': 'points', 'execution_method': 'manual',
-                'timestamp': datetime.now().isoformat(),
-                'message': 'Cinebench requires manual execution. Please run the benchmark and enter the score.'}
