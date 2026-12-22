@@ -89,6 +89,14 @@ def test_every_route_in_the_data_can_be_played():
         assert isinstance(route["verified"], bool) and route["start"] and route["note"]
 
 
+def test_a_route_not_yet_verified_is_not_played(monkeypatch):
+    """Owner 2026-12-22, DOOM s221: the draft route killed the player and a run was measured on the death menu."""
+    monkeypatch.setitem(GAME_ROUTES[379720], "verified", False)
+    assert route_for("379720") is None
+    monkeypatch.setitem(GAME_ROUTES[379720], "verified", True)
+    assert route_for("379720") is GAME_ROUTES[379720]
+
+
 class FrontDesk(Desk):
     def __init__(self, fakes):
         super().__init__()

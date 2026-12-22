@@ -29,9 +29,9 @@ def _value(run: Mapping, key: str):
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
 
 
-# owner 2026-12-22, God of War flat at 160 FPS. Over all 270 stored game runs: its 5 runs had 97-100 % of their seconds
-# within 0.5 % of the middle one, every other run at most 78 % (that one with the graphics card 99 % busy)
-FLAT, FLAT_SHARE, FULL_LOAD = 0.005, 0.9, 97
+# owner 2026-12-22: God of War flat at 160 FPS, DOOM at 198 (its seconds up to 1 % apart, the card 22 % busy). Of 209
+# stored game runs only God of War's 5 have 90 % of their seconds within 1.5 % of the middle one; the next has 86 %
+FLAT, FLAT_SHARE, FULL_LOAD = 0.015, 0.9, 97
 
 
 def frame_limit(runs: List[Mapping]):
@@ -47,7 +47,7 @@ def frame_limit(runs: List[Mapping]):
         if middle <= 0 or sum(abs(x - middle) <= FLAT * middle for x in fps) < FLAT_SHARE * len(fps):
             return None
         held.append(middle)
-    return statistics.median(held) if held and max(held) - min(held) <= 2 * FLAT * max(held) else None
+    return statistics.median(held) if held and max(held) - min(held) <= FLAT * max(held) else None
 
 
 def power(export: Mapping, name: str) -> dict:

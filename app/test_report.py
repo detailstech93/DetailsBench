@@ -888,11 +888,12 @@ def _metric_avg(t: _Test, key: str):
 
 def _game_header(t: _Test) -> str:
     """The card with the tested settings in one line under the name, and the frame numbers as tiles."""
-    # a game whose settings file the app cannot read: "not read" stays in the settings table, out of the title
-    s = {k: v for k, v in _game_settings_list(t) if not v.startswith("not read")}
+    # a setting without a value ("not read", "not in the game's file") stays in the settings table, out of the title
+    from app.library.games import NOT_READ
+    s = {k: v for k, v in _game_settings_list(t) if not v.startswith(NOT_READ)}
     rt = s.get("Ray tracing")
     pick = [s.get("Resolution", "").replace("x", "×"), s.get("Quality preset") or s.get("Preset"),
-            f"Ray tracing {rt}" if rt and rt not in ("0", "Off", "not in the game's file") else "",
+            f"Ray tracing {rt}" if rt and rt not in ("0", "Off") else "",
             f"DLSS {s['DLSS']}" if s.get("DLSS") else (f"Upscaler {s['Upscaler']}" if s.get("Upscaler") else ""),
             s.get("Graphics api")]
     line = " · ".join(x for x in pick if x)

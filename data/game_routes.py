@@ -10,6 +10,9 @@ A route never goes online: only single-player games, and never games with anti-c
 sensitivity setting, so every route stays "verified": False until it was watched on a real run with the owner
 and its counts adjusted. Each pass walks forward, turns round, walks back and turns again, so the character
 stays on one stretch of ground.
+
+A route that is not verified is not played: on DOOM (s221, 2026-12-22) the walk drifted into rocks, the player died and
+a run was measured on the death menu. To be redone with the new games (owner): turn on the spot, no walking.
 """
 
 from typing import Dict, Optional
@@ -36,6 +39,7 @@ GAME_ROUTES: Dict[int, dict] = {
 
 def route_for(app_id) -> Optional[dict]:
     try:
-        return GAME_ROUTES.get(int(app_id))
+        route = GAME_ROUTES.get(int(app_id))
     except (TypeError, ValueError):
         return None
+    return route if route and route["verified"] else None

@@ -120,6 +120,9 @@ def test_a_game_held_by_a_frame_limit_is_said():
     assert verdict(held, "t")["text"] == "Use with care: a frame limit held it at 160 FPS"
     page = render_test_report(held)
     assert "The FPS stayed at 160 in every run" in page and "GPU: not the limit here (166 W)" in page
+    doom = [198.0, 196.3, 199.8, 197.1] * 15 + [189.0, 202.0]      # s221: held near 200, less even
+    assert verdict(export([game(i, doom, load=22) for i in (1, 2)]), "t")["text"].startswith(
+        "Use with care: a frame limit held it at 198 FPS")
     moving = [160.0 + (s % 9 - 4) for s in range(59)]              # a game's own benchmark
     for other in ([game(i, moving) for i in (1, 2, 3)],
                   [game(i, flat, load=99) for i in (1, 2, 3)],      # a still scene on a full card

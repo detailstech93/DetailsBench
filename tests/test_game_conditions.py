@@ -210,8 +210,12 @@ def test_the_written_report_shows_the_scene_of_a_game_without_a_benchmark(tmp_pa
            "run_index": 1, "is_warmup": False, "is_test": False, "metrics": {},
            "note": f"Scene: a still scene, keyboard and mouse not touched, 60 s per run after the first 120 s; "
                    f"Scene shot: {shot}; Settings used: Resolution: {unread}, Upscaler: {unread}, Ray tracing: {unread}"}
-    page = render_test_report({"session": {"id": 1, "name": "s"}, "runs": [run], "summaries": {}, "metric_summaries": {},
-                               "manifest": {"benchmarks": [{"name": "frames_gow", "display_name": "God of War"}]}})
+    export = {"session": {"id": 1, "name": "s"}, "runs": [run], "summaries": {}, "metric_summaries": {},
+              "manifest": {"benchmarks": [{"name": "frames_gow", "display_name": "God of War"}]}}
+    page = render_test_report(export)
+    for missing in ("not in the game's file", "the game has none"):       # DOOM, s221
+        run2 = dict(run, note=run["note"].replace(unread, missing))
+        assert 'class="sub game"' not in render_test_report(dict(export, runs=[run2]))
     assert "one scene, not the whole game" in page and "Measured in a still scene" in page
     assert "background-image:url(data:image/png;base64," in page
     assert 'class="sub game"' not in page and "<td>not read (" in page      # in the table, not under the title

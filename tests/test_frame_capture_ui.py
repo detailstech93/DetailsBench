@@ -776,8 +776,9 @@ def test_the_end_of_a_game_run_shows_only_the_numbers_and_the_rest_on_hover(qapp
     assert "menu steps: saw 'options'" in p.status_label.toolTip()
 
 
-def test_a_route_starts_after_the_skipped_seconds_and_runs_are_whole_passes(qapp, panel):
+def test_a_route_starts_after_the_skipped_seconds_and_runs_are_whole_passes(qapp, panel, monkeypatch):
     from data.game_routes import GAME_ROUTES
+    monkeypatch.setitem(GAME_ROUTES[379720], "verified", True)         # a draft is not played
     p, _, _ = panel
     p.select_presentmon()
     p.games = lambda: [dict(GAMES[0], app_id="379720", name="DOOM")]
