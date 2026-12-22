@@ -263,6 +263,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
                     "accuracy": "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust")) if x),
                     "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),
+                    "options": games.options_text(p),
                     "pc": pc_name(p, names, devices),
                     "date": (p["session"].get("created_at") or p.get("created_at") or "")[:16].replace("T", " "),
                     "notes": ", ".join(flags), "stress": stress,

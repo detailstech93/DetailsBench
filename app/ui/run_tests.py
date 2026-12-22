@@ -785,8 +785,11 @@ def _plan_state(panel, result: dict) -> RunState:
         # the start question comes after the sensors are ready; the screen polls while it is open
         # owner 2026-12-22: before lhm.active(), true until the run starts: its line hid the 30 s countdown
         left = getattr(panel, "rest_left", None)
-        return RunState(True, 0, None, f"Measuring the PC at rest before the run: {left} s left..." if left else
-                        "Waiting for you to confirm the run...")
+        if left:
+            from app.environment.conditions import IDLE_READS
+            return RunState(True, 0, None, f"Measuring the PC at rest before the run: {left} s left...",
+                            share=1 - left / IDLE_READS)        # the bar fills over the check
+        return RunState(True, 0, None, "Waiting for you to confirm the run...")
     if panel.lhm.active():
         return RunState(True, 0, None, "Preparing the temperature sensors (LibreHardwareMonitor)...")
     panel.on_plan_finished = None          # it never started: a later plan must not open this report

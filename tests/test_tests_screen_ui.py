@@ -216,6 +216,7 @@ def test_plan_state_waits_for_the_finished_signal():
     # the sensors were started first (22 Dec 2026): their step is "active" until the run starts, the countdown shows
     asked.lhm.active, asked.rest_left = (lambda: True), 12
     assert plan_state(asked, {}).text == "Measuring the PC at rest before the run: 12 s left..."
+    assert plan_state(asked, {}).share == 0.6          # the bar fills over the check
     asked.asking = False                               # still being started: the sensors' own line
     assert plan_state(asked, {}).text.startswith("Preparing the temperature sensors")
 

@@ -342,6 +342,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                           "accuracy": r.get("accuracy") or "", "software": view.software(p),
                           "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p))
                                              if x),
+                          "options": games.options_text(p),
                           "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
                           "package_id": p["package_id"]})
             if r.get("runs") == 1 or "low confidence" in (r.get("accuracy") or ""):

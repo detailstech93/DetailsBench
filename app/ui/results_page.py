@@ -11,7 +11,7 @@ from typing import Callable, List, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import (QCompleter, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
+from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.ui import look
@@ -252,6 +252,22 @@ def _label(text: str = "", look_: str = "", **props) -> QLabel:
     return label
 
 
+def _with_options(widget: QWidget, options: str) -> QWidget:
+    """A game result's options (ray tracing, upscaler, frame generation) under it: 429 FPS with frame generation x4
+    read as the plain "Max (Ultra)" (owner 2026-12-22). Any other result: the widget alone."""
+    if not options:
+        return widget
+    both = QWidget()
+    box = QVBoxLayout(both)
+    box.setContentsMargins(0, 0, 0, 0)
+    box.setSpacing(1)
+    box.addWidget(widget)
+    said = _label(options, "sub")
+    said.setWordWrap(True)
+    box.addWidget(said)
+    return both
+
+
 def _link(text: str, slot) -> QPushButton:
     b = look.mark(QPushButton(text), "link")
     b.setCursor(Qt.PointingHandCursor)
@@ -379,6 +395,22 @@ class ResultsPage(QWidget):
             cards.addWidget(card)
             self.cards.append(card)
         layout.addLayout(cards)
+        # the games' filters (owner 2026-11-12), lost when this screen replaced the library's own (2026-12-22)
+        self.filters = QWidget()
+        chosen = QHBoxLayout(self.filters)
+        chosen.setContentsMargins(0, 0, 0, 0)
+        chosen.addWidget(_label("Games", "sub"))
+        self.rt_filter, self.up_filter = QComboBox(), QComboBox()
+        for box, choices in ((self.rt_filter, (("Any ray tracing", ""), ("Ray tracing on", "on"),
+                                               ("Ray tracing off", "off"))),
+                             (self.up_filter, (("Any upscaling", ""), ("Upscaler or frame gen on", "on"),
+                                               ("Native (no upscaler, no frame gen)", "off")))):
+            for text, value in choices:
+                box.addItem(text, value)
+            box.currentIndexChanged.connect(lambda _: self.refresh())
+            chosen.addWidget(box)
+        chosen.addStretch(1)
+        layout.addWidget(self.filters)
         self.stack = QStackedWidget()
         self.views = []
         for _ in VIEWS:
@@ -418,6 +450,7 @@ class ResultsPage(QWidget):
         for i, card in enumerate(self.cards):
             card.setProperty("picked", i == n)
             look.restyle(card)
+        self.filters.setVisible(n > 0)      # My runs are single runs, not the library
         self.stack.setCurrentIndex(n)
         if fill:
             self.refresh()
@@ -465,7 +498,9 @@ class ResultsPage(QWidget):
 
     # ---- the library -------------------------------------------------------------------------------------------
     def _results(self) -> list:
-        return [p for p in getattr(self.library, "results", []) if not p.get("deleted")]
+        from app.library import compare
+        return compare.filtered([p for p in getattr(self.library, "results", []) if not p.get("deleted")],
+                                rt=self.rt_filter.currentData(), upscaling=self.up_filter.currentData())
 
     def _names(self) -> dict:
         return getattr(self.library, "names", {}) or {}
@@ -496,7 +531,7 @@ class ResultsPage(QWidget):
         from app.library import view
         col = self.views[1]
         _clear(col)
-        if not self._results():
+        if not getattr(self.library, "results", []):
             return self._empty(col, NO_LIBRARY)
         parts = self._parts()
         top = QHBoxLayout()
@@ -581,7 +616,7 @@ class ResultsPage(QWidget):
             title = QLabel(test)
             title.setStyleSheet("font-weight: bold;")
             title.setWordWrap(True)             # a long name wraps; the value and date stay in view
-            rows.addWidget(title, n, 0)
+            rows.addWidget(_with_options(title, newest["options"]), n, 0)
             value = QLabel(newest["result"])
             value.setStyleSheet("font-family: Consolas, monospace;")
             value.setWordWrap(True)             # a long note (imported device notes) wraps, the name keeps its room
@@ -598,7 +633,7 @@ class ResultsPage(QWidget):
                 q = by_id.get(r["package_id"]) or {}
                 res = q.get("result") or {}
                 mean = res.get("mean")
-                shown.append({"when": r["date"], "who": r.get("pc") or "",
+                shown.append({"when": r["date"], "who": " · ".join(x for x in (r.get("pc"), r["options"]) if x),
                               "value": _number(mean) if mean is not None else r["result"],
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
                               "word": res.get("trust") or "", "level": "",
@@ -625,7 +660,7 @@ class ResultsPage(QWidget):
         from app.library import compare
         col = self.views[2]
         _clear(col)
-        if not self._results():
+        if not getattr(self.library, "results", []):
             return self._empty(col, NO_LIBRARY)
         every = {p["key"]: p for p in self._all_parts()}
         self.chosen = [k for k in self.chosen if k in every]
@@ -650,7 +685,7 @@ class ResultsPage(QWidget):
         col.addLayout(top)
         if len(self.chosen) < 2:
             return self._empty(col, "Add two to four devices (or parts) to see them side by side.")
-        result = compare.compare(self.library.results, self.chosen, self._names())
+        result = compare.compare(self._results(), self.chosen, self._names())
         names = [p["name"] for p in result["parts"]]
         both = [r for r in result["rows"] if r["all"]]
         one = [r for r in result["rows"] if not r["all"]]
@@ -676,7 +711,7 @@ class ResultsPage(QWidget):
                 who.setStyleSheet(f"color: {color if n == 1 else PAPER};")
                 who.setFixedWidth(240)
                 grid.addWidget(who, n, 0)
-                grid.addWidget(Bar(share, color), n, 1)
+                grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else ""), n, 1)
                 value = QLabel(cell["text"] if cell else "-")
                 value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -715,7 +750,7 @@ class ResultsPage(QWidget):
         col = self.views[3]
         _clear(col)
         results = self._results()
-        if not results:
+        if not getattr(self.library, "results", []):
             return self._empty(col, NO_LIBRARY)
         tests = compare.tests(results)
         labels = dict(tests)
@@ -728,7 +763,11 @@ class ResultsPage(QWidget):
                 ran.setdefault(k, set()).add(p["attribution"]["part_key"])
         ours = {compare._test_key(p) for p in results if p["attribution"]["part_key"] in mine}
         pills = sorted(ran, key=lambda k: (k not in ours, -len(ran[k]), labels[k].lower()))[:3]
-        if self.rank_key not in labels:
+        gone = self.rank_key is not None and self.rank_key not in labels \
+            and self.rank_key in dict(compare.tests(getattr(self.library, "results", [])))
+        if gone:                                # the filters left this game nothing: said, not another test shown
+            labels[self.rank_key] = dict(compare.tests(self.library.results))[self.rank_key]
+        elif self.rank_key not in labels:
             self.rank_key = pills[0] if pills else None
         if self.rank_key is not None and self.rank_key not in pills:
             pills = [self.rank_key] + pills[:2]
@@ -754,6 +793,8 @@ class ResultsPage(QWidget):
         top.addWidget(self.find)
         top.addStretch(1)
         col.addLayout(top)
+        if gone:
+            return self._empty(col, "No result of this game with the filters above.")
         if self.rank_key is None:
             return self._empty(col, "No test with a score in the library yet.")
         result = compare.ranking(results, self.rank_key, self._names())
@@ -785,7 +826,7 @@ class ResultsPage(QWidget):
                 name.setFixedWidth(240)
                 name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if me else "")
                 grid.addWidget(name, n, 1)
-                grid.addWidget(Bar(share, BAR_COLORS[0] if me else "#4A5261"), n, 2)
+                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if me else "#4A5261"), cell["options"]), n, 2)
                 value = QLabel(cell["text"])
                 value.setStyleSheet("font-family: Consolas, monospace;")
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)

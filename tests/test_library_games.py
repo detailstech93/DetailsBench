@@ -61,3 +61,30 @@ def test_a_game_result_is_shown_under_its_cpu_too():
     labels = [label for _, label in compare.tests(shown)]
     assert any("- processors" in x for x in labels) and any("- graphics cards" in x for x in labels)
     assert compare.ranking(shown, compare._test_key(shown[1]))["parts"][0]["key"] == cpu["part_key"]
+
+
+def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
+    """Owner 2026-12-22: Results had lost the ray tracing and upscaling filters, and Cyberpunk's 429 FPS with DLSS
+    and frame generation x4 read as the plain "Max (Ultra)". Devices, Compare and Rank say it and filter by it."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    app = QApplication.instance() or QApplication([])      # kept: the page needs it
+    from app.ui import results_page
+    monkeypatch.setattr(results_page, "my_runs", lambda db: [])
+    native, = _pkgs("Off", "Off", when="2026-11-13T10:00:00")
+    dlss, = _pkgs("DLSS Quality", "Off", when="2026-11-14T10:00:00")
+    native["package_id"], dlss["package_id"] = "native", "dlss"
+    native["result"]["mean"], dlss["result"]["mean"] = 144.0, 429.0
+    library = SimpleNamespace(results=[native, dlss], names={}, load=lambda: None, _unit=lambda: "none")
+    page = results_page.ResultsPage(library, lambda: None)
+    page.kind = "gpu"
+    assert page.filters.isHidden()              # My runs
+    texts = lambda n: [w.text() for w in page.stack.widget(n).widget().findChildren(QLabel) if w.parent()]
+    page.show_view(1)
+    assert not page.filters.isHidden() and any("upscaler DLSS Quality" in t for t in texts(1))
+    page.rank_by(compare._test_key(native))
+    assert page.rank_rows[0][1].startswith("429") and any("upscaler DLSS Quality" in t for t in texts(3))
+    page.up_filter.setCurrentIndex(page.up_filter.findData("off"))
+    assert page.rank_rows[0][1].startswith("144")
+    page.rt_filter.setCurrentIndex(page.rt_filter.findData("on"))       # none: said, no other test shown instead
+    assert page.rank_key == compare._test_key(native) and any("No result of this game" in t for t in texts(3))
