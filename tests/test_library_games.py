@@ -1,6 +1,7 @@
 """Owner, 2026-11-12: games in the library. A group is the game + build + resolution + preset level; ray tracing,
 the upscaler and frame generation are shown next to each result, with filters."""
 
+import copy
 from app.library import compare, games
 from tests.test_library_store import export, run
 
@@ -104,11 +105,16 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     page.rank_by(compare._test_key(app_run))    # an app's Rank link shows the apps
     assert page.games is False and page.rank_rows and page.rank_key == compare._test_key(app_run)
     page.rank_by(compare._test_key(native))
+    sets = [page.set_box.itemText(n) for n in range(page.set_box.count())]      # one set of options at a time
+    assert page.rank_rows[0][1].startswith("144") and len(sets) == 2 and sets[0].endswith("native")
+    page.set_box.setCurrentIndex(1)
     assert page.rank_rows[0][1].startswith("429") and any("upscaler DLSS Quality" in t for t in texts(3))
-    page.up_filter.setCurrentIndex(page.up_filter.findData("off"))
-    assert page.rank_rows[0][1].startswith("144")
-    page.rt_filter.setCurrentIndex(page.rt_filter.findData("on"))       # none: said, no other test shown instead
-    assert page.rank_key == compare._test_key(native) and any("No result of this game" in t for t in texts(3))
+    page.rank_by(compare._test_key(dlss), games.option_set(dlss))       # a result's Rank link opens on its options
+    assert page.set_box.currentIndex() == 1
+    # Compare with one device: its game on each set of options, against native
+    page.chosen = [native["attribution"]["part_key"]]
+    page.show_view(2)
+    assert any(t.startswith("+198% vs ") for t in texts(2)) and any("upscaler DLSS Quality" in t for t in texts(2))
     # Compare: a device with nothing of the chosen kind is said, not compared as if the other were alone
     other = dict(app_run, package_id="other", attribution=dict(app_run["attribution"], part_key="gpu:b", part_name="B"))
     library.results.append(other)
@@ -118,3 +124,63 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     assert "No result of this kind: B" in texts(2) and not any("ran on the same system" in t for t in texts(2))
     page.kind_pills[0].click()
     assert "Blender" in texts(2) and not any("No result" in t for t in texts(2))
+
+
+def _game(key, mean, rt="Off", up="Off", fg="Off", when="2026-12-01T10:00:00"):
+    p, = _pkgs("Off", "Off", when=when)
+    p = copy.deepcopy(p)
+    p["package_id"] = f"{key}{rt}{up}{fg}{when}"
+    p["attribution"].update(part_key=key, part_name=key.upper())
+    p["test"]["settings"]["game"].update(ray_tracing=rt, upscaler=up, frame_gen=fg)
+    p["result"]["mean"] = mean
+    return p
+
+
+def test_two_devices_compare_only_on_the_same_options():
+    """Owner 2026-12-22: ray tracing on against off read "666% faster". The same options only, also when that
+    result is the older one; DLSS against FSR of the same quality is compared, to see AMD against NVIDIA."""
+    a = [_game("a", 100), _game("a", 50, rt="On", when="2026-12-09T10:00:00"),
+         _game("a", 150, up="DLSS Quality"), _game("a", 300, up="DLSS Quality", fg="DLSS x2")]
+    b = [_game("b", 80), _game("b", 120, up="FSR 1.0 Quality"), _game("b", 130, up="FSR Performance"),
+         _game("b", 240, up="FSR Quality", fg="FSR x2")]
+    rows = [r for r in compare.compare(a + b, ["a", "b"])["rows"] if r["all"]]
+    assert [(games.set_name(r["options"]), [c["mean"] for c in r["cells"]]) for r in rows] == [
+        ("RT off, native", [100, 80]), ("RT off, upscaler Quality", [150, 120]),
+        ("RT off, upscaler Quality, frame gen x2", [300, 240])]
+    assert "DLSS Quality" in rows[1]["cells"][0]["options"] and "FSR 1.0 Quality" in rows[1]["cells"][1]["options"]
+    # nothing shared, or not recorded: no row of both
+    unknown = _game("b", 80)
+    unknown["test"]["settings"]["game"]["ray_tracing"] = None
+    assert not any(r["all"] for r in compare.compare([a[1], b[0]], ["a", "b"])["rows"])
+    assert not any(r["all"] for r in compare.compare([a[0], unknown], ["a", "b"])["rows"])
+    # a ranking is one set of options, native without ray tracing first
+    first = compare.ranking(a + b, compare._test_key(a[0]))
+    assert [c["mean"] for c in first["rows"][0]["cells"]] == [100, 80] and len(first["sets"]) == 5
+    fg = compare.ranking(a + b, compare._test_key(a[0]), options=games.option_set(a[3]))
+    assert [c["mean"] for c in fg["rows"][0]["cells"]] == [300, 240]
+
+
+def test_one_device_shows_its_options_side_by_side():
+    mine = [_game("a", 100), _game("a", 150, up="DLSS Quality"), _game("a", 40, rt="On"),
+            _game("a", 80, rt="On", up="DLSS Quality")]
+    card, = compare.options_compare(mine)
+    assert [(x["name"], x["against"], x["diff"] and round(x["diff"])) for x in card["lines"]] == [
+        ("RT off, native", "", None), ("RT off, upscaler DLSS Quality", "RT off, native", 50),
+        ("RT on, native", "RT off, native", -60), ("RT on, upscaler DLSS Quality", "RT on, native", 100)]
+    assert compare.options_compare(mine[:1]) == []
+
+
+def test_results_screen_says_when_the_options_differ(monkeypatch):
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    app = QApplication.instance() or QApplication([])      # kept: the page needs it
+    from app.ui import results_page
+    monkeypatch.setattr(results_page, "my_runs", lambda db: [])
+    library = SimpleNamespace(results=[_game("a", 100, rt="On"), _game("b", 80)], names={}, load=lambda: None,
+                              _unit=lambda: "none")
+    page = results_page.ResultsPage(library, lambda: None)
+    page.chosen, page.games = ["a", "b"], True
+    page.show_view(2)
+    said = [w.text() for w in page.stack.widget(2).widget().findChildren(QLabel)]
+    assert any("the options differ" in t and "A: RT on, native" in t and "B: RT off, native" in t for t in said)
+    assert not any("faster</b>" in t for t in said)

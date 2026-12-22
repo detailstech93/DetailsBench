@@ -117,6 +117,34 @@ def options_text(pkg: Mapping) -> str:
             f"frame gen {show(g.get('frame_gen'))}" + (f", with {other}" if other else ""))
 
 
+def option_set(pkg: Mapping, exact: bool = False) -> Optional[tuple]:
+    """(ray tracing, upscaler, frame generation) a game result ran with; None for any other result. Two devices
+    compare only on the same set (owner 2026-12-22), and DLSS, FSR and XeSS of one quality are the same set there
+    (AMD against NVIDIA, owner 2026-12-22): "DLSS Quality" and "FSR 1.0 Quality" are "Quality". exact keeps the
+    maker, for one device's own results. What was not recorded matches no other result."""
+    g = of(pkg)
+    if not g:
+        return None
+
+    def said(value):
+        if not value:
+            return f"not recorded ({pkg.get('package_id')})"
+        return value if exact else re.sub(r"^(DLSS|FSR|XeSS)\s*[\d.]*\s*", "", value, flags=re.I) or value
+    return (said(g.get("ray_tracing")), said(g.get("upscaler")), said(g.get("frame_gen")))
+
+
+def set_name(options: tuple) -> str:
+    """'RT off, native' or 'RT on, upscaler Quality, frame gen x2'."""
+    rt, up, fg = (o.split(" (")[0] for o in options)
+    rest = ([f"upscaler {up}"] if up != "Off" else []) + ([f"frame gen {fg}"] if fg != "Off" else [])
+    return ", ".join([f"RT {rt.lower()}"] + (rest or ["native"]))
+
+
+def set_order(options: tuple) -> tuple:
+    """Native without ray tracing first, then the upscaled ones, then the same with ray tracing."""
+    return tuple(o != "Off" for o in options) + options
+
+
 def with_cpu(results):
     """The results plus each game result again under its CPU (owner, 2026-11-13: a game compares processors as
     well as graphics cards). The copy keeps the package id; only the library screen uses it."""

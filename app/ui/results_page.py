@@ -24,9 +24,10 @@ KIND = {"web": "Browser", "game": "Games", "stress": "Stress", "gpu": "Graphics"
         "storage": "Drive", "drive": "Drive", "memory": "Memory"}
 RUNS_SHOWN = 50
 VIEWS = (("My runs", "This PC's runs, newest first"), ("Devices", "Every PC in the library"),
-         ("Compare", "Two to four devices side by side"), ("Rank", "Every device on one test"))
+         ("Compare", "Up to four devices, or one's game options"), ("Rank", "Every device on one test"))
 BAR_COLORS = ("#FFA51F", "#7FA7C9", "#C9C4B8", "#6E7681")     # amber, steel, then two greys (brand tokens)
 MUTED, PAPER = "#9BA1A9", "#F2F0EB"
+ONE_DEVICE = "Add two to four devices (or parts) to see them side by side."
 NO_LIBRARY = "The library has no results yet: choose its folder under Advanced."
 
 
@@ -386,6 +387,7 @@ class ResultsPage(QWidget):
         super().__init__(parent)
         self.library, self.db_fn = library, db_fn       # the library tab reads the index (load) and keeps it
         self.kind, self.opened, self.chosen, self.rank_key = "system", None, [], None
+        self.rank_options = None                # the game options ranked (games.option_set)
         self._search_text = ""
         self.show_dialog = lambda d: d.exec()
         self.run_cards: List[RunCard] = []
@@ -489,12 +491,12 @@ class ResultsPage(QWidget):
     def _results(self) -> list:
         return [p for p in getattr(self.library, "results", []) if not p.get("deleted")]
 
-    def _filtered(self, game: bool) -> list:
+    def _filtered(self, game: bool, every: bool = False) -> list:
         """The apps' results, or the games' that pass the games' filters. A game whose options were not recorded
-        (imported notes) passes none of them."""
+        (imported notes) passes none of them. every: whatever the filters say (where they are not shown)."""
         from app.library import games
         shown = [p for p in self._results() if _is_game(p) == game]
-        if not game or not (self.rt or self.upscaling):
+        if not game or every or not (self.rt or self.upscaling):
             return shown
         return [p for p in shown if games.of(p) and games.passes(p, self.rt, self.upscaling)]
 
@@ -646,7 +648,7 @@ class ResultsPage(QWidget):
         self.fill_devices()
 
     def _device_tests(self, col, part: dict):
-        from app.library import compare, view
+        from app.library import compare, games, view
         head = QHBoxLayout()
         name = QLabel(part["name"])
         name.setStyleSheet("font-weight: bold; font-size: 15px;")
@@ -681,7 +683,8 @@ class ResultsPage(QWidget):
             rows.addWidget(_label(newest["date"][:10], "sub"), n, 2)
             pkg = by_id.get(newest["package_id"])
             if pkg is not None and not newest["stress"]:
-                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg): self.rank_by(k)),
+                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg), o=games.option_set(pkg):
+                                     self.rank_by(k, o)),
                                n, 3)
             shown = []                          # owner 2026-12-08: a click opens a window of its results and runs
             for r in results[:8]:
@@ -711,8 +714,54 @@ class ResultsPage(QWidget):
         parts = self._parts()
         return [p for kind, _ in view.KINDS for p in parts.get(kind, [])]
 
-    def fill_compare(self):
+    def _fill_one(self, col, key: str):
+        """One device alone: each of its games on its different options (owner 2026-12-22)."""
         from app.library import compare
+        row = QHBoxLayout()
+        game = self._apps_or_games(row, self._of_devices([key]))
+        row.addStretch(1)
+        col.addLayout(row)
+        if not game:
+            return self._empty(col, ONE_DEVICE)
+        cards = compare.options_compare([p for p in self._filtered(True, True) if p["attribution"]["part_key"] == key],
+                                        self._names())
+        if not cards:
+            return self._empty(col, "No game with results on different options here. Add a device to compare with.")
+        col.addWidget(_label("Each game with and without upscaling, frame generation and ray tracing on this device. "
+                             "Add a device to compare with it.", "sub"))
+        for found in cards:
+            card = look.mark(QFrame(), "card")
+            grid = QGridLayout(card)
+            grid.setContentsMargins(16, 10, 16, 10)
+            grid.setColumnStretch(1, 1)
+            head = QHBoxLayout()
+            title = QLabel(found["test"])
+            title.setStyleSheet("font-weight: bold;")
+            head.addWidget(title)
+            head.addWidget(_label(" · ".join(x for x in (found["os"] or "OS not recorded", found["unit"], found["power"],
+                                                         found["pc"]) if x), "sub"))
+            head.addStretch(1)
+            grid.addLayout(head, 0, 0, 1, 4)
+            lengths = shares([x["mean"] for x in found["lines"]], False)
+            for n, (line, share) in enumerate(zip(found["lines"], lengths), 1):
+                who = QLabel(line["name"])
+                who.setWordWrap(True)
+                who.setFixedWidth(370)
+                grid.addWidget(who, n, 0)
+                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if n == 1 else "#4A5261"), line["driver"]), n, 1)
+                value = QLabel(line["text"])
+                value.setStyleSheet("font-family: Consolas, monospace;")
+                value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+                value.setMinimumWidth(90)
+                grid.addWidget(value, n, 2)
+                diff = _label("" if line["diff"] is None else f"{round(line['diff']) or 0:+d}% vs {line['against']}", "sub")
+                diff.setFixedWidth(170)
+                grid.addWidget(diff, n, 3)
+            col.addWidget(card)
+        col.addStretch(1)
+
+    def fill_compare(self):
+        from app.library import compare, games
         col = self.views[2]
         _clear(col)
         if not getattr(self.library, "results", []):
@@ -738,8 +787,10 @@ class ResultsPage(QWidget):
             top.addWidget(self.add_btn)
         top.addStretch(1)
         col.addLayout(top)
-        if len(self.chosen) < 2:
-            return self._empty(col, "Add two to four devices (or parts) to see them side by side.")
+        if not self.chosen:
+            return self._empty(col, ONE_DEVICE)
+        if len(self.chosen) == 1:
+            return self._fill_one(col, self.chosen[0])
         found = self._filtered(self._filters(col, self.chosen))
         result = compare.compare(found, self.chosen, self._names())
         names = [p["name"] for p in result["parts"]]
@@ -762,7 +813,8 @@ class ResultsPage(QWidget):
             title = QLabel(row["test"])
             title.setStyleSheet("font-weight: bold;")
             head.addWidget(title)
-            head.addWidget(_label(f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
+            head.addWidget(_label((games.set_name(row["options"]) + " · " if row["options"] else "")
+                                  + f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
             head.addStretch(1)
             head.addWidget(_label(faster_text(row, names), "sub"))
             grid.addLayout(head, 0, 0, 1, 3)
@@ -780,14 +832,34 @@ class ResultsPage(QWidget):
                 value.setMinimumWidth(90)
                 grid.addWidget(value, n, 2)
             col.addWidget(card)
+        # every one of them ran the game, never on the same options: said, no percentage (owner 2026-12-22)
+        by_game = {}
+        for r in result["rows"]:
+            if r["options"]:
+                by_game.setdefault(r["key"], []).append(r)
+        for mine in by_game.values():
+            ran = [[games.set_name(r["options"]) for r in mine if r["cells"][n]] for n in range(len(names))]
+            if any(r["all"] for r in mine) or not all(ran):
+                continue
+            one = [r for r in one if r not in mine]
+            card = look.mark(QFrame(), "card")
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(16, 10, 16, 10)
+            title = QLabel(mine[0]["test"])
+            title.setStyleSheet("font-weight: bold;")
+            cl.addWidget(title)
+            cl.addWidget(_label("Not compared, the options differ:\n" + "\n".join(
+                f"{name}: {' / '.join(sets)}" for name, sets in zip(names, ran)), "sub"))
+            col.addWidget(card)
         rest = look.mark(QFrame(), "card")
         rl = QVBoxLayout(rest)
         rl.setContentsMargins(16, 8, 16, 8)
-        toggle = QPushButton(f"▸ Ran on one of them only   {len(one)} tests · not compared")
+        toggle = QPushButton(f"▸ {'Ran on one of them only' if len(names) == 2 else 'Not run on all of them'}   {len(one)} tests · not compared")
         toggle.setStyleSheet("QPushButton { background: transparent; border: none; text-align: left; "
                              "font-weight: bold; }")
         rl.addWidget(toggle)
-        listing = _label("\n".join(f"{r['test']} ({r['os'] or 'OS not recorded'})" for r in one), "sub")
+        listing = _label("\n".join(f"{r['test']} ({(games.set_name(r['options']) + ', ') if r['options'] else ''}"
+                                   f"{r['os'] or 'OS not recorded'})" for r in one), "sub")
         listing.setVisible(False)
         rl.addWidget(listing)
         toggle.clicked.connect(lambda: listing.setVisible(not listing.isVisible() and bool(one)))
@@ -803,14 +875,15 @@ class ResultsPage(QWidget):
         self.fill_compare()
 
     # ---- Rank --------------------------------------------------------------------------------------------------
-    def rank_by(self, key):
-        self.rank_key = tuple(key)
+    def rank_by(self, key, options=None):
+        """The ranking of a test; a game's, on these options (else native without ray tracing)."""
+        self.rank_key, self.rank_options = tuple(key), options
         from app.library import compare
         self.games = any(_is_game(p) for p in self._results() if compare._test_key(p) == self.rank_key[:3])
         self.show_view(3)
 
     def fill_rank(self):
-        from app.library import compare
+        from app.library import compare, games
         col = self.views[3]
         _clear(col)
         if not getattr(self.library, "results", []):
@@ -859,15 +932,20 @@ class ResultsPage(QWidget):
         col.addLayout(top)
         if self.rank_key is None:
             return self._empty(col, "No test with a score in the library yet.")
-        if game:
+        result = compare.ranking(results, self.rank_key, self._names(), self.rank_options)
+        if result["sets"]:                      # one set of options at a time (owner 2026-12-22)
             row = QHBoxLayout()
-            self._game_filters(row, [p for p in results if compare._test_key(p) == self.rank_key[:3]])
+            row.addWidget(_label("Options", "sub"))
+            self.set_box = QComboBox()
+            for options in result["sets"]:
+                self.set_box.addItem(games.set_name(options))
+            self.set_box.setCurrentIndex(result["sets"].index(result["options"]))
+            self.set_box.currentIndexChanged.connect(
+                lambda n, sets=result["sets"]: self._filter("rank_options", sets[n]))
+            row.addWidget(self.set_box)
             row.addStretch(1)
             col.addLayout(row)
-        result = compare.ranking(self._filtered(game), self.rank_key, self._names())
         row = result["rows"][0] if result["rows"] else None
-        if row is None and game and (self.rt or self.upscaling):
-            return self._empty(col, "No result of this game with the filters above.")
         card = look.mark(QFrame(), "card")
         grid = QGridLayout(card)
         grid.setContentsMargins(16, 12, 16, 12)

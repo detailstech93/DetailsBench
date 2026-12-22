@@ -135,7 +135,9 @@ def _chosen(pkgs: List[Mapping], with_os: bool = True) -> Dict[tuple, Mapping]:
     by_test: Dict[tuple, List[Mapping]] = {}
     for p in pkgs:
         k = _test_key(p)
-        by_test.setdefault(k if with_os else (k[0], "", k[2]), []).append(p)
+        k = k if with_os else (k[0], "", k[2])
+        options = games.option_set(p)           # a game lines up only with the same options (owner 2026-12-22)
+        by_test.setdefault(k + (options,) if options else k, []).append(p)
     return {k: _pick(v) for k, v in by_test.items()}
 
 
@@ -153,6 +155,41 @@ def compare(results: List[Mapping], part_keys: List[str], names: Optional[Mappin
         chosen[key] = _chosen(_scores(results, key))
     return {"mode": "parts", "title": " vs ".join(p["name"] for p in parts), "parts": parts,
             "rows": _rows(parts, chosen)}
+
+
+def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] = None) -> List[dict]:
+    """One device's games, each with its own results on different options side by side (owner 2026-12-22): what
+    upscaling, frame generation and ray tracing change there. An upscaled result is measured against native with the
+    same ray tracing, native with ray tracing against native without it. Only results of one PC on one kind of
+    power; a game with one set of options has nothing to line up."""
+    groups: Dict[tuple, Dict[tuple, List[Mapping]]] = {}
+    for p in results:
+        options, on = games.option_set(p, exact=True), condition(p)
+        if options and on and _scorable(p):
+            groups.setdefault((_test_name(p).lower(), _test_key(p), p["pc"]["unit_id"], on), {}) \
+                .setdefault(options, []).append(p)
+    out, devices = [], view._device_keys(results)
+    several = len({unit for _, _, unit, _ in groups}) > 1
+    for (_, key, _unit, on), sets in sorted(groups.items()):
+        if len(sets) < 2:
+            continue
+        picks = {o: _pick(sets[o]) for o in sorted(sets, key=games.set_order)}
+        drivers = {o: view.driver_label(p) for o, p in picks.items()}
+        lines = []
+        for o, p in picks.items():
+            against = (o[0], "Off", "Off") if o[1:] != ("Off", "Off") else ("Off", "Off", "Off")
+            base = picks.get(against) if against != o else None
+            mean = p["result"]["mean"]
+            lines.append({"name": games.set_name(o), "mean": mean, "text": view._number(mean),
+                          "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
+                          "driver": drivers[o] if len(set(drivers.values())) > 1 else "",
+                          "against": games.set_name(against) if base else "",
+                          "diff": (mean / base["result"]["mean"] - 1) * 100 if base and base["result"]["mean"]
+                          else None})
+        out.append({"test": _test_name(next(iter(picks.values()))), "os": key[1], "unit": key[2],
+                    "power": "" if on == CHARGER else on, "lines": lines,
+                    "pc": view.pc_name(next(iter(picks.values())), names or {}, devices) if several else ""})
+    return out
 
 
 def os_compare(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> dict:
@@ -214,13 +251,15 @@ def tests(results: List[Mapping]) -> List[tuple]:
     return sorted(out.items(), key=lambda kv: kv[1].lower())
 
 
-def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str, str]] = None) -> dict:
+def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str, str]] = None,
+            options: Optional[tuple] = None) -> dict:
     """Every part with a result of the test on that OS, best first (its newest driver). Results run in WSL, a VM,
-    emulated, or whose power changed between runs are set aside and counted; battery results rank only with battery results in the same power mode (test_key[3])."""
+    emulated, or whose power changed between runs are set aside and counted; battery results rank only with battery results in the same power mode (test_key[3]).
+    A game ranks one set of options at a time (owner 2026-12-22): options, else the first it has, native without ray
+    tracing; "sets" are the ones to choose from."""
     names = names or {}
     results = power(results)
-    by_part: Dict[str, List[Mapping]] = {}
-    aside = 0
+    ranked, aside = [], 0
     test_key = tuple(test_key)
     wanted = test_key[3] if len(test_key) > 3 else CHARGER
     for p in results:
@@ -232,7 +271,14 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
             continue
         if on != wanted:                        # in its own ranking (charger, or battery in that mode)
             continue
-        by_part.setdefault(p["attribution"]["part_key"], []).append(p)
+        ranked.append(p)
+    sets = sorted({o for o in map(games.option_set, ranked) if o}, key=games.set_order)
+    if options not in sets:
+        options = sets[0] if sets else None
+    by_part: Dict[str, List[Mapping]] = {}
+    for p in ranked:
+        if games.option_set(p) == options:
+            by_part.setdefault(p["attribution"]["part_key"], []).append(p)
     picks = {k: _pick(v) for k, v in by_part.items()}
     devices = view._device_keys(results)
     lower = lower_is_better(test_key[2])
@@ -242,9 +288,10 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
     rows = _rows(parts, {k: {test_key[:3]: picks[k]} for k in order}) if parts else []
     test = rows[0]["test"] if rows else str(test_key[0])
     where = test_key[1] or 'OS not recorded'
-    return {"mode": "ranking", "title": f"Ranking: {test} ({where}{'' if wanted == CHARGER else ', on ' + wanted})",
+    return {"mode": "ranking", "title": f"Ranking: {test} ({where}{'' if wanted == CHARGER else ', on ' + wanted})"
+            + (f", {games.set_name(options)}" if options else ""),
             "parts": parts,
-            "rows": rows, "set_aside": aside,
+            "rows": rows, "set_aside": aside, "options": options, "sets": sets,
             "pcs": [view.pc_name(picks[k], names, devices) for k in order]}
 
 
@@ -371,10 +418,12 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             target = min(valued) if lower else max(valued)
             best = means.index(target)
         rows.append({"test": _test_name(first), "os": test_key[1], "unit": test_key[2], "lower_is_better": lower,
+                     "key": test_key[:3], "options": test_key[3] if len(test_key) > 3 else None,
                      "group": first["test"].get("group") or "", "cells": cells, "best": best,
                      "no_best": bool(first["test"].get("no_best")),
                      "all": len(valued) == len(parts), "notes": notes})
-    rows.sort(key=lambda r: (not r["all"], r["test"].lower(), r["os"]))
+    rows.sort(key=lambda r: (not r["all"], r["test"].lower(), r["os"],
+                             games.set_order(r["options"]) if r["options"] else ()))
     return rows
 
 
