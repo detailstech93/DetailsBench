@@ -990,9 +990,12 @@ class FrameCapturePanel(QGroupBox):
             if route_problems(route):
                 logger.warning("Route for %s not used: %s", spec.app_id, route_problems(route))
             else:
-                spec.route = route
-                # nothing before the route starts is measured
+                # nothing before the route starts is measured, and it does not start inside the skipped seconds: they
+                # are for the menus and the save (God of War needed 120 s, owner 2026-12-22)
                 spec.settle_seconds = max(spec.settle_seconds, int(route["loop_from"]))
+                spec.route = dict(route, loop_from=spec.settle_seconds)
+                # whole passes, so every run measures the same part of the route
+                spec.seconds = -(-spec.seconds // route["loop_seconds"]) * route["loop_seconds"]
         # a still scene is only for a game the app does not drive itself (no menu steps, keys or route)
         spec.still = bool(self.still_box.isChecked() and not linux and not (spec.steps or spec.start_keys or spec.route))
         if linux and (spec.steps or spec.start_keys or spec.route) and not self.linux_steps_ready(spec):

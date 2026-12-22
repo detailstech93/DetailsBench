@@ -774,3 +774,22 @@ def test_the_end_of_a_game_run_shows_only_the_numbers_and_the_rest_on_hover(qapp
     p._on_finished(RunSummary())
     assert p.status_label.text() == "Session #21: no captures. 4 of 4 runs reached the benchmark."
     assert "menu steps: saw 'options'" in p.status_label.toolTip()
+
+
+def test_a_route_starts_after_the_skipped_seconds_and_runs_are_whole_passes(qapp, panel):
+    from data.game_routes import GAME_ROUTES
+    p, _, _ = panel
+    p.select_presentmon()
+    p.games = lambda: [dict(GAMES[0], app_id="379720", name="DOOM")]
+    p.refresh_games()
+    p.settle_spin.setValue(120)
+    seen = []
+    p.benchmark_factory = fake_benchmark(seen=seen)
+    assert p.benchmark_game() is True
+    p.worker.wait(10000)
+    qapp.processEvents()
+    spec, _ = seen[0]
+    assert spec.settle_seconds == spec.route["loop_from"] == 120      # not at 60 s, in the menus
+    assert spec.seconds == 64                                          # 4 passes of 16 s for the 60 s asked
+    assert "from 120 s after the launch" in p.asked[0]
+    assert GAME_ROUTES[379720]["loop_from"] == 60                      # the route itself is not changed
