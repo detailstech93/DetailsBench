@@ -40,6 +40,15 @@ def test_newest_driver_difference_and_best():
     assert row["best"] == 1 and row["os"] == "Windows" and not row["notes"]
 
 
+def test_rows_of_one_name_keep_their_order_at_every_start():
+    """glmark2's scenes share one name; their rows changed places from one start of the app to the next, as Python
+    orders a set anew each time (2026-12-22)."""
+    ids = [f"glmark2_{i}" for i in range(12)]
+    for order in (ids, ids[::-1]):
+        rows = compare.compare([pkg(part, i, 100, name="glmark2") for i in order for part in "ab"], ["a", "b"])["rows"]
+        assert [r["key"][0] for r in rows] == sorted(ids)
+
+
 def test_time_is_lower_is_better_and_windows_apart_from_linux():
     results = [pkg("a", "render", 50, unit="s"), pkg("b", "render", 40, unit="s"),
                pkg("a", "render", 45, unit="s", os="Fedora Linux 44")]

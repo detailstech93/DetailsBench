@@ -436,7 +436,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                      "no_best": bool(first["test"].get("no_best")),
                      "all": len(valued) == len(parts), "notes": notes})
     rows.sort(key=lambda r: (not r["all"], r["test"].lower(), r["os"],
-                             games.set_order(r["options"]) if r["options"] else ()))
+                             games.set_order(r["options"]) if r["options"] else (), r["key"]))
     return rows
 
 
