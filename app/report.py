@@ -200,7 +200,7 @@ PROOF_SHOTS = {
     "benchmark_started.png": ("When the benchmark started", "The game's screen when its benchmark started",
                               "The screen the app read when the game's own benchmark began; the measured windows "
                               "count from this moment."),
-    "scene.png": ("Scene", "The game's screen just after the skipped seconds", ""),
+    "scene.png": ("Scene", "The game's screen just before the counted runs", ""),
 }
 
 

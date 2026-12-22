@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QDialog, QDialogButtonBox, QFormLayout, QComboBox, QTabWidget,
     QFrame, QFileDialog, QStackedWidget
 )
-from PySide6.QtCore import Qt, Signal, Slot, QThread
+from PySide6.QtCore import Qt, Signal, Slot, QThread, QTimer
 from PySide6.QtGui import QFont, QColor
 
 from app.benchmark_manager import (
@@ -1564,10 +1564,46 @@ class MainWindow(QMainWindow):
         
         self._scan_worker.start()
 
+    CLOSE_WAIT_SECONDS = 240        # a stopped game is waited for, closed, and the user's files put back: at most ~200 s
+
+    def _waits_for_run(self) -> bool:
+        """Closed while a test runs: stop it and close by itself once it ended (owner 2026-12-22: the window hung 15 s
+        and Python crashed, the run still closing the game; its settings and saves go back only after that)."""
+        import time
+        running = self.automation_panel.is_running() or self.frame_panel.is_running()
+        began = getattr(self, "_closing_since", None)
+        if not running or (began is not None and time.monotonic() - began > self.CLOSE_WAIT_SECONDS):
+            if getattr(self, "_closing_box", None) is not None:
+                self._closing_box.close()
+            return False
+        if began is None:
+            self._closing_since = time.monotonic()
+            logger.info("Closing: a test is running; stopping it first")
+            # the line ends here: no next game, no report opened, no shutdown of the computer
+            self.run_line = []
+            self.frame_panel.on_game_finished = None
+            self.automation_panel.on_plan_finished = None
+            self.automation_panel.on_failures = None
+            from PySide6.QtWidgets import QProgressDialog
+            self._closing_box = box = QProgressDialog(
+                "Stopping the test, closing the game and putting your settings and saves back.\n"
+                "This window closes by itself when it is done.", "", 0, 0, self)
+            box.setWindowTitle("Closing")
+            box.setCancelButton(None)
+            box.setWindowModality(Qt.WindowModal)
+            box.setMinimumDuration(0)
+            self.emergency_stop_all()
+        self._closing_box.show()
+        QTimer.singleShot(300, self.close)
+        return True
+
     def closeEvent(self, event):
         """Clean shutdown: wait for or cancel workers before closing. Each step's time is logged (owner 2026-12-15:
         the app hung a while on close; the log says which step)."""
         import time
+        if self._waits_for_run():
+            event.ignore()
+            return
         started = last = time.monotonic()
 
         def took(step: str) -> None:
@@ -1608,6 +1644,13 @@ class MainWindow(QMainWindow):
         took("scan / launch / Steam workers")
         logger.info("Closing: window closed after %.1f s", time.monotonic() - started)
         event.accept()
+        # another window left open kept Python running (42 s after the window, owner's PC 2026-12-22)
+        from PySide6.QtWidgets import QApplication
+        others = [w.windowTitle() or type(w).__name__ for w in QApplication.topLevelWidgets()
+                  if w.isVisible() and w is not self]
+        if others:
+            logger.info("Closing: other windows still open: %s", ", ".join(others))
+        QApplication.exit(0)
     
     @Slot(object)
     def _on_hardware_ready(self, profile: EnvironmentProfile):

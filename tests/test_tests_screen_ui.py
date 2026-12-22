@@ -1391,3 +1391,40 @@ def test_the_borderlands_card_lists_the_games_names_in_order(qapp):
     combo = box.combos["quality"]
     assert [combo.itemText(i) for i in range(combo.count())][:6] == [
         "Very Low", "Low", "Medium", "High", "Ultra", "Badass"]
+
+
+def test_closing_during_a_game_run_waits_until_the_files_are_back(qapp, tmp_path):
+    """Owner 2026-12-22: closing during God of War hung the window 15 s, then Python crashed: the run was still closing
+    the game, and the save goes back only after that."""
+    import threading
+    import time
+    from PySide6.QtCore import QThread
+
+    class Run(QThread):
+        def __init__(self):
+            super().__init__()
+            self.stop_event, self.files_back = threading.Event(), False
+
+        def stop(self):
+            self.stop_event.set()
+
+        def run(self):
+            self.stop_event.wait(10)
+            time.sleep(0.6)                             # closing the game takes its time
+            self.files_back = True
+
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
+    w.show()
+    run = w.frame_panel.worker = Run()
+    w.frame_panel.on_game_finished = lambda *a: None
+    run.start()
+    began = time.monotonic()
+    assert w.close() is False and time.monotonic() - began < 0.5       # the window does not hang
+    assert w.isVisible() and run.stop_event.is_set() and not run.files_back
+    assert "saves back" in w._closing_box.labelText() and w._closing_box.isVisible()
+    assert w.frame_panel.on_game_finished is None                      # nothing of a line starts after it
+    while w.isVisible() and time.monotonic() - began < 8:
+        qapp.processEvents()
+        time.sleep(0.02)
+    assert not w.isVisible() and run.files_back and not w._closing_box.isVisible()       # closed by itself, after the run

@@ -64,7 +64,7 @@ RESULT_WAIT_SECONDS = 60.0
 RESULT_LOOK_SECONDS = 2.0
 RESULT_SETTLE_SECONDS = 3.0       # its words show before the results fade in (SOTTR, 2026-10-29): look again
 RESULT_SHOT = "benchmark_result.png"
-SCENE_SHOT = "scene.png"       # a game with no benchmark of its own: the screen just after the skipped seconds
+SCENE_SHOT = "scene.png"       # a game with no benchmark of its own: the screen late in the warm-up
 CANCEL_WAIT_SECONDS = 120.0       # stopped while the game was starting: it is waited for this long, then closed
 CLOSE_SECONDS = 60.0             # closing a game: politely, by force after 30 s (app/frames/game_close.py)
 PASS_GAP_SECONDS = 10.0           # between two runs of a whole benchmark: Steam sees the game closed first
@@ -752,7 +752,10 @@ class GameBenchmark:
                     player.tick(elapsed)
                 if spec.still:
                     self._note_input(t0)
-                if self.scene_shot is None and self._is_scene() and elapsed >= spec.settle_seconds + 1:
+                # late in the warm-up: a save may still be loading just after the skipped seconds (God of War, owner
+                # 2026-12-22: a loading screen), and a counted run is not disturbed
+                if (self.scene_shot is None and self._is_scene()
+                        and elapsed >= spec.settle_seconds + max(1, spec.warmup_runs * spec.seconds - 5)):
                     self._keep_scene_shot()
                 if int(elapsed) != shown:
                     shown = int(elapsed)

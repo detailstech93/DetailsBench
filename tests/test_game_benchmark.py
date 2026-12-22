@@ -408,7 +408,8 @@ def test_scene_shot_is_kept_once_and_the_runs_say_which_scene(tmp_path):
     bench, _ = still_bench(tmp_path, fakes)
     bench._desktop = ShotDesk()
     cap = bench.run()
-    assert len(shots) == 1 and shots[0] >= 11                   # once, after the 10 skipped seconds
+    # once, late in the warm-up (10-30 s): a save may still be loading just after the skipped seconds
+    assert len(shots) == 1 and 25 <= shots[0] < 30
     note = cap.windows[1].result.note
     assert "Scene: a still scene, keyboard and mouse not touched, 20 s per run after the first 10 s" in note
     assert f"Scene shot: {tmp_path / 'run' / 'scene.png'}" in note

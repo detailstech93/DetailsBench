@@ -499,7 +499,7 @@ def test_a_game_measured_in_its_own_scene_gets_a_scene_card(tmp_path):
     game = game[game.index("Game results"):game.index("<h2>Summary")]
     assert "<h4>Scene</h4>" in game and "Measured in a still scene, keyboard and mouse not touched" in game
     assert "One scene of the game, not the whole game" in game
-    assert 'alt="The game\'s screen just after the skipped seconds"' in game
+    assert 'alt="The game\'s screen just before the counted runs"' in game
     assert "data:image/png;base64,iVBORw0KGgpwaXhlbHM=\"" in game
     plain = render_session_report(_game_export("Measured: the game's whole benchmark", {}))
     assert "<h4>Scene</h4>" not in plain
