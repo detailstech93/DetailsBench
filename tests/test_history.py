@@ -159,3 +159,29 @@ def test_the_same_pc_with_less_ram_is_compared_and_the_change_is_named(tmp_path)
     other, _ = _bc250(9.4, 6144, "7.3.8", "26.3.2")
     other["hardware"] = dict(other["hardware"], unit_id="another")       # another PC with the same parts: never
     assert not __import__("app.history", fromlist=["same_pc"]).same_pc(manifest(other), manifest(env))
+
+
+def test_cyberpunk_is_compared_only_with_its_own_settings(tmp_path):
+    """Owner's PC 2026-12-22: 3x frame generation (346.7 FPS) was "faster than ever" against 2x (239.5); its settings
+    are in the run's note, not in the manifest."""
+    db = Database(str(tmp_path / "c.db"))
+    name = "cyberpunk2077_builtin_benchmark"
+
+    def run(score, fg):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        db.create_result(sid, name, "game", score, "FPS", run_index=1, note=(
+            f"Game's own result: {score} FPS; Settings used: Preset: Custom, Upscaler: DLSS, Frame generation: DLSS {fg}, "
+            f"Game version: 2.51; Forced: preset Ultra, frame_gen DLSS {fg}"))
+        db.save_session_manifest(sid, manifest())
+        time.sleep(1.05)
+        return sid
+
+    def row(sid):
+        return earlier_comparisons(db, next(s for s in db.search_sessions() if s["id"] == sid),
+                                   db.get_session_manifest(sid), db.get_runs(sid))[0]
+    first, three = run(239.5, "x2"), run(346.7, "x3")
+    compare = row(three)["compare"]
+    assert compare["status"] == "not_comparable"
+    assert any("Frame generation DLSS x2 -> DLSS x3" in i["message"] for i in compare["issues"])
+    again = row(run(240.0, "x2"))                       # the 3x session is passed over
+    assert [e["session_id"] for e in again["earlier"]] == [first] and again["compare"]["status"] != "not_comparable"

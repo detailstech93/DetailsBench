@@ -18,6 +18,9 @@ FRAME_GEN = (KEEP, "off", "x2", "x3", "x4")      # off, or on with that many fra
 # how strong the upscaler is (owner, 2026-10-29: DLSS strength); offered only where the game has the mode
 UPSCALER_MODES = (KEEP, "ultra_quality", "quality", "balanced", "performance", "ultra_performance")
 QUALITIES = (KEEP, "lowest", "low", "medium", "high", "highest", "ultra")
+# as shown, weakest first: Borderlands 3 has Ultra and Badass (highest) above it, and with Ultra last the owner took it
+# for the top (2026-12-22). QUALITIES keeps highest before ultra: SOTTR's Highest is then listed once, as highest
+QUALITY_ORDER = (KEEP, "lowest", "low", "medium", "high", "ultra", "highest")
 
 LABELS = {KEEP: "Keep the game's own", "off": "Off", "on": "On", "dlss": "DLSS", "fsr": "FSR", "xess": "XeSS",
           "lowest": "Lowest", "low": "Low", "medium": "Medium", "high": "High", "highest": "Highest", "ultra": "Ultra",
@@ -380,7 +383,22 @@ def game_values(app_id, offered: Optional[Dict[str, list]], choice: str, candida
         if why in (None, NOT_SEEN, NO_SETTING):
             out.append(value)
             written.append(requested)
-    return out
+    return in_order(choice, out)
+
+
+def in_order(choice: str, values: List[str]) -> List[str]:
+    return sorted(values, key=QUALITY_ORDER.index) if choice == "quality" else values
+
+
+def quality_word(app_id, offered: Optional[Dict[str, list]], quality: str) -> str:
+    """The game's own name for a quality level (Borderlands 3: Badass for highest, Very Low for lowest), else the app's
+    (owner 2026-12-15, and 2026-12-22 for the phone page and the summary too)."""
+    try:
+        words = [v for v in plan_preset(app_id, GamePreset(quality=quality), dict(_fixed_values(app_id), **(offered or {})))[0]
+                 .values() if isinstance(v, str)]
+    except Exception:
+        words = []
+    return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", words[0]) if len(words) == 1 else LABELS.get(quality, quality)
 
 
 def missing(app_id, offered: Optional[Dict[str, list]], preset: GamePreset) -> List[str]:
@@ -405,7 +423,8 @@ def summary_lines(app_id, game_name: str, preset: GamePreset, offered: Optional[
         return [f"{game_name}: settings cannot be set ({problem or 'not supported by the app'}); "
                 f"the game's own are used."]
     requested, skipped = plan_preset(app_id, preset, offered)
-    done = [f"{CHOICE_NAMES[c]} {LABELS.get(v, v)}" for c, v in preset.chosen().items() if c not in skipped]
+    done = [f"{CHOICE_NAMES[c]} {quality_word(app_id, offered, v) if c == 'quality' else LABELS.get(v, v)}"
+            for c, v in preset.chosen().items() if c not in skipped]
     lines = [f"{game_name}: " + (", ".join(done) if done else "nothing from this preset can be set") + "."]
     for choice, why in skipped.items():
         lines.append(f"    not set: {CHOICE_NAMES[choice]} {LABELS.get(preset.chosen()[choice], preset.chosen()[choice])}"
@@ -533,7 +552,7 @@ def page_choices(gpu: str) -> dict:
             "upscalers": [list(p) for p in choice_labels(ups, best if best in ups else None)],
             "frame_gens": {u: [list(p) for p in choice_labels(gens(u), "x2" if "x2" in gens(u) else None)]
                            for u in ups},
-            "qualities": [[q, LABELS[q]] for q in QUALITIES[1:]] + [[KEEP, "Keep the game's own"]],
+            "qualities": [[q, LABELS[q]] for q in QUALITY_ORDER[1:]] + [[KEEP, "Keep the game's own"]],
             "resolutions": [[r, r] for r in RESOLUTIONS[1:]] + [[KEEP, "Keep the game's own"]],
             "ray_tracing": [["off", "Off"], ["on", "On"], [KEEP, "Keep the game's own"]]}
 
@@ -546,7 +565,9 @@ def page_game_lists(app_id, offered: Optional[Dict[str, list]], screens=None) ->
 
     def pairs(choice, candidates):
         found = game_values(app_id, offered, choice, candidates)
-        return [] if found is None else [[v, LABELS.get(v, v)] for v in found] + keep
+        if found is None:
+            return []
+        return [[v, quality_word(app_id, offered, v) if choice == "quality" else LABELS.get(v, v)] for v in found] + keep
     res = [r for r in resolutions_offered([offered] if offered else [])[1:] if refusal(r, screens) is None]
     return {"qualities": pairs("quality", QUALITIES[1:]), "ray_tracing": pairs("ray_tracing", RAY_TRACING[1:]),
             "upscaler_modes": pairs("upscaler_mode", UPSCALER_MODES[1:]), "resolutions": pairs("resolution", res),

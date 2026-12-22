@@ -248,7 +248,7 @@ class PresetBox(QGroupBox):
         if all(f is None for f in found):
             return None
         have = {v for f in found if f for v in f}
-        return [c for c in candidates if c in have]
+        return presets.in_order(choice, [c for c in candidates if c in have])
 
     def _upscalers(self, with_frame_gen: bool) -> List[str]:
         out = presets.upscalers_for(self.gpu) if self.gpu else ["dlss", "fsr", "xess"]
@@ -329,15 +329,7 @@ class PresetBox(QGroupBox):
         """On a game's card, the game's own name for the level (BL3's Badass), else the app's (owner 2026-12-15)."""
         if self.page and len(self.games) == 1:
             app_id = self.games[0][0]
-            offered = (self.offered.get(app_id) or (None, None))[0]
-            if offered is not None:
-                try:
-                    words = [v for v in presets.plan_preset(app_id, presets.GamePreset(quality=quality),
-                                                            offered)[0].values() if isinstance(v, str)]
-                except Exception:
-                    words = []
-                if len(words) == 1:
-                    return words[0]
+            return presets.quality_word(app_id, (self.offered.get(app_id) or (None, None))[0], quality)
         return presets.LABELS[quality]
 
     def _read(self) -> "presets.GamePreset":

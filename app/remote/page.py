@@ -326,8 +326,11 @@ function gameLists() {
   }
   const merge = (key) => {
     const seen = new Map();
-    for (const l of per) for (const [v, t] of l[key]) if (v !== "keep" && !seen.has(v)) seen.set(v, t);
+    // several games with their own names for one level (Badass, Highest): the common name
+    for (const l of per) for (const [v, t] of l[key]) if (v !== "keep")
+      seen.set(v, !seen.has(v) || seen.get(v) === t ? t : (G[key].find((p) => p[0] === v) || [v, t])[1]);
     const out = [...seen];
+    if (key === "qualities") { const at = G.qualities.map((p) => p[0]); out.sort((a, b) => at.indexOf(a[0]) - at.indexOf(b[0])); }
     if (key === "resolutions") out.sort((a, b) => a[0].split("x").reduce((x, y) => x * y) - b[0].split("x").reduce((x, y) => x * y));
     return out.length ? out.concat([["keep", "Keep the game's own"]]) : [];
   };

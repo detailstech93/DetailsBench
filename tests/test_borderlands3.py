@@ -340,3 +340,15 @@ def test_a_resolution_the_screen_offers_is_written_in_fullscreen_and_the_screen_
     assert wrong_screen(forced, SimpleNamespace(display_mode="1280x720 at 60 Hz")) is None
     assert "1920x1080 at 60 Hz" in wrong_screen(forced, SimpleNamespace(display_mode="1920x1080 at 60 Hz"))
     assert wrong_screen(forced, SimpleNamespace(display_mode=None)) is None
+
+
+def test_its_quality_names_are_the_games_own_and_badass_is_last():
+    """Owner 2026-12-22: the lists ended with Ultra (Badass before it), so a run at Ultra was started as the top."""
+    from app.games import presets
+    names = ["Very Low", "Low", "Medium", "High", "Ultra", "Badass"]
+    assert [t for _, t in presets.page_game_lists(397540, None)["qualities"]][:-1] == names      # the phone page
+    lines = presets.summary_lines(397540, "Borderlands 3", presets.GamePreset(quality="highest"),
+                                  {"preset": ["VeryLow", "Low", "Medium", "High", "Ultra", "Badass"]})
+    assert "Quality Badass" in lines[0]
+    assert [v for v, _ in presets.page_game_lists(750920, None)["qualities"]] == [
+        "lowest", "low", "medium", "high", "highest", presets.KEEP]                            # SOTTR: as it was

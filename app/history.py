@@ -103,7 +103,23 @@ def _side(runs: List[Mapping], manifest, is_test: bool) -> dict:
     versions = {r.get("benchmark_version") for r in runs if r.get("benchmark_version")}
     return {"summary": summarize_runs(runs, include_test=is_test),
             "version": versions.pop() if len(versions) == 1 else None, "manifest": manifest, "is_test": is_test,
-            "speculative": speculative(runs)}
+            "speculative": speculative(runs), "noted": noted_settings(runs)}
+
+
+def noted_settings(runs: List[Mapping]) -> Optional[Dict[str, str]]:
+    """A game's settings from its run's note ("Settings used: Upscaler: DLSS, ...; Forced: frame_gen DLSS x3, ..."):
+    Cyberpunk's manifest has none, and its 3x frame generation was compared with 2x (owner's PC, 2026-12-22)."""
+    note = next((str(r.get("note")) for r in runs if r.get("status") == "completed" and not r.get("is_warmup")
+                 and "Settings used: " in str(r.get("note"))), "")
+    out = {}
+    for part in note.split("; "):
+        kind, _, text = part.partition(": ")
+        if kind in ("Settings used", "Forced"):
+            for item in text.split(", "):
+                name, sep, value = item.partition(": " if kind == "Settings used" else " ")
+                if sep and name != "Game version":          # the version is compared on its own
+                    out[name] = value
+    return out or None
 
 
 SPECULATIVE = re.compile(r"Speculative: ([^;]+)")
@@ -182,13 +198,16 @@ def _show(value) -> str:
     return "-" if value is None else str(value)
 
 
-def game_settings_issue(name: str, before: Optional[Mapping], now: Optional[Mapping]) -> Optional[dict]:
+def game_settings_issue(name: str, before: Optional[Mapping], now: Optional[Mapping], noted_before=None,
+                        noted_now=None) -> Optional[dict]:
     """A game's FPS depends on every setting (DLSS / FSR, frame generation, ray or path tracing, preset,
     resolution...): any difference makes the scores not comparable and is named; unknown settings are a warning.
     A setting known on one side only is named as unknown (owner, 2026-10-19)."""
     if not _is_game(name, before, now):
         return None
     a, b = effective_game_settings(before), effective_game_settings(now)
+    if a is None and b is None:
+        a, b = noted_before, noted_now
     if a is None or b is None:
         return {"level": "warn", "code": "game_settings_unknown",
                 "message": "The game's settings are not known for both runs (DLSS, ray tracing, preset...): the "
@@ -308,10 +327,15 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         same = [e for e in found[name] if e["side"]["speculative"] == now_sides[name]["speculative"]]
         if name.startswith("llama_benchy") and same:     # only runs with the same MTP setting, when there are any
             found[name] = same
+        issues = {e["session_id"]: game_settings_issue(name, e["side"]["manifest"], manifest, e["side"]["noted"],
+                                                       now_sides[name]["noted"]) for e in found[name]}
+        same = [e for e in found[name] if (issues[e["session_id"]] or {}).get("level") != "block"]
+        if same:                    # a game: only its sessions with these settings, when there are any (RDR2 with
+            found[name] = same      # DLSS had its earlier range from the runs without it too, 2026-12-22)
         latest = found[name][0]
         before = latest.pop("side")
         result = compare_benchmark(name, before, now_sides[name])
-        for issue in [i for i in (game_settings_issue(name, before["manifest"], manifest),
+        for issue in [i for i in (issues[latest["session_id"]],
                                   speculative_issue(name, before, now_sides[name])) if i]:
             result["issues"].append(issue)
             if issue["level"] == "block":

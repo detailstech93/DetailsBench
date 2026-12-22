@@ -1379,3 +1379,14 @@ def test_the_rest_check_keeps_the_marks_of_the_tests_in_line(qapp):
     page.waiting = lambda: {"b": "queued"}
     resting(SimpleNamespace(status_label=None, tests_page=page), ["a"])(30)
     assert page.marks == {"a": "running", "b": "queued"}
+
+
+def test_the_borderlands_card_lists_the_games_names_in_order(qapp):
+    """Owner 2026-12-22: Badass is the top and comes last."""
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import PresetBox
+    box = PresetBox([("397540", "Borderlands 3")], {"397540": (
+        {"preset": ["VeryLow", "Low", "Medium", "High", "Ultra", "Badass"]}, None)}, GamePreset(), page=True)
+    combo = box.combos["quality"]
+    assert [combo.itemText(i) for i in range(combo.count())][:6] == [
+        "Very Low", "Low", "Medium", "High", "Ultra", "Badass"]
