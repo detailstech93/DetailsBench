@@ -1207,6 +1207,38 @@ def test_stop_works_during_the_rest_check():
     assert rest_done(window) is False          # a later check starts clean
 
 
+def test_stop_works_during_the_rest_check_after_the_sensors_started():
+    """Owner 2026-12-22: LibreHardwareMonitor started first, so the screen already followed the run; Stop read
+    "Stopping..." and the check went on. The emergency stop (Ctrl+Shift+X) ends the check too."""
+    import pytest
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    from app.ui.main_window import MainWindow
+    from app.ui.tests_page import RestStopped, RunState, TestsPage, rest_done, resting
+    QApplication.instance() or QApplication([])
+    page = TestsPage()
+    window = SimpleNamespace(tests_page=page, status_label=QLabel())
+    idle = SimpleNamespace(is_running=lambda: False, emergency_stop=lambda: None)
+    window.automation_panel = window.frame_panel = idle
+    for stop in (page.stop_btn.click, lambda: MainWindow.emergency_stop_all(window)):
+        page.watch(lambda: RunState(True, 0, None, "Preparing the temperature sensors"), lambda: None)
+        tick = resting(window, [])
+        tick(30)
+        stop()
+        with pytest.raises(RestStopped):
+            tick(29)
+        assert rest_done(window) is True
+        page.get_state = RunState
+        page.refresh_progress()                 # not started: the screen is free again
+        assert not page.busy and page.stop_btn.text() == "Stop"
+    page.watch(lambda: RunState(True, 0, 3, "run 1"), lambda: None)
+    page.stop_btn.click()                       # Stop in a run itself
+    page.get_state = RunState
+    page.refresh_progress()
+    resting(window, [])(30)                     # the next run's check starts clean
+    assert rest_done(window) is False
+
+
 def test_the_bar_counts_the_rest_check_not_the_last_runs_end():
     """Owner 2026-12-15 (BC-250): a new run's rest check showed the last run's full bar."""
     from types import SimpleNamespace

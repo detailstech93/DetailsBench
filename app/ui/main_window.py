@@ -1383,6 +1383,8 @@ class MainWindow(QMainWindow):
     def emergency_stop_all(self):
         from app.ui import shutdown_after
         shutdown_after.cancel_pending()        # an emergency stop always keeps the computer on
+        if self.tests_page.busy and not (self.automation_panel.is_running() or self.frame_panel.is_running()):
+            self.tests_page.rest_stop = True   # the rest check before a run ends too (owner 2026-12-22)
         self.automation_panel.emergency_stop()
         self.frame_panel.emergency_stop()
 

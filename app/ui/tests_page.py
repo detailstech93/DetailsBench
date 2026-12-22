@@ -933,6 +933,7 @@ class TestsPage(QWidget):
         """Follow a run started from this screen until it ends (skip: the Skip button of a plan of several tests,
         or of downloads in line: skip_what "download" names it so)."""
         self.get_state, self.stop_fn, self.skip_fn = get_state, stop, skip
+        self.rest_stop = False              # a Stop of the run before is not this one's
         self.skip_what = skip_what
         self.skip_btn.setText(f"Skip this {skip_what}")
         self.skip_btn.setToolTip(SKIP_TIPS[skip_what])
@@ -997,8 +998,10 @@ class TestsPage(QWidget):
         self.stop_btn.setEnabled(False)
         self.skip_btn.setEnabled(False)
         self.stop_btn.setText("Stopping...")
+        # the rest check's next second ends it (tests_page.resting). Always said: with the sensors started first the
+        # screen already follows the run, and Stop did nothing (owner 2026-12-22)
+        self.rest_stop = True
         if getattr(self, "rest_locked", False):
-            self.rest_stop = True           # the rest check's next second ends it (tests_page.resting)
             return
         self.stop_fn()
 
@@ -1021,6 +1024,8 @@ class TestsPage(QWidget):
 
     def set_busy(self, busy: bool):
         self.busy = busy
+        if not busy:
+            self.rest_stop = False
         for widget in (self.all_btn, self.missing_btn, self.clear_btn, self.rescan_btn):
             widget.setEnabled(not busy)
         self.rescan_btn.setEnabled(not busy and not self.scanning)
