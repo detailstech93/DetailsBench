@@ -5,13 +5,15 @@ the worst first, with at most three short reasons.
   runs is forgiven when the runs themselves were measured quiet), not slowed by heat.
 - Use with care: runs differ over the limit; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
-  ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on.
+  ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on; a game held by a frame
+  limit (the score is the limit, not the PC).
 - Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
 - No result: no measured run completed.
 A power limit is information only (SPEC asks to disclose power management, it does not make a result invalid; the
 sustained limit is set by the PC's cooling). A stress test keeps its own verdict (stable at 97 %, as UL's 3DMark).
 """
 
+import statistics
 from typing import List, Mapping
 
 TRUSTED, CARE, AGAIN, NONE = "trusted", "care", "again", "none"
@@ -25,6 +27,27 @@ HEAT_KEYS = {"cpu": ("tel_cpu_at_heat_limit_avg", "CPU"), "gpu": ("tel_gpu0_limi
 def _value(run: Mapping, key: str):
     v = ((run.get("metrics") or {}).get(key) or {}).get("value")
     return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+
+
+# owner 2026-12-22, God of War flat at 160 FPS. Over all 270 stored game runs: its 5 runs had 97-100 % of their seconds
+# within 0.5 % of the middle one, every other run at most 78 % (that one with the graphics card 99 % busy)
+FLAT, FLAT_SHARE, FULL_LOAD = 0.005, 0.9, 97
+
+
+def frame_limit(runs: List[Mapping]):
+    """The FPS a frame limit held these completed runs of a game at, or None. Flat in every run, second by second, and
+    the graphics card not full: a scene that stands still can be flat on a full card too."""
+    held = []
+    for r in runs:
+        points = (((r.get("series") or {}).get("fps") or {}).get("points")) or []
+        fps = [p[1] for p in points if isinstance(p[1], (int, float))]
+        if len(fps) < 20 or (_value(r, "tel_gpu0_load_avg") or 0) >= FULL_LOAD:
+            return None
+        middle = statistics.median(fps)
+        if middle <= 0 or sum(abs(x - middle) <= FLAT * middle for x in fps) < FLAT_SHARE * len(fps):
+            return None
+        held.append(middle)
+    return statistics.median(held) if held and max(held) - min(held) <= 2 * FLAT * max(held) else None
 
 
 def power(export: Mapping, name: str) -> dict:
@@ -81,6 +104,9 @@ def verdict(export: Mapping, name: str) -> dict:
         return {"level": level, "text": word[0].upper() + word[1:], "reasons": [] if level == TRUSTED else [word]}
     busy = busy_runs(export, name)
     reasons: List[str] = [f"other programs were using {busy_what(busy)}"] if busy else []
+    limit = frame_limit(done) if kind == "game" else None
+    if limit:
+        reasons.append(f"a frame limit held it at {limit:.0f} FPS")
     cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")
     if isinstance(cv, (int, float)) and cv > CV_LIMIT_PERCENT:
         reasons.append(f"runs differ {cv:.1f}%")

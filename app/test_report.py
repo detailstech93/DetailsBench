@@ -313,8 +313,15 @@ def _busy(run: Mapping, part: str) -> dict:
 
 def _why(t: _Test) -> str:
     """Per tested part: what held it back, in one or two short lines (owner: short, one fact per line)."""
+    from app.trust import frame_limit
     parts = [p for p in TEST_PARTS_SHOWN.get(t.kind, ["cpu"]) if p in PART_KEYS]
     lines = []
+    held = frame_limit(t.done) if t.kind == "game" else None
+    if held:
+        lines.append(f'<p class="why">• The FPS stayed at {held:.0f} in every run: this looks like a frame limit, so the '
+                     "PC may be faster.</p>"
+                     '<p class="why">• Places to look: the game&#39;s settings (FPS limit, VSync), the graphics '
+                     "driver, a frame limiter program.</p>")
     best = max((r["score"] for r in t.done), default=None) if not t.lower else \
         min((r["score"] for r in t.done), default=None)
     for n, part in enumerate(parts):
@@ -360,7 +367,7 @@ def _why(t: _Test) -> str:
                 what.append(f"{statistics.mean(watts):.0f} W")
             if temps:
                 what.append(f"hottest {max(temps):.0f} °C")
-            limit = ("at its power limit" if len(capped) == len(steady) else "no limit") if part != "drive" \
+            limit = "not the limit here" if held and part == "gpu" else ("at its power limit" if len(capped) == len(steady) else "no limit") if part != "drive" \
                 else "no heat limit"
             head = f"{who}{' (' + name + ')' if odd and len(parts) > 1 else ''}"
             lines.append(f'<p class="why">✓ {head}: {limit}{" (" + ", ".join(what) + ")" if what else ""}.</p>')

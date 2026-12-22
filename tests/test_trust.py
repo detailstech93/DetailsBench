@@ -104,3 +104,27 @@ def test_power_html_colors_source_and_mode():
     assert '#dc2626">battery<' in mixed and '#16a34a">charger<' in mixed and '#d97706">Power saving<' in mixed
     assert power_html("Balanced performance") == '<b style="color:#2563eb">Balanced performance</b>'
     assert power_html("a < b") == "a &lt; b"
+
+
+def test_a_game_held_by_a_frame_limit_is_said():
+    """Owner 2026-12-22: God of War stood at 160 FPS for 7 minutes and the report said "GPU: at its power limit"."""
+    from app.test_report import render_test_report
+
+    def game(i, fps, load=80):
+        return dict(run(i, score=160.0, kind="game"), unit="FPS", series={"fps": {"unit": "FPS", "points": [
+            [s + 1, v] for s, v in enumerate(fps)]}}, metrics={
+                "tel_gpu0_load_avg": {"value": load}, "tel_gpu0_power_avg": {"value": 166.0, "unit": "W"},
+                "tel_gpu0_limit_power_avg": {"value": 1.0}})
+    flat = [160.0, 159.9, 160.1] * 19 + [158.2, 158.0]
+    held = export([game(i, flat) for i in (1, 2, 3)])
+    assert verdict(held, "t")["text"] == "Use with care: a frame limit held it at 160 FPS"
+    page = render_test_report(held)
+    assert "The FPS stayed at 160 in every run" in page and "GPU: not the limit here (166 W)" in page
+    moving = [160.0 + (s % 9 - 4) for s in range(59)]              # a game's own benchmark
+    for other in ([game(i, moving) for i in (1, 2, 3)],
+                  [game(i, flat, load=99) for i in (1, 2, 3)],      # a still scene on a full card
+                  [game(1, flat), game(2, flat), game(3, moving)]):
+        e = export(other)
+        assert verdict(e, "t")["level"] == TRUSTED
+        page = render_test_report(e)
+        assert "frame limit" not in page and "GPU: at its power limit (166 W)" in page
