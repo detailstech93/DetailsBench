@@ -82,6 +82,7 @@ MIN_SCENE_SECONDS = 5.0    # a stretch between fades shorter than this is part o
 RESULTS_SECONDS = 3.0      # the results screen shows this long at least; a fast frame later is the game closing
                            # (laptop 2026-11-16: 9-17 s of it, then one fast frame 0.2 s before the end)
 HITCH_SPEED = 3.0          # a frame this many times the scenes' own is the last scene's load (laptop: 62-83 ms)
+HITCH_GAP_SECONDS = 1.0    # hitches closer than this are one load
 
 
 def faded_scenes(frametimes_ms: List[float], after: float, scenes: int, look_seconds: float = 270.0,
@@ -150,12 +151,16 @@ def faded_scenes(frametimes_ms: List[float], after: float, scenes: int, look_sec
     first = next(i for i, end in enumerate(ends) if end - frametimes_ms[i] / 1000.0 >= found[-1][1] - 1e-9)
     if len(found) > 1:
         fade = next((p for p in fades if p[1] > found[-2][1]), None)
+        # its last hitch (hitches within a second are one): this PC 2026-12-22, a lone 41 ms frame 9 s before the
+        # load took 9 s of the fade into the scene (91.09 FPS for the game's 93.40, the run was refused)
+        hitch = None
         for i, (ms, end) in enumerate(zip(frametimes_ms, ends)):
             if fade is None or end - ms / 1000.0 > found[-1][1] + 1.0:
                 break
             if end > fade[1] and ms >= HITCH_SPEED * typical:
-                first = i
-                break
+                if hitch is None or end - hitch > HITCH_GAP_SECONDS:
+                    first = i
+                hitch = end
     # the cut to the results screen: the first fast frames over last_seconds in, with the results screen after
     # (laptop 2026-11-16: lone ones up to 129 s in, the cut 132-136 s; a fast frame 0.2 s before the end is closing)
     last, was_fast, begin = [], False, ends[first] - frametimes_ms[first] / 1000.0

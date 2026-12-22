@@ -286,6 +286,18 @@ def test_with_dlss_the_last_scene_begins_at_its_load_hitch_and_keeps_its_fast_st
     assert faded_scenes(frames, 0.0, 5, last_seconds=135) is None            # the cut is under 135 s in
 
 
+def test_a_lone_slow_frame_in_the_fade_is_not_the_last_scenes_load():
+    """Owner's PC (RTX 5090, DLSS Quality) 2026-12-22, session 212 run 3: a 41 ms frame 9 s before the last scene's
+    load began the scene in its fade (120 FPS): 91.09 FPS for the game's 93.40 and the run was refused."""
+    from app.frames.segments import faded_scenes
+    fade = [0.4, 16.2] * 300                                                 # 5 s
+    scene = [12.0] * 2080                                                    # 25 s
+    last = [67.0, 77.0, 71.0] + [10.7] * 12400                               # its load, 133 s at 93 FPS
+    frames = [20.0] * 500 + fade + scene + fade + scene + fade + scene + fade + scene + fade + [41.0] + fade * 2 + last
+    frames += [1.0, 1.0] + [16.0] * 600                                      # the cut, the results screen
+    assert faded_scenes(frames, 0.0, 5, last_seconds=130)[0][-1] == last
+
+
 def test_a_misread_game_average_far_from_the_measured_scene_is_left_out():
     """BC-250 2026-12-15: RDR2's 42.2838 was read from its screen as 442.28 and stored as the game's own average."""
     from app.frames.game_benchmark import GameBenchmark
