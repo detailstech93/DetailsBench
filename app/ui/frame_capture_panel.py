@@ -394,6 +394,7 @@ class FrameCapturePanel(QGroupBox):
         self.last_session_id: Optional[int] = None
         self.last_summary = None
         self.on_game_finished: Optional[Callable[[Optional[int], object], None]] = None   # set by the Tests screen
+        self.on_own_game: Optional[Callable[[Optional[int], object], None]] = None   # a game started from this panel
         self.games = games
         self._after_tool: Optional[Callable[[], object]] = None
         self.benchmark_factory = None                    # tests swap in a fake GameBenchmark
@@ -1400,3 +1401,5 @@ class FrameCapturePanel(QGroupBox):
         if self.on_game_finished is not None and isinstance(self.worker, GameBenchmarkWorker):
             callback, self.on_game_finished = self.on_game_finished, None      # one game, one callback
             callback(self.last_session_id, summary)
+        elif self.on_own_game is not None and isinstance(self.worker, GameBenchmarkWorker):
+            self.on_own_game(self.last_session_id, summary)

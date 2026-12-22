@@ -199,3 +199,19 @@ def test_the_games_own_numbers_are_read_from_its_report(tmp_path):
         "avg": 129.0, "min": 109.0, "max": 175.0, "cut": 2.0}
     assert game_own_result(2369390, 4102444800, env={"PCBM_DOCUMENTS": str(tmp_path)}) is None
     assert game_own_result(750920, 0, env={}) is None               # a game whose report the app cannot read
+
+
+def test_the_written_report_shows_the_scene_of_a_game_without_a_benchmark(tmp_path):
+    from app.test_report import render_test_report
+    shot = tmp_path / "scene.png"
+    shot.write_bytes(b"\x89PNG\r\n\x1a\n" + b"0" * 10)
+    unread = "not read (the app reads this game's settings file only for the games it can set)"
+    run = {"benchmark_name": "frames_gow", "benchmark_type": "game", "status": "completed", "score": 160.0, "unit": "FPS",
+           "run_index": 1, "is_warmup": False, "is_test": False, "metrics": {},
+           "note": f"Scene: a still scene, keyboard and mouse not touched, 60 s per run after the first 120 s; "
+                   f"Scene shot: {shot}; Settings used: Resolution: {unread}, Upscaler: {unread}, Ray tracing: {unread}"}
+    page = render_test_report({"session": {"id": 1, "name": "s"}, "runs": [run], "summaries": {}, "metric_summaries": {},
+                               "manifest": {"benchmarks": [{"name": "frames_gow", "display_name": "God of War"}]}})
+    assert "one scene, not the whole game" in page and "Measured in a still scene" in page
+    assert "background-image:url(data:image/png;base64," in page
+    assert 'class="sub game"' not in page and "<td>not read (" in page      # in the table, not under the title

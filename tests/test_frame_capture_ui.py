@@ -421,9 +421,12 @@ def test_benchmark_game_lists_installed_games_and_stores_every_window(qapp, pane
     assert [p.game_combo.itemData(i)["app_id"] for i in range(p.game_combo.count())] == ["123"]
     seen = []
     p.benchmark_factory = fake_benchmark(seen=seen)
+    own = []
+    p.on_own_game = lambda sid, summary: own.append((sid, len(summary.records)))
     assert p.benchmark_game() is True
     p.worker.wait(10000)
     qapp.processEvents()
+    assert own == [(p.last_session_id, 2)]              # started here, not from the Tests screen: its report too
     assert "ONE UAC prompt" in p.asked[0] and "steam://rungameid/123" in p.asked[0]
     assert "closes the game" in p.asked[0] and "never Steam" in p.asked[0]
     spec, _ = seen[0]

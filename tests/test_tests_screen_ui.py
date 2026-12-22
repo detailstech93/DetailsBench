@@ -1423,6 +1423,7 @@ def test_closing_during_a_game_run_waits_until_the_files_are_back(qapp, tmp_path
     assert w.close() is False and time.monotonic() - began < 0.5       # the window does not hang
     assert w.isVisible() and run.stop_event.is_set() and not run.files_back
     assert "saves back" in w._closing_box.labelText() and w._closing_box.isVisible()
+    assert w.frame_panel.on_own_game is None                           # no report opens while closing
     assert w.frame_panel.on_game_finished is None                      # nothing of a line starts after it
     while w.isVisible() and time.monotonic() - began < 8:
         qapp.processEvents()

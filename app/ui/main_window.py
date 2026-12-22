@@ -1337,6 +1337,8 @@ class MainWindow(QMainWindow):
             self.db, self.selected_profile,
             lambda: self.environment_profile.to_dict() if self.environment_profile else None,
             on_session_changed=self.refresh_history_screen, parent=tab, games=self.steam_games)
+        from app.ui.run_tests import game_report    # "Measure any game" gets its report too (owner's God of War, 2026-12-22)
+        self.frame_panel.on_own_game = lambda sid, summary: game_report(self, sid, summary)
         layout.addWidget(self.frame_panel)
 
         # One emergency-stop shortcut for every automated section (two equal shortcuts would both be ambiguous)
@@ -1581,7 +1583,7 @@ class MainWindow(QMainWindow):
             logger.info("Closing: a test is running; stopping it first")
             # the line ends here: no next game, no report opened, no shutdown of the computer
             self.run_line = []
-            self.frame_panel.on_game_finished = None
+            self.frame_panel.on_game_finished = self.frame_panel.on_own_game = None
             self.automation_panel.on_plan_finished = None
             self.automation_panel.on_failures = None
             from PySide6.QtWidgets import QProgressDialog

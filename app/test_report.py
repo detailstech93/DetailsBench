@@ -881,7 +881,8 @@ def _metric_avg(t: _Test, key: str):
 
 def _game_header(t: _Test) -> str:
     """The card with the tested settings in one line under the name, and the frame numbers as tiles."""
-    s = dict(_game_settings_list(t))
+    # a game whose settings file the app cannot read: "not read" stays in the settings table, out of the title
+    s = {k: v for k, v in _game_settings_list(t) if not v.startswith("not read")}
     rt = s.get("Ray tracing")
     pick = [s.get("Resolution", "").replace("x", "×"), s.get("Quality preset") or s.get("Preset"),
             f"Ray tracing {rt}" if rt and rt not in ("0", "Off", "not in the game's file") else "",
@@ -956,6 +957,21 @@ def _game_shots(t: _Test) -> str:
                       f"<span>Run {esc(n)}</span></div>" for n, (mime, data) in shots) + "</div></div></details>")
 
 
+def _game_scene(t: _Test) -> str:
+    """A game with no benchmark of its own: what was measured, its picture, and that it is one scene (it was only in
+    the session's older report; owner's God of War run 2026-12-22 had none)."""
+    parts = _game_notes(t)
+    if not parts.get("Scene"):
+        return ""
+    shot = _small_jpeg(parts.get("Scene shot"))
+    return ('<details open><summary>Scene <span class="r">one scene, not the whole game</span></summary><div class="in">'
+            + (f'<div class="shots"><div class="shot" tabindex="0" style="background-image:url(data:{shot[0]};base64,'
+               f'{shot[1]})"><span>Just before the counted runs</span></div></div>' if shot else "")
+            + f'<p class="line">Measured in {esc(parts["Scene"])}.</p>'
+              '<p class="line sub">Other places in the game can run faster or slower. Compare only results of the same '
+              "scene.</p></div></details>")
+
+
 def _game_lows(t: _Test) -> str:
     """Every run's 1% and 0.1% low (owner 2026-12-07: to see them per run)."""
     def cell(r, key):
@@ -988,7 +1004,7 @@ def render_test_report(export: Mapping) -> str:
     session = export.get("session") or {}
     if t.kind == "game":            # a game (owner's mock-up, 2026-12-07)
         body = (_game_header(t) + _why(t) + _runs(t) + _efficiency(t) + _charts(t).replace('class="tchart"', 'class="tchart wide"', 1)
-                + _game_settings(t) + _pc(t) + _game_shots(t) + _game_lows(t)
+                + _game_scene(t) + _game_settings(t) + _pc(t) + _game_shots(t) + _game_lows(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
     elif t.kind == "stress" and t.done:      # its own layout (owner's mock-up, 2026-12-07)
         from app.stress_report import render_body
