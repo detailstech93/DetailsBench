@@ -348,7 +348,8 @@ def test_its_quality_names_are_the_games_own_and_badass_is_last():
     names = ["Very Low", "Low", "Medium", "High", "Ultra", "Badass"]
     assert [t for _, t in presets.page_game_lists(397540, None)["qualities"]][:-1] == names      # the phone page
     lines = presets.summary_lines(397540, "Borderlands 3", presets.GamePreset(quality="highest"),
-                                  {"preset": ["VeryLow", "Low", "Medium", "High", "Ultra", "Badass"]})
+                                  {"resolution_scale": ["Scale_100"], "fps_limit": ["Unlimited"],
+                                   "preset": ["VeryLow", "Low", "Medium", "High", "Ultra", "Badass"]})
     assert "Quality Badass" in lines[0]
     assert [v for v, _ in presets.page_game_lists(750920, None)["qualities"]] == [
         "lowest", "low", "medium", "high", "highest", presets.KEEP]                            # SOTTR: as it was

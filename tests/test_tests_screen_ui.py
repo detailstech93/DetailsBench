@@ -1386,7 +1386,8 @@ def test_the_borderlands_card_lists_the_games_names_in_order(qapp):
     from app.games.presets import GamePreset
     from app.ui.run_tests import PresetBox
     box = PresetBox([("397540", "Borderlands 3")], {"397540": (
-        {"preset": ["VeryLow", "Low", "Medium", "High", "Ultra", "Badass"]}, None)}, GamePreset(), page=True)
+        {"resolution_scale": ["Scale_100"], "fps_limit": ["Unlimited"],        # as the real file has them
+         "preset": ["VeryLow", "Low", "Medium", "High", "Ultra", "Badass"]}, None)}, GamePreset(), page=True)
     combo = box.combos["quality"]
     assert [combo.itemText(i) for i in range(combo.count())][:6] == [
         "Very Low", "Low", "Medium", "High", "Ultra", "Badass"]

@@ -394,8 +394,9 @@ def quality_word(app_id, offered: Optional[Dict[str, list]], quality: str) -> st
     """The game's own name for a quality level (Borderlands 3: Badass for highest, Very Low for lowest), else the app's
     (owner 2026-12-15, and 2026-12-22 for the phone page and the summary too)."""
     try:
-        words = [v for v in plan_preset(app_id, GamePreset(quality=quality), dict(_fixed_values(app_id), **(offered or {})))[0]
-                 .values() if isinstance(v, str)]
+        planned = plan_preset(app_id, GamePreset(quality=quality), dict(_fixed_values(app_id), **(offered or {})))[0]
+        # only the quality's own setting: the plan also has the resolution scale and the frame limit
+        words = [planned[k] for k in GAME_TARGETS[str(app_id)]["quality"].keys if isinstance(planned.get(k), str)]
     except Exception:
         words = []
     return re.sub(r"(?<=[a-z])(?=[A-Z])", " ", words[0]) if len(words) == 1 else LABELS.get(quality, quality)
