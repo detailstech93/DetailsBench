@@ -67,7 +67,7 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     """Owner 2026-12-22: Results had lost the ray tracing and upscaling filters, and Cyberpunk's 429 FPS with DLSS
     and frame generation x4 read as the plain "Max (Ultra)". Devices, Compare and Rank say it and filter by it."""
     from types import SimpleNamespace
-    from PySide6.QtWidgets import QApplication, QLabel
+    from PySide6.QtWidgets import QApplication, QFrame, QLabel
     app = QApplication.instance() or QApplication([])      # kept: the page needs it
     from app.ui import results_page
     monkeypatch.setattr(results_page, "my_runs", lambda db: [])
@@ -78,10 +78,18 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     library = SimpleNamespace(results=[native, dlss], names={}, load=lambda: None, _unit=lambda: "none")
     page = results_page.ResultsPage(library, lambda: None)
     page.kind = "gpu"
-    assert page.filters.isHidden()              # My runs
+    assert not hasattr(page, "rt_filter")       # My runs: none
     texts = lambda n: [w.text() for w in page.stack.widget(n).widget().findChildren(QLabel) if w.parent()]
     page.show_view(1)
-    assert not page.filters.isHidden() and any("upscaler DLSS Quality" in t for t in texts(1))
+    assert any("upscaler DLSS Quality" in t for t in texts(1))
+    order = [page.views[1].itemAt(n) for n in range(page.views[1].count())]     # under the devices (owner 2026-12-22)
+    cards, row = (next(n for n, i in enumerate(order) if i.layout() and i.layout().indexOf(w) >= 0)
+                  for w in (page.device_cards[0], page.rt_filter))
+    assert cards < row and isinstance(order[row + 1].widget(), QFrame)          # right above the results
+    page.rt_filter.setCurrentIndex(page.rt_filter.findData("on"))               # the devices stay, whatever is left
+    assert len(page.device_cards) == 1 and page.rt_filter.currentData() == "on"
+    assert any("No result with the filters" in t for t in texts(1))
+    page.rt_filter.setCurrentIndex(page.rt_filter.findData(""))
     page.rank_by(compare._test_key(native))
     assert page.rank_rows[0][1].startswith("429") and any("upscaler DLSS Quality" in t for t in texts(3))
     page.up_filter.setCurrentIndex(page.up_filter.findData("off"))
