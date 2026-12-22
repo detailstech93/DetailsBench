@@ -207,7 +207,7 @@ class PresetBox(QGroupBox):
             label = grey(name) if page else QLabel(name + ":")
             if page:
                 label.setWordWrap(False)                # "Ray tracing" on one line
-                label.setFixedWidth(120)                # the lists start at one place in every card
+                label.setMinimumWidth(120)              # the lists start at one place in every card; a wide font gets more
                 # owner 2026-12-15: a long choice must not widen the card (cards of one width, no side scrollbar)
                 combo.setSizeAdjustPolicy(QComboBox.AdjustToMinimumContentsLengthWithIcon)
                 combo.setMinimumContentsLength(6)

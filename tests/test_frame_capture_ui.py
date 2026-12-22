@@ -785,7 +785,7 @@ def test_a_route_starts_after_the_skipped_seconds_and_runs_are_whole_passes(qapp
     p.settle_spin.setValue(120)
     seen = []
     p.benchmark_factory = fake_benchmark(seen=seen)
-    assert p.benchmark_game() is True
+    assert p.benchmark_game(ask_settings=False) is True                # DOOM has a settings window: it would wait for a click
     p.worker.wait(10000)
     qapp.processEvents()
     spec, _ = seen[0]

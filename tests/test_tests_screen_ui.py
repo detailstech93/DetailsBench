@@ -832,9 +832,10 @@ def test_a_games_card_gives_its_lists_the_whole_width(qapp):
     box.resize(440, 400)
     box.show()
     qapp.processEvents()
-    combo = box.combos["quality"]
-    assert combo.width() > 280
-    assert all(r.fontMetrics().horizontalAdvance(r.text()) <= 120 for r in box.rows.values())
+    names = [r for r in box.rows.values() if r.isVisible()]
+    # measured against this PC's own font: GitHub's Windows has none and draws every letter 12 px wide
+    assert names and all(120 <= r.width() and r.sizeHint().width() <= r.width() for r in names)      # none is cut
+    assert box.combos["quality"].width() > box.width() - max(r.width() for r in names) - 50          # all the rest
     box.close()
 
 
