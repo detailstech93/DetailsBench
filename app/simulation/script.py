@@ -609,6 +609,12 @@ class ScriptRun:
 
     def result_note(self) -> Optional[str]:
         parts = []
+        if self.script.get("steam_app"):        # the score is read from the game's own file: say so, like other games
+            own = ", ".join(f"{label} {self.values[k][0]:.1f}" for k, label in
+                            (("average_fps", "Average"), ("min_fps", "Minimum"), ("max_fps", "Maximum"))
+                            if k in self.values)
+            if own:
+                parts.append(f"Game's own result: {own} FPS")
         if self.settings_used:
             parts.append("Settings used: " + ", ".join(self.settings_used))
         if self.window is not None:

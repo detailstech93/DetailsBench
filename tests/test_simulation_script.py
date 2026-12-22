@@ -298,7 +298,8 @@ def test_game_frames_and_settings_used(tmp_path, monkeypatch):
     assert result.metrics["low_1pct_fps"] == (25.0, "FPS")          # the 10 slowest of 1000 frames: 40 ms
     assert result.metrics["low_01pct_fps"] == (25.0, "FPS")
     assert "rendered_fps" not in result.metrics                     # frame generation off: one kind of frame
-    assert result.note == ("Settings used: Resolution: 2560x1440, Preset: Ultra, Upscaler: DLSS, Frame generation: Off, "
+    assert result.note == ("Game's own result: Average 76.4, Minimum 65.5, Maximum 104.4 FPS; "
+                           "Settings used: Resolution: 2560x1440, Preset: Ultra, Upscaler: DLSS, Frame generation: Off, "
                            "Ray tracing: Off, Path tracing: Off, VSync: Off, Game version: 2.31")
     assert (out / "frames_b1_frames.csv").exists()
 
