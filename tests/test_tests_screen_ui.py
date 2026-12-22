@@ -213,6 +213,11 @@ def test_plan_state_waits_for_the_finished_signal():
     asked = SimpleNamespace(is_running=lambda: False, step=(0, 0, ""), lhm=SimpleNamespace(busy=lambda: False, active=lambda: False),
                             on_plan_finished=object(), asking=True)      # start question open after the sensors
     assert plan_state(asked, {}).running and asked.on_plan_finished is not None
+    # the sensors were started first (22 Dec 2026): their step is "active" until the run starts, the countdown shows
+    asked.lhm.active, asked.rest_left = (lambda: True), 12
+    assert plan_state(asked, {}).text == "Measuring the PC at rest before the run: 12 s left..."
+    asked.asking = False                               # still being started: the sensors' own line
+    assert plan_state(asked, {}).text.startswith("Preparing the temperature sensors")
 
 
 

@@ -781,13 +781,14 @@ def _plan_state(panel, result: dict) -> RunState:
         # the thread has ended but its "finished" signal is not delivered yet: the report comes next
         done, total, _ = panel.step
         return RunState(True, done, total, "Writing the report...")
-    if panel.lhm.active():
-        return RunState(True, 0, None, "Preparing the temperature sensors (LibreHardwareMonitor)...")
     if getattr(panel, "asking", False):
         # the start question comes after the sensors are ready; the screen polls while it is open
+        # owner 2026-12-22: before lhm.active(), true until the run starts: its line hid the 30 s countdown
         left = getattr(panel, "rest_left", None)
         return RunState(True, 0, None, f"Measuring the PC at rest before the run: {left} s left..." if left else
                         "Waiting for you to confirm the run...")
+    if panel.lhm.active():
+        return RunState(True, 0, None, "Preparing the temperature sensors (LibreHardwareMonitor)...")
     panel.on_plan_finished = None          # it never started: a later plan must not open this report
     return RunState(False, 0, None, "Not started.")
 
