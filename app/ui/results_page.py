@@ -683,7 +683,7 @@ class ResultsPage(QWidget):
             rows.addWidget(_label(newest["date"][:10], "sub"), n, 2)
             pkg = by_id.get(newest["package_id"])
             if pkg is not None and not newest["stress"]:
-                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg), o=games.option_set(pkg):
+                rows.addWidget(_link("Rank ›", lambda checked=False, k=compare.rank_key(pkg), o=games.option_set(pkg):
                                      self.rank_by(k, o)),
                                n, 3)
             shown = []                          # owner 2026-12-08: a click opens a window of its results and runs
@@ -802,7 +802,7 @@ class ResultsPage(QWidget):
             return col.addStretch(1)
         both = [r for r in result["rows"] if r["all"]]
         one = [r for r in result["rows"] if not r["all"]]
-        col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
+        col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran. "
                              f"Bars: % of the faster one.", "sub"))
         for row in both:
             card = look.mark(QFrame(), "card")
@@ -823,6 +823,7 @@ class ResultsPage(QWidget):
                 color = BAR_COLORS[self.chosen.index(left[n - 1])]      # as on its chip above
                 who = QLabel(name)
                 who.setStyleSheet(f"color: {color if n == 1 else PAPER};")
+                who.setWordWrap(True)          # a long name was cut
                 who.setFixedWidth(240)
                 grid.addWidget(who, n, 0)
                 grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else ""), n, 1)
@@ -879,7 +880,7 @@ class ResultsPage(QWidget):
         """The ranking of a test; a game's, on these options (else native without ray tracing)."""
         self.rank_key, self.rank_options = tuple(key), options
         from app.library import compare
-        self.games = any(_is_game(p) for p in self._results() if compare._test_key(p) == self.rank_key[:3])
+        self.games = any(_is_game(p) for p in self._results() if compare.rank_key(p) == self.rank_key[:3])
         self.show_view(3)
 
     def fill_rank(self):
@@ -899,10 +900,10 @@ class ResultsPage(QWidget):
         # the pills: the tests this PC ran, then the ones most parts ran (four at most)
         ran = {}
         for p in compare.power(results):
-            k = compare._test_key(p)
+            k = compare.rank_key(p)
             if k in labels:
                 ran.setdefault(k, set()).add(p["attribution"]["part_key"])
-        ours = {compare._test_key(p) for p in results if p["attribution"]["part_key"] in mine}
+        ours = {compare.rank_key(p) for p in results if p["attribution"]["part_key"] in mine}
         pills = sorted(ran, key=lambda k: (k not in ours, -len(ran[k]), labels[k].lower()))[:3]
         if self.rank_key not in labels:
             self.rank_key = pills[0] if pills else None
