@@ -67,6 +67,7 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     """Owner 2026-12-22: Results had lost the ray tracing and upscaling filters, and Cyberpunk's 429 FPS with DLSS
     and frame generation x4 read as the plain "Max (Ultra)". Devices, Compare and Rank say it and filter by it."""
     from types import SimpleNamespace
+    from PySide6.QtCore import QEvent
     from PySide6.QtWidgets import QApplication, QFrame, QLabel
     app = QApplication.instance() or QApplication([])      # kept: the page needs it
     from app.ui import results_page
@@ -75,12 +76,20 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     dlss, = _pkgs("DLSS Quality", "Off", when="2026-11-14T10:00:00")
     native["package_id"], dlss["package_id"] = "native", "dlss"
     native["result"]["mean"], dlss["result"]["mean"] = 144.0, 429.0
-    library = SimpleNamespace(results=[native, dlss], names={}, load=lambda: None, _unit=lambda: "none")
+    app_run = dict(native, package_id="app", test={"id": "blender", "name": "Blender", "unit": "points", "group": "gpu"})
+    noted = dict(native, package_id="noted", test={"id": "doom", "name": "Doom Eternal", "unit": "FPS", "group": "game"})
+    library = SimpleNamespace(results=[native, dlss, app_run, noted], names={}, load=lambda: None, _unit=lambda: "none")
     page = results_page.ResultsPage(library, lambda: None)
     page.kind = "gpu"
     assert not hasattr(page, "rt_filter")       # My runs: none
-    texts = lambda n: [w.text() for w in page.stack.widget(n).widget().findChildren(QLabel) if w.parent()]
-    page.show_view(1)
+    def texts(n):
+        QApplication.sendPostedEvents(None, QEvent.DeferredDelete)      # what was cleared is gone
+        return [w.text() for w in page.stack.widget(n).widget().findChildren(QLabel)]
+    page.show_view(1)                           # Apps or Games first (owner 2026-12-22); the filters are the games'
+    assert [p.text() for p in page.kind_pills if p.isChecked()] == ["Apps"] and not hasattr(page, "rt_filter")
+    assert "Blender" in texts(1) and not any("Cyberpunk" in t for t in texts(1))
+    page.kind_pills[1].click()
+    assert "Blender" not in texts(1) and "Doom Eternal" in texts(1)
     assert any("upscaler DLSS Quality" in t for t in texts(1))
     order = [page.views[1].itemAt(n) for n in range(page.views[1].count())]     # under the devices (owner 2026-12-22)
     cards, row = (next(n for n, i in enumerate(order) if i.layout() and i.layout().indexOf(w) >= 0)
@@ -89,10 +98,23 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     page.rt_filter.setCurrentIndex(page.rt_filter.findData("on"))               # the devices stay, whatever is left
     assert len(page.device_cards) == 1 and page.rt_filter.currentData() == "on"
     assert any("No result with the filters" in t for t in texts(1))
+    page.rt_filter.setCurrentIndex(page.rt_filter.findData("off"))
+    assert "Doom Eternal" not in texts(1)       # its options were not recorded: it passes no filter
     page.rt_filter.setCurrentIndex(page.rt_filter.findData(""))
+    page.rank_by(compare._test_key(app_run))    # an app's Rank link shows the apps
+    assert page.games is False and page.rank_rows and page.rank_key == compare._test_key(app_run)
     page.rank_by(compare._test_key(native))
     assert page.rank_rows[0][1].startswith("429") and any("upscaler DLSS Quality" in t for t in texts(3))
     page.up_filter.setCurrentIndex(page.up_filter.findData("off"))
     assert page.rank_rows[0][1].startswith("144")
     page.rt_filter.setCurrentIndex(page.rt_filter.findData("on"))       # none: said, no other test shown instead
     assert page.rank_key == compare._test_key(native) and any("No result of this game" in t for t in texts(3))
+    # Compare: a device with nothing of the chosen kind is said, not compared as if the other were alone
+    other = dict(app_run, package_id="other", attribution=dict(app_run["attribution"], part_key="gpu:b", part_name="B"))
+    library.results.append(other)
+    page.chosen = [native["attribution"]["part_key"], "gpu:b"]
+    page.games, page.rt = True, ""
+    page.show_view(2)
+    assert "No result of this kind: B" in texts(2) and not any("ran on the same system" in t for t in texts(2))
+    page.kind_pills[0].click()
+    assert "Blender" in texts(2) and not any("No result" in t for t in texts(2))

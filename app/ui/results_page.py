@@ -252,6 +252,10 @@ def _label(text: str = "", look_: str = "", **props) -> QLabel:
     return label
 
 
+def _is_game(p: dict) -> bool:
+    return (p.get("test") or {}).get("group") == "game"
+
+
 def _with_options(widget: QWidget, options: str) -> QWidget:
     """A game result's options (ray tracing, upscaler, frame generation) under it: 429 FPS with frame generation x4
     read as the plain "Max (Ultra)" (owner 2026-12-22). Any other result: the widget alone."""
@@ -395,7 +399,8 @@ class ResultsPage(QWidget):
             cards.addWidget(card)
             self.cards.append(card)
         layout.addLayout(cards)
-        self.rt, self.upscaling = "", ""        # the games' filters, right above the results (_filters)
+        self.games = False                      # Apps or Games, chosen first (owner 2026-12-22)
+        self.rt, self.upscaling = "", ""        # the games' own filters, right above the results
         self.stack = QStackedWidget()
         self.views = []
         for _ in VIEWS:
@@ -484,19 +489,42 @@ class ResultsPage(QWidget):
     def _results(self) -> list:
         return [p for p in getattr(self.library, "results", []) if not p.get("deleted")]
 
-    def _filtered(self) -> list:
-        """The results the games' filters leave; the devices and tests to choose from are not filtered."""
-        from app.library import compare
-        return compare.filtered(self._results(), rt=self.rt, upscaling=self.upscaling)
+    def _filtered(self, game: bool) -> list:
+        """The apps' results, or the games' that pass the games' filters. A game whose options were not recorded
+        (imported notes) passes none of them."""
+        from app.library import games
+        shown = [p for p in self._results() if _is_game(p) == game]
+        if not game or not (self.rt or self.upscaling):
+            return shown
+        return [p for p in shown if games.of(p) and games.passes(p, self.rt, self.upscaling)]
 
-    def _filters(self, col, keys: list) -> None:
-        """The games' filters (owner 2026-11-12), under the devices and right above the results (owner 2026-12-22);
-        none where these devices have no game."""
+    def _of_devices(self, keys: list) -> list:
         from app.library import view
-        if not any(r["options"] for k in keys for r in view.rows(self._results(), k)):
+        ids = {r["package_id"] for k in keys for r in view.rows(self._results(), k)}
+        return [p for p in self._results() if p["package_id"] in ids]
+
+    def _apps_or_games(self, row, here: list) -> bool:
+        """Apps or Games, chosen first (owner 2026-12-22): True when the games are shown. No choice where there is
+        only one of them."""
+        kinds = {_is_game(p) for p in here}
+        if len(kinds) < 2:
+            return True in kinds
+        row.addWidget(_label("Show", "sub"))
+        self.kind_pills = []
+        for text, game in (("Apps", False), ("Games", True)):
+            pill = look.mark(QPushButton(text), "pill")
+            pill.setCheckable(True)
+            pill.setChecked(game == self.games)
+            pill.clicked.connect(lambda checked=False, g=game: self._filter("games", g))
+            row.addWidget(pill)
+            self.kind_pills.append(pill)
+        return self.games
+
+    def _game_filters(self, row, here: list) -> None:
+        """The games' filters (owner 2026-11-12), under the devices and right above the results."""
+        from app.library import games
+        if not any(games.of(p) for p in here):
             return
-        row = QHBoxLayout()
-        row.addWidget(_label("Games", "sub"))
         self.rt_filter, self.up_filter = QComboBox(), QComboBox()
         for box, name, choices in (
                 (self.rt_filter, "rt", (("Any ray tracing", ""), ("Ray tracing on", "on"), ("Ray tracing off", "off"))),
@@ -507,10 +535,19 @@ class ResultsPage(QWidget):
             box.setCurrentIndex(box.findData(getattr(self, name)))
             box.currentIndexChanged.connect(lambda _, b=box, n=name: self._filter(n, b.currentData()))
             row.addWidget(box)
+
+    def _filters(self, col, keys: list) -> bool:
+        """Above these devices' results: Apps or Games, then the games' filters. True when the games are shown."""
+        here = self._of_devices(keys)
+        row = QHBoxLayout()
+        game = self._apps_or_games(row, here)
+        if game:
+            self._game_filters(row, here)
         row.addStretch(1)
         col.addLayout(row)
+        return game
 
-    def _filter(self, name: str, value: str) -> None:
+    def _filter(self, name: str, value) -> None:
         setattr(self, name, value)
         self.refresh()
 
@@ -620,15 +657,15 @@ class ResultsPage(QWidget):
         head.addStretch(1)
         col.addSpacing(8)
         col.addLayout(head)
-        self._filters(col, [part["key"]])
-        tests = view.by_test(view.rows(self._filtered(), part["key"], self._names()))
+        found = self._filtered(self._filters(col, [part["key"]]))
+        tests = view.by_test(view.rows(found, part["key"], self._names()))
         if not tests:
             return col.addWidget(_label("No result with the filters above.", "sub"))
         card = look.mark(QFrame(), "card")
         rows = QGridLayout(card)
         rows.setContentsMargins(16, 8, 16, 8)
         rows.setColumnStretch(0, 1)
-        by_id = {p["package_id"]: p for p in self._filtered()}
+        by_id = {p["package_id"]: p for p in found}
         for n, (test, results) in enumerate(tests):
             newest = results[0]
             title = QLabel(test)
@@ -703,9 +740,15 @@ class ResultsPage(QWidget):
         col.addLayout(top)
         if len(self.chosen) < 2:
             return self._empty(col, "Add two to four devices (or parts) to see them side by side.")
-        self._filters(col, self.chosen)
-        result = compare.compare(self._filtered(), self.chosen, self._names())
+        found = self._filtered(self._filters(col, self.chosen))
+        result = compare.compare(found, self.chosen, self._names())
         names = [p["name"] for p in result["parts"]]
+        left = [p["key"] for p in result["parts"]]
+        without = [every[k]["name"] for k in self.chosen if k not in left]
+        if without:                             # not compared as if it were not chosen
+            col.addWidget(_label("No result of this kind: " + ", ".join(without), "sub"))
+        if len(names) < 2:
+            return col.addStretch(1)
         both = [r for r in result["rows"] if r["all"]]
         one = [r for r in result["rows"] if not r["all"]]
         col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
@@ -725,7 +768,7 @@ class ResultsPage(QWidget):
             grid.addLayout(head, 0, 0, 1, 3)
             lengths = shares([c["mean"] if c else None for c in row["cells"]], row["lower_is_better"])
             for n, (name, cell, share) in enumerate(zip(names, row["cells"], lengths), 1):
-                color = BAR_COLORS[n - 1]
+                color = BAR_COLORS[self.chosen.index(left[n - 1])]      # as on its chip above
                 who = QLabel(name)
                 who.setStyleSheet(f"color: {color if n == 1 else PAPER};")
                 who.setFixedWidth(240)
@@ -762,15 +805,21 @@ class ResultsPage(QWidget):
     # ---- Rank --------------------------------------------------------------------------------------------------
     def rank_by(self, key):
         self.rank_key = tuple(key)
+        from app.library import compare
+        self.games = any(_is_game(p) for p in self._results() if compare._test_key(p) == self.rank_key[:3])
         self.show_view(3)
 
     def fill_rank(self):
-        from app.library import compare, games
+        from app.library import compare
         col = self.views[3]
         _clear(col)
-        results = self._results()
         if not getattr(self.library, "results", []):
             return self._empty(col, NO_LIBRARY)
+        kind = QHBoxLayout()
+        game = self._apps_or_games(kind, self._results())
+        kind.addStretch(1)
+        col.addLayout(kind)
+        results = [p for p in self._results() if _is_game(p) == game]
         tests = compare.tests(results)
         labels = dict(tests)
         mine = self._mine()
@@ -810,12 +859,14 @@ class ResultsPage(QWidget):
         col.addLayout(top)
         if self.rank_key is None:
             return self._empty(col, "No test with a score in the library yet.")
-        this = [p for p in results if compare._test_key(p) == self.rank_key[:3] and games.of(p)]
-        if this:
-            self._filters(col, [this[0]["attribution"]["part_key"]])
-        result = compare.ranking(self._filtered(), self.rank_key, self._names())
+        if game:
+            row = QHBoxLayout()
+            self._game_filters(row, [p for p in results if compare._test_key(p) == self.rank_key[:3]])
+            row.addStretch(1)
+            col.addLayout(row)
+        result = compare.ranking(self._filtered(game), self.rank_key, self._names())
         row = result["rows"][0] if result["rows"] else None
-        if row is None and this and (self.rt or self.upscaling):
+        if row is None and game and (self.rt or self.upscaling):
             return self._empty(col, "No result of this game with the filters above.")
         card = look.mark(QFrame(), "card")
         grid = QGridLayout(card)
