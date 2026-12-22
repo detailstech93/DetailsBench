@@ -26,7 +26,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional, Tuple
 
 from app.automation.process import run_process
-from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
 
 VERSION = "2.0.1"
 DEFAULT_CONFIG = "llm/phi4mini/NVIDIA_llamacpp-CUDA_GPU.json"
@@ -234,15 +234,9 @@ class MlperfClientWorkload(Workload):
         command = self._command(str(folder))
         out, err = folder / "stdout.txt", folder / "stderr.txt"
         outcome = run_process(command, out, err, ctx.timeout_seconds, ctx.stop_event, cwd=str(self.exe.parent))
-        common = {"command": command, "exit_code": outcome.exit_code,
-                  "duration_seconds": round(outcome.duration_seconds, 3),
-                  "stdout_path": str(out), "stderr_path": str(err)}
-        if outcome.start_error:
-            return WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
-        if outcome.cancelled:
-            return WorkloadResult(status="cancelled", error="stopped by user", **common)
-        if outcome.timed_out:
-            return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
+        common, ended = run_ended(outcome, command, out, err, ctx.timeout_seconds)
+        if ended:
+            return ended
         if outcome.exit_code != 0:
             return WorkloadResult(status="failed", error=f"exit code {outcome.exit_code}", **common)
         try:

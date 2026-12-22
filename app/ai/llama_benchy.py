@@ -36,7 +36,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 from app.ai import lmstudio
 from app.automation.process import run_process
-from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
 
 VERSION = "0.4.0"
 RESULT_FILE = "llama_benchy.json"
@@ -443,15 +443,9 @@ class LlamaBenchyWorkload(Workload):
         finally:
             if self.unload_jit:           # LM Studio loaded it for this run (JIT): unloaded again after it
                 self._unload(self.model)
-        common = {"command": command, "exit_code": outcome.exit_code,
-                  "duration_seconds": round(outcome.duration_seconds, 3),
-                  "stdout_path": str(out), "stderr_path": str(err)}
-        if outcome.start_error:
-            return WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
-        if outcome.cancelled:
-            return WorkloadResult(status="cancelled", error="stopped by user", **common)
-        if outcome.timed_out:
-            return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
+        common, ended = run_ended(outcome, command, out, err, ctx.timeout_seconds)
+        if ended:
+            return ended
         if outcome.exit_code != 0:
             log = "".join(p.read_text(encoding="utf-8", errors="replace") for p in (out, err) if p.is_file())
             why = server_error(log, self.model)

@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import Dict, Optional, Tuple
 
 from app.automation.process import run_process
-from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
 from app.pro import software_gpu
 
 VERSION = "1.89"
@@ -67,11 +67,7 @@ def program_plan(platform: Optional[str] = None) -> Optional[dict]:
 
 def program_path(data_dir: Optional[Path] = None) -> Optional[Path]:
     from app.install import direct
-    plan = program_plan()
-    if not plan:
-        return None
-    exe = direct.target_folder(plan, data_dir) / plan["exe"]
-    return exe if exe.is_file() else None
+    return direct.installed_exe(program_plan(), data_dir)
 
 
 def license_accepted(data_dir: Optional[Path] = None) -> bool:
@@ -221,15 +217,9 @@ class GravityMarkWorkload(Workload):
         out, err = folder / "stdout_gravitymark.txt", folder / "stderr_gravitymark.txt"
         outcome = run_process(command, out, err, ctx.timeout_seconds, ctx.stop_event, cwd=str(self.exe.parent),
                               env=self._env())
-        common = {"command": command, "exit_code": outcome.exit_code,
-                  "duration_seconds": round(outcome.duration_seconds, 3), "stdout_path": str(out),
-                  "stderr_path": str(err)}
-        if outcome.start_error:
-            return WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
-        if outcome.cancelled:
-            return WorkloadResult(status="cancelled", error="stopped by user", **common)
-        if outcome.timed_out:
-            return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
+        common, ended = run_ended(outcome, command, out, err, ctx.timeout_seconds)
+        if ended:
+            return ended
         renderer = software_gpu.software_renderer(_read(out) + "\n" + _read(err))
         if renderer:                    # the WSL run crashed on llvmpipe (exit -11); a finished one is no GPU score
             return WorkloadResult(status="invalid", error=software_gpu.why(renderer, self.title), **common)

@@ -61,11 +61,7 @@ def clip_plan() -> Optional[dict]:
 
 def clip_path(data_dir: Optional[Path] = None) -> Optional[Path]:
     from app.install import direct
-    plan = clip_plan()
-    if not plan:
-        return None
-    path = direct.target_folder(plan, data_dir) / plan["exe"]
-    return path if path.is_file() else None
+    return direct.installed_exe(clip_plan(), data_dir)
 
 
 FLATHUB_REPO = "https://dl.flathub.org/repo/flathub.flatpakrepo"

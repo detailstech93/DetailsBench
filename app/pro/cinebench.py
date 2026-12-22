@@ -54,11 +54,7 @@ def program_plan(arch: Optional[str] = None) -> Optional[dict]:
 
 def program_path(data_dir: Optional[Path] = None) -> Optional[Path]:
     from app.install import direct
-    plan = program_plan()
-    if not plan:
-        return None
-    exe = direct.target_folder(plan, data_dir) / plan["exe"]
-    return exe if exe.is_file() else None
+    return direct.installed_exe(program_plan(), data_dir)
 
 
 def build_command(exe: str, option: str) -> str:

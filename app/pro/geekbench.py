@@ -37,7 +37,7 @@ from typing import Callable, List, Optional, Tuple
 from app.pro import opencl
 
 from app.automation.process import run_process
-from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
 from app.pro import software_gpu
 
 MAJOR = 7
@@ -394,15 +394,9 @@ class GeekbenchWorkload(Workload):
             self._started = None
             if self._prefix():
                 opencl.stop_in_box(self._prefix(), "geekbench")     # nothing left running in the box
-        common = {"command": [*self._prefix(), *command], "exit_code": outcome.exit_code,
-                  "duration_seconds": round(outcome.duration_seconds, 3), "stdout_path": str(out),
-                  "stderr_path": str(err)}
-        if outcome.start_error:
-            return WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
-        if outcome.cancelled:
-            return WorkloadResult(status="cancelled", error="stopped by user", **common)
-        if outcome.timed_out:
-            return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
+        common, ended = run_ended(outcome, [*self._prefix(), *command], out, err, ctx.timeout_seconds or self.timeout_seconds)
+        if ended:
+            return ended
         text = out.read_text(encoding="utf-8", errors="replace")
         hang = err.read_text(encoding="utf-8", errors="replace") if err.is_file() else ""
         if any(mark in hang for mark in CARD_HANG):

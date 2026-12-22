@@ -46,6 +46,12 @@ def target_folder(plan: dict, data_dir: Optional[Path] = None) -> Path:
     return tools_root(data_dir) / plan["folder"]
 
 
+def installed_exe(plan: Optional[dict], data_dir: Optional[Path] = None) -> Optional[Path]:
+    """The plan's program (or file) in the app's tools folder, None while it is not there."""
+    exe = target_folder(plan, data_dir) / plan["exe"] if plan else None
+    return exe if exe is not None and exe.is_file() else None
+
+
 def problem(plan: dict) -> Optional[str]:
     """Why this pinned download must not be used (None: fine)."""
     url = urlparse(plan.get("url", ""))

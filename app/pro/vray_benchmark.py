@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
 
 from app.automation.process import run_process
-from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
 
 VRAY_VERSION = "6.00.02"
 EULA_URL = "https://documentation.chaos.com/space/VRAYBENCH/113119826"
@@ -54,11 +54,7 @@ def program_plan() -> Optional[dict]:
 
 def program_path(data_dir: Optional[Path] = None) -> Optional[Path]:
     from app.install import direct
-    plan = program_plan()
-    if not plan:
-        return None
-    exe = direct.target_folder(plan, data_dir) / plan["exe"]
-    return exe if exe.is_file() else None
+    return direct.installed_exe(program_plan(), data_dir)
 
 
 def license_accepted(data_dir: Optional[Path] = None) -> bool:
@@ -257,14 +253,9 @@ class VRayBenchmarkWorkload(Workload):
         result_file = folder / "vray_result.json"
         command = build_command(str(self.exe), self.mode, self.rtx, str(result_file.resolve()), devices)
         outcome, out, err = self._run(command, folder, "benchmark", ctx.timeout_seconds, ctx)
-        common = {"command": command, "exit_code": outcome.exit_code, "duration_seconds": round(outcome.duration_seconds, 3),
-                  "stdout_path": str(out), "stderr_path": str(err)}
-        if outcome.start_error:
-            return WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
-        if outcome.cancelled:
-            return WorkloadResult(status="cancelled", error="stopped by user", **common)
-        if outcome.timed_out:
-            return WorkloadResult(status="timed_out", error=f"timeout after {ctx.timeout_seconds:g} s", **common)
+        common, ended = run_ended(outcome, command, out, err, ctx.timeout_seconds)
+        if ended:
+            return ended
         if outcome.exit_code != 0:
             return WorkloadResult(status="failed", error=f"exit code {outcome.exit_code}", **common)
         if not result_file.is_file():

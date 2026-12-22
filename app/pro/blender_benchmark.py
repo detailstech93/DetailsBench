@@ -94,11 +94,7 @@ def launcher_plan() -> Optional[dict]:
 
 def launcher_path(data_dir: Optional[Path] = None) -> Optional[Path]:
     from app.install import direct
-    plan = launcher_plan()
-    if not plan:
-        return None
-    exe = direct.target_folder(plan, data_dir) / plan["exe"]
-    return exe if exe.is_file() else None
+    return direct.installed_exe(launcher_plan(), data_dir)
 
 
 def build_command(exe: str, device_type: str, scene: str, version: str = BLENDER_VERSION) -> List[str]:

@@ -4,7 +4,7 @@ import json
 import sys
 import threading
 
-import pytest
+from pathlib import Path
 
 from app.automation.cli_workload import TOOLS_DIR, CliWorkload, load_tool_specs, load_workloads
 from app.automation.tool_spec import validate_spec
@@ -105,3 +105,22 @@ def test_shipped_selftest_runs(tmp_path):   # about 2 seconds
     wl = next(w for w in load_workloads()[0] if w.id == "selftest_python")
     result = wl.run(RunContext(output_dir=tmp_path))
     assert result.status == "completed" and result.score > 0 and result.unit == "loops/s"
+
+
+def test_every_program_that_did_not_end_by_itself_says_how_and_has_no_score():
+    """One place for the pro and AI tools (2026-12-22); a run that ended by itself is left to the tool to read."""
+    from app.automation.process import ProcessOutcome
+    from app.automation.workload import run_ended
+
+    def ended(**how):
+        outcome = ProcessOutcome(**{"exit_code": None, "timed_out": False, "cancelled": False,
+                                    "duration_seconds": 1.23456, **how})
+        common, result = run_ended(outcome, ["tool", "-x"], Path("o.txt"), Path("e.txt"), 90.0)
+        assert common == {"command": ["tool", "-x"], "exit_code": outcome.exit_code, "duration_seconds": 1.235,
+                          "stdout_path": "o.txt", "stderr_path": "e.txt"}
+        return result and (result.status, result.error, result.score, result.command, result.stderr_path)
+
+    assert ended(start_error="no such file") == ("failed", "could not start: no such file", None, ["tool", "-x"], "e.txt")
+    assert ended(cancelled=True, timed_out=True)[:3] == ("cancelled", "stopped by user", None)
+    assert ended(timed_out=True)[:3] == ("timed_out", "timeout after 90 s", None)
+    assert ended(exit_code=0) is None and ended(exit_code=1) is None

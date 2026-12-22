@@ -17,7 +17,7 @@ from typing import Callable, List, Optional, Tuple
 from app.automation.parsers import parse_output
 from app.automation.process import run_process
 from app.automation.tool_spec import ToolSpec, build_command, resolve_executable, validate_spec
-from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "tools"
 
@@ -63,15 +63,9 @@ class CliWorkload(Workload):
         out, err = Path(ctx.output_dir) / "stdout.txt", Path(ctx.output_dir) / "stderr.txt"
         timeout = ctx.timeout_seconds if ctx.timeout_seconds is not None else self.spec.timeout_seconds
         outcome = run_process(command, out, err, timeout, ctx.stop_event, cwd=str(ctx.output_dir))
-        common = {"command": command, "exit_code": outcome.exit_code,
-                  "duration_seconds": round(outcome.duration_seconds, 3),
-                  "stdout_path": str(out), "stderr_path": str(err)}
-        if outcome.start_error:
-            return WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
-        if outcome.cancelled:
-            return WorkloadResult(status="cancelled", error="stopped by user", **common)
-        if outcome.timed_out:
-            return WorkloadResult(status="timed_out", error=f"timeout after {timeout:g} s", **common)
+        common, ended = run_ended(outcome, command, out, err, timeout)
+        if ended:
+            return ended
         if outcome.exit_code not in self.spec.success_exit_codes:
             return WorkloadResult(status="failed", error=f"exit code {outcome.exit_code}", **common)
         parsed = parse_output(self.spec.parser,

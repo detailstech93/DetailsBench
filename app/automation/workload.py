@@ -46,6 +46,20 @@ class WorkloadResult:
             raise ValueError(f"a {self.status} run must not have a score")
 
 
+def run_ended(outcome, command: list, out: Path, err: Path, timeout: Optional[float]) -> tuple:
+    """(the fields every result of this program run has, the result when it did not start, was stopped or ran out of
+    time, else None). outcome: app/automation/process.py ProcessOutcome."""
+    common = {"command": command, "exit_code": outcome.exit_code,
+              "duration_seconds": round(outcome.duration_seconds, 3), "stdout_path": str(out), "stderr_path": str(err)}
+    if outcome.start_error:
+        return common, WorkloadResult(status="failed", error=f"could not start: {outcome.start_error}", **common)
+    if outcome.cancelled:
+        return common, WorkloadResult(status="cancelled", error="stopped by user", **common)
+    if outcome.timed_out:
+        return common, WorkloadResult(status="timed_out", error=f"timeout after {timeout:g} s", **common)
+    return common, None
+
+
 class Workload(ABC):
     """One automatable benchmark. Subclasses must not block past ctx.timeout_seconds
     and must return promptly (status "cancelled") once ctx.stop_event is set."""
