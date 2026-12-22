@@ -1,7 +1,6 @@
 """About: the channel behind the app and how the app keeps its results accurate (plan 4.3, owner 2026-12-08)."""
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from app import __version__

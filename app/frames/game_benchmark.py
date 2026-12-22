@@ -906,7 +906,6 @@ class GameBenchmark:
     def _outcomes(self, frame_windows, windows, recorded, sample_windows, stopped, steps, command):
         """One WindowOutcome per window: a score only for a usable window of a local (not remote) session."""
         spec = self.spec
-        common = {"command": command}
         remote = self.remote_session()
         out = []
         for k, frames in enumerate(frame_windows):
@@ -1323,7 +1322,6 @@ class GameBenchmark:
         """A built-in benchmark measured whole, as on Windows (owner, 2026-11-19: everything the same as Windows): the
         game started anew for every run, its whole benchmark measured from its start mark, its results page kept and
         its own number read; then it is closed."""
-        spec, guard = self.spec, self.settings_guard
         out, notes, last = [], [], None
         card = self._card_choice()
         try:

@@ -8,7 +8,6 @@ from unittest.mock import patch
 
 import pytest
 
-from app.environment import adapters
 from app.environment.adapters import (
     PlatformAdapter, WindowsAdapter, emulation_field, process_arch_from_platform_tag,
     select_adapter, windows_name_from_build,

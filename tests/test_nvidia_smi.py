@@ -1,10 +1,4 @@
-from app.telemetry.nvidia_smi import (
-    GpuReading,
-    NvidiaSmiParse,
-    parse_query_output,
-    parse_value,
-    query_args,
-)
+from app.telemetry.nvidia_smi import GpuReading, parse_query_output, parse_value, query_args
 
 
 def test_query_args():

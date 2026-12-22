@@ -3,7 +3,6 @@
 import json
 import sys
 import threading
-
 from pathlib import Path
 
 from app.automation.cli_workload import TOOLS_DIR, CliWorkload, load_tool_specs, load_workloads

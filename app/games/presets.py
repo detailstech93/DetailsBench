@@ -408,7 +408,7 @@ def summary_lines(app_id, game_name: str, preset: GamePreset, offered: Optional[
     if offered is None:
         return [f"{game_name}: settings cannot be set ({problem or 'not supported by the app'}); "
                 f"the game's own are used."]
-    requested, skipped = plan_preset(app_id, preset, offered)
+    _, skipped = plan_preset(app_id, preset, offered)
     done = [f"{CHOICE_NAMES[c]} {quality_word(app_id, offered, v) if c == 'quality' else LABELS.get(v, v)}"
             for c, v in preset.chosen().items() if c not in skipped]
     lines = [f"{game_name}: " + (", ".join(done) if done else "nothing from this preset can be set") + "."]

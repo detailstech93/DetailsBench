@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QFrame, QFileDialog, QStackedWidget
 )
 from PySide6.QtCore import Qt, Signal, Slot, QThread, QTimer
-from PySide6.QtGui import QFont, QColor
+from PySide6.QtGui import QColor
 
 from app.benchmark_manager import (
     BenchmarkManager, BenchmarkInfo,

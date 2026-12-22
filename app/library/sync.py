@@ -122,7 +122,7 @@ def add_earlier(db, data_dir: Path, runs_root: Optional[Path] = None, this_pc: O
     marked "driver unknown". A test already in the library stays as it is there."""
     from app.export import build_session_export
     from app.library import legacy
-    count, sessions, older = 0, 0, 0
+    sessions, older = 0, 0
     for s in db.get_sessions():
         manifest = db.get_session_manifest(s["id"]) or {}
         old = not ((manifest.get("environment") or {}).get("hardware") or {}).get("unit_id")
@@ -142,7 +142,7 @@ def add_earlier(db, data_dir: Path, runs_root: Optional[Path] = None, this_pc: O
             packages = [legacy.mark(p) for p in packages]
             older += 1
         sessions += 1
-        count += store.to_outbox(Path(data_dir) / OUTBOX, packages)
+        store.to_outbox(Path(data_dir) / OUTBOX, packages)
         readings.to_outbox(Path(data_dir) / OUTBOX, packages, runs_root)
     if not sessions:
         return "No earlier session to add."

@@ -12,19 +12,12 @@ Phase 2 hardening tests:
 
 import pytest
 import os
-import tempfile
-import struct
-from unittest.mock import Mock, patch, MagicMock, PropertyMock
+from unittest.mock import Mock, patch
 
 from app.benchmark_manager import (
-    BenchmarkManager,
-    BenchmarkInfo, BenchmarkStatus, BenchmarkType,
-    normalize_version, get_pe_architecture, get_pe_version,
-    launch_assisted_benchmark, KNOWN_GEEKBENCH_MAJORS,
-    parse_version_tuple, can_compare_geekbench_scores,
-    can_compare_benchmarks, assert_can_compare_benchmarks,
-    is_valid_geekbench_exe, _normalize_arch, _CANONICAL_ARCHES,
-    _get_process_snapshot, _has_new_process,
+    BenchmarkManager, BenchmarkInfo, BenchmarkStatus, BenchmarkType, normalize_version, get_pe_architecture,
+    get_pe_version, launch_assisted_benchmark, can_compare_geekbench_scores, assert_can_compare_benchmarks,
+    _normalize_arch, _CANONICAL_ARCHES, _get_process_snapshot, _has_new_process,
 )
 
 

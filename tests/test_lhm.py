@@ -1,8 +1,7 @@
 """Tests for app.telemetry.lhm."""
 
-import math
 
-from app.telemetry.lhm import LhmSensor, LhmParse, MAX_DEPTH, parse_lhm_data, pick
+from app.telemetry.lhm import LhmParse, parse_lhm_data, pick
 
 
 def _example_tree():

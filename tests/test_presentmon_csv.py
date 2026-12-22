@@ -1,4 +1,3 @@
-import pytest
 
 from app.frames.presentmon_csv import (
     CaptureParse,

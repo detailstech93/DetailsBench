@@ -1,23 +1,8 @@
 """Tests for the Borderlands 3 settings adapter."""
 
 from app.games.borderlands3 import (
-    APP_ID,
-    LAUNCH_ARGS,
-    SECTION,
-    SETTINGS,
-    Change,
-    IniData,
-    apply,
-    choices,
-    dump,
-    get_value,
-    merge_indices,
-    observed_indices,
-    parse,
-    plan,
-    read_settings,
-    set_value,
-    verify,
+    APP_ID, LAUNCH_ARGS, SECTION, SETTINGS, Change, apply, choices, dump, get_value, merge_indices,
+    observed_indices, parse, plan, read_settings, set_value, verify,
 )
 
 

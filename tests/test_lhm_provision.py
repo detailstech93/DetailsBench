@@ -3,16 +3,14 @@
 import base64
 import hashlib
 import io
-import os
-import sys
 import urllib.error
 import zipfile
 
 import pytest
 
 from app.telemetry import lhm_provision as lp
-from app.telemetry.lhm_files import LhmAsset, parse_config
-from app.telemetry.sources import LhmSource, RaplSource, default_sources
+from app.telemetry.lhm_files import LhmAsset
+from app.telemetry.sources import LhmSource, RaplSource
 
 URL = "https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip"
 

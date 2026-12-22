@@ -2,7 +2,6 @@
 REAL CSV parsing, statistics, runner and temporary database."""
 
 import sys
-import threading
 from functools import partial
 from unittest.mock import patch
 

@@ -1,8 +1,6 @@
 """Readings over a test (temperature, power...) kept in the library beside the result, shown as a chart (owner,
 2026-10-25)."""
 
-import json
-from pathlib import Path
 
 import pytest
 

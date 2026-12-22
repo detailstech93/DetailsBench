@@ -2,13 +2,7 @@
 
 import pytest
 
-from app.frames.stats import (
-    FrameStats,
-    compute_frame_stats,
-    low_fps,
-    percentile,
-    stats_to_metrics,
-)
+from app.frames.stats import compute_frame_stats, low_fps, percentile, stats_to_metrics
 
 
 def test_low_fps_single_slowest_frame():

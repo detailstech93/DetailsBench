@@ -3,7 +3,6 @@
 Linux detection: os-release, session type, uname -m and the user id tried on real PCs (2026-12-12); WSL not.
 """
 
-import pytest
 
 from app.environment.linux_adapter import LinuxAdapter
 from app.environment.profile import UNAVAILABLE, UNVERIFIED

@@ -9,8 +9,6 @@ executable names, or version numbers are hardcoded in this module.
 import ntpath
 import os
 import re
-import csv
-import io
 import json
 import subprocess
 import logging

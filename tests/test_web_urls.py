@@ -9,8 +9,6 @@ MOCKED — no network calls. Validates that:
 """
 
 import pytest
-import re
-import os
 import glob
 
 from data.benchmark_definitions import (

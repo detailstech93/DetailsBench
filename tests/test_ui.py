@@ -1,11 +1,8 @@
 """Tests for UI components, background BenchmarkWorker, and MainWindow."""
 
-import sys
-import os
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import Mock, patch
 from PySide6.QtWidgets import QApplication
-from PySide6.QtCore import Qt
 
 from app.ui.main_window import BenchmarkWorker, MainWindow
 from app.benchmark_manager import BenchmarkManager, BenchmarkInfo, BenchmarkStatus, BenchmarkType

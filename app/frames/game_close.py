@@ -10,7 +10,6 @@ non-elevated app; that is reported, not retried.
 
 import logging
 import ntpath
-import os
 import sys
 import time
 from dataclasses import dataclass

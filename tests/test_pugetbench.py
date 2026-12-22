@@ -8,7 +8,7 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from app.benchmark_manager import BenchmarkInfo, BenchmarkStatus, BenchmarkType
-from app.catalog import MANUAL, TestEntry
+from app.catalog import MANUAL
 from app.database import Database
 from app.pro import pugetbench
 from app.ui.main_window import MainWindow

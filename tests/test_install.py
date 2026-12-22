@@ -7,7 +7,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from PySide6.QtWidgets import QApplication, QPushButton
+from PySide6.QtWidgets import QApplication
 
 from app.catalog import INSTALLED, MISSING, TestEntry
 from app.install import winget
