@@ -57,6 +57,43 @@ def test_a_model_bigger_than_the_card_is_split_not_refused():
     assert model_fit.split(m(0.5, 6.0)) is None and model_fit.split({}) is None      # no card of its own / unknown
 
 
+def test_a_model_partly_on_the_graphics_is_said():
+    """GEEKOM 2026-12-23: LM Studio's own choice put 1.5 of Qwen3.5 4B's 3.2 GiB on the Vega 8: 4.7 tok/s, 12.5 on
+    Linux with all of it there, and the report did not say why."""
+    def m(size, **held):
+        return {k: {"mean": v} for k, v in {"model_file": size, **{f"tel_{n}_max": v for n, v in held.items()}}.items()}
+    windows = m(3.15, gpu_model_dedicated=0.11, gpu_model_shared=1.38, gpumem0_dedicated=0.27, gpumem0_shared=1.57)
+    assert model_fit.split(windows) is True and "about 1.5 of the model's 3.1 GiB" in model_fit.split_text(windows)
+    full = m(3.15, gpu_model_dedicated=0.11, gpu_model_shared=3.3)
+    assert model_fit.split(full) is None and model_fit.split_text(full) == ""
+    assert model_fit.split(m(3.15, gpumem0_dedicated=0.3, gpumem0_shared=1.2)) is True         # Linux: the only card
+    assert not model_fit.split(m(3.15, gpumem0_dedicated=0.3, gpumem0_shared=4.0))
+    two = m(3.15, gpumem0_dedicated=0.3, gpumem0_shared=0.1, gpumem1_dedicated=5.0)
+    assert not model_fit.split(two)                         # two cards: which one held it is not known
+    card = m(6.66, gpu_model_dedicated=3.0, gpu_model_shared=0.1)      # layers kept in plain memory, not shared
+    assert model_fit.split(card) is True
+    old = {k: v for k, v in windows.items() if k != "model_file"}
+    assert not model_fit.split(old)                         # a run before this has no file size: nothing is said
+    assert model_fit.split_text(m(34, gpu_model_dedicated=16.0, gpu_model_shared=10.5)) == model_fit.SPLIT_TEXT
+
+
+def test_an_mlperf_test_that_most_likely_does_not_fit_is_warned(monkeypatch):
+    from app.ai import mlperf_client
+    warn = lambda test, gpu, ram, card: mlperf_client.fit_warning(test, [gpu], ram, card)
+    vega, uhd, rtx = "AMD Radeon (TM) Graphics", "Intel(R) UHD Graphics", "NVIDIA GeForce RTX 5090 Laptop GPU"
+    for test in mlperf_client.SCENARIOS:
+        assert "48 GB" in warn(test, vega, 15.4, None)      # GEEKOM: Phi-4 mini and Llama both ran out of memory
+        assert warn(test, vega, 62.0, None) == "" and warn(test, rtx, 95, 23.6) == ""
+        assert warn(test, uhd, None, None) == "" and mlperf_client.fit_warning(test, [], 8, None) == ""
+    assert warn("mlperf_client_llama31", uhd, 15.8, None) == ""         # NucBox K10: it ran
+    assert "32 GB" in warn("mlperf_client_phi4reason", uhd, 15.8, None)     # there it filled the whole memory
+    assert warn("mlperf_client", rtx, 16, 7.8) == "" and "this graphics card has 6 GB" in warn("mlperf_client", rtx, 16, 6)
+    assert "16 GB" in warn("mlperf_client_phi4reason", rtx, 32, 12)
+    from app.ui import run_tests
+    monkeypatch.setattr(mlperf_client, "fit_warning", lambda test: "Warning")
+    assert run_tests.unfit_models([SimpleNamespace(id="mlperf_client_qwen3")]) == {"mlperf_client_qwen3": "Warning"}
+
+
 def test_lm_studio_saved_settings_are_read_and_warned(tmp_path, monkeypatch):
     """`lms load` uses the model settings saved in LM Studio (Remember settings): numCpuExpertLayersRatio 1 moved
     8.6 GiB off the card on the owner's laptop (2026-12-14)."""

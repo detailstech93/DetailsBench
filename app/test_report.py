@@ -639,8 +639,9 @@ def _ai(t: _Test) -> str:
     if memory:
         settings["The model's program"] = memory
     from app.ai import model_fit
-    if model_fit.split(metrics):
-        settings["All on the graphics card?"] = model_fit.SPLIT_TEXT
+    placed = model_fit.split_text(metrics)
+    if placed:
+        settings["All on the graphics card?"] = placed
     if not tiles and not settings:
         return ""
     table = "".join(f"<tr><td>{esc(k)}</td><td>{esc(v)}</td></tr>" for k, v in settings.items())

@@ -146,6 +146,7 @@ def _no_real_lms_load(monkeypatch):
     from app.ai.llama_benchy import LlamaBenchyWorkload
     monkeypatch.setattr(LlamaBenchyWorkload, "_lms_path", staticmethod(lambda: "lms"))
     monkeypatch.setattr(LlamaBenchyWorkload, "_lms_load", staticmethod(lambda argv, timeout: (0, "")))
+    monkeypatch.setattr(LlamaBenchyWorkload, "_sizes", staticmethod(lambda lms: {}))
 
 
 @pytest.fixture(autouse=True)

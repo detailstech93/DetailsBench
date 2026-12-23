@@ -308,6 +308,8 @@ class LlamaBenchyWorkload(Workload):
     mtp = False                       # the owner's choice in the dialog; off: the steady score (owner 2026-11-27)
     loads_model = True                # loads the chosen model itself (so MTP is set), not LM Studio's JIT load
     _lms_load: Optional[Callable] = None   # (argv, timeout) -> (code, text); model_set._run when None
+    _sizes: Callable = staticmethod(lmstudio.model_sizes)
+    model_gib = None                  # the chosen model's file, to tell later how much of it the graphics held
     _lms_path: Optional[Callable] = None   # () -> lms; lmstudio.lms_path when None
 
     def __init__(self, model: Optional[str], base_url: str = lmstudio.DEFAULT_URL, pp: int = 512, tg: int = 128,
@@ -409,6 +411,8 @@ class LlamaBenchyWorkload(Workload):
             last = (text or "").splitlines()[-1] if text else f"exit code {code}"
             return f"LM Studio could not load {self.model}: {model_set.lms_error(last)[:300]}"
         self.speculative = "MTP on" if self.mtp else "MTP off"
+        size = self._sizes(lms).get(self.model)
+        self.model_gib = round(size * 1e9 / 2 ** 30, 2) if size else None
         return None
 
     def run(self, ctx: RunContext) -> WorkloadResult:
@@ -473,6 +477,8 @@ class LlamaBenchyWorkload(Workload):
             return WorkloadResult(status="invalid", error=f"output not usable: {error}", metrics=metrics, **common)
         (folder / REPORT_FILE).write_text(report_markdown(json.loads(text), ai_run), encoding="utf-8")
         metrics.update({k: v for k, v in ai_run.items() if isinstance(v, str)})
+        if self.model_gib:
+            metrics["model_file"] = (self.model_gib, "GiB")
         parts = (("Model", ai_run.get("model")), ("Quantization", ai_run.get("quantization")),
                  ("Backend", ai_run.get("backend")), ("Context", ai_run.get("context_length")),
                  ("pp/tg", f"{self.pp}/{self.tg}"), ("Speculative", ai_run.get("speculative")))

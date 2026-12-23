@@ -276,7 +276,9 @@ def saved_warning(test_id: str, lms: Optional[Path] = None) -> str:
 
 def fit_warning(test_id: str, fit: Optional[Callable[[str], str]] = None) -> str:
     """'' or why the model most likely does not fit on this computer (app/ai/model_fit.py)."""
-    from app.ai import model_fit
+    from app.ai import mlperf_client, model_fit
+    if test_id in mlperf_client.SCENARIOS:
+        return mlperf_client.fit_warning(test_id)
     model = all_models().get(test_id)       # the free llama-benchy test has no fixed model (Fedora, 2026-11-19 KeyError)
     return (fit or model_fit.warning_here)(model[3]) if model else ""
 

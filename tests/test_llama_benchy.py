@@ -92,6 +92,7 @@ class PyBenchy(llama_benchy.LlamaBenchyWorkload):
         super().__init__("google/gemma-4-12b-qat", exe=Path(sys.executable), read_models=lambda url: MODELS,
                          read_runtimes=lambda: {"GGUF": "llama.cpp-cuda@2.60.0"}, **kw)
         self.script = script
+        self._sizes = lambda lms: {"google/gemma-4-12b-qat": 7.151067268}
 
     def _command(self, result_path):
         return [sys.executable, str(self.script)] + super()._command(result_path)[1:]
@@ -302,7 +303,7 @@ def test_the_free_test_loads_its_model_with_mtp_as_chosen(tmp_path):
         run_dir.mkdir()
         r = w.run(RunContext(output_dir=run_dir, timeout_seconds=60))
         assert r.status == "completed" and calls == [["lms", "load", "google/gemma-4-12b-qat", flag, "-y"]]
-        assert f"Speculative: {said}" in r.note
+        assert f"Speculative: {said}" in r.note and r.metrics["model_file"] == (6.66, "GiB")
         assert json.loads((run_dir / "ai_run.json").read_text(encoding="utf-8"))["speculative"] == said
         assert f"- Speculative decoding: {said}" in (run_dir / llama_benchy.REPORT_FILE).read_text(encoding="utf-8")
     old = PyBenchy(script)

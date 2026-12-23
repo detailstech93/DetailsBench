@@ -107,16 +107,48 @@ def warning_here(size: str) -> str:
 SPLIT_GIB = 2.0             # more of the model's own memory than this in the PC's memory: it did not fit on the card
 
 
+PARTLY = 0.7                # the graphics held less than this share of the model's file: the processor did the rest
+
+
+def _reading(metrics: Mapping, name: str) -> Optional[float]:
+    v = ((metrics or {}).get(name) or {}).get("mean")
+    return v if isinstance(v, (int, float)) else None
+
+
+def on_graphics(metrics: Mapping) -> Optional[tuple]:
+    """(GiB the graphics held, GiB of the model's file), or None when not known. What the graphics held: the model's
+    own program (Windows), else everything on the only card (Linux: a program's shared part is not read), which is
+    never less than the model's."""
+    size = _reading(metrics, "model_file")
+    for name in ("tel_gpu_model", "tel_gpumem0"):
+        parts = [_reading(metrics, f"{name}_{kind}_max") for kind in ("dedicated", "shared")]
+        if None not in parts and not (name == "tel_gpumem0" and "tel_gpumem1_dedicated_max" in metrics):
+            return (sum(parts), size) if size else None
+    return None
+
+
 def split(metrics: Mapping) -> Optional[bool]:
     """From a run's readings: True when the model did not fit on the graphics card (LM Studio kept part of it in the
-    PC's memory), False when it was all on the card, None when not known or there is no card of its own."""
-    def most(key):
-        v = ((metrics or {}).get(f"tel_gpu_model_{key}_max") or {}).get("mean")
-        return v if isinstance(v, (int, float)) else None
-    dedicated, shared = most("dedicated"), most("shared")
+    PC's memory) or LM Studio put only part of it on the graphics, False when it was all on the card, None when not
+    known or there is no card of its own."""
+    held = on_graphics(metrics)
+    if held and held[0] < PARTLY * held[1]:
+        return True
+    dedicated, shared = (_reading(metrics, f"tel_gpu_model_{kind}_max") for kind in ("dedicated", "shared"))
     if dedicated is None or shared is None or dedicated < MIN_CARD_GB:
         return None
     return shared >= SPLIT_GIB
+
+
+def split_text(metrics: Mapping) -> str:
+    """The report's line for a split model, '' when it was not."""
+    if not split(metrics):
+        return ""
+    held = on_graphics(metrics)
+    if held and held[0] < PARTLY * held[1]:      # GEEKOM 2026-12-23: 4.7 tok/s so, 10.6 with every layer there
+        return (f"No: the graphics held about {held[0]:.1f} of the model's {held[1]:.1f} GiB, as LM Studio chose; the "
+                "processor did the rest. Slower; compare only with PCs where it was split too")
+    return SPLIT_TEXT
 
 
 SPLIT_TEXT = ("No: it did not fit. Part of the model ran in the PC's memory, done by the processor: slower, the runs "

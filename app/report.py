@@ -1300,8 +1300,9 @@ def _tiles_section(export: Mapping, heading: str, tests, explanation: str, readi
         if model:
             details["The model's program"] = model
         from app.ai import model_fit
-        if model_fit.split(_mapping(metrics.get(name)) or {}):
-            details["All on the graphics card?"] = model_fit.SPLIT_TEXT
+        placed = model_fit.split_text(_mapping(metrics.get(name)) or {})
+        if placed:
+            details["All on the graphics card?"] = placed
         kv = "".join(f"<tr><th>{esc(k)}</th><td>{esc(v)}</td></tr>" for k, v in details.items())
         if not readings:            # typed in by the owner: no readings were taken during the test
             blocks.append(f"<h3>{esc(engine)}</h3>" + f'<table class="kv">{kv}</table>')

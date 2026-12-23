@@ -80,6 +80,38 @@ def vendors(names: List[str]) -> List[str]:
     return [v for v, _ in VENDOR_CONFIGS if any(m in text for m in marks[v])]
 
 
+# what MLCommons asks for on mlcommons.org/benchmarks/client (read 2026-12-23; the page names no version), in GB: a
+# graphics card's own memory; the PC's memory when the graphics share it. Not a multiple of the model file: on the
+# GEEKOM (Vega 8, 16 GB) Phi-4 mini, a 3.2 GB file, ran out of the 8 GB its graphics may use
+CARD_NEEDS_GB = {"nvidia": 8, "amd": 8, "intel": 10}
+SHARED_NEEDS_GB = {"amd": 48, "intel": 16}
+EXTENDED_CARD_GB, EXTENDED_SHARED_GB = 16, 32       # llm/extended/phi4reason (14B): it held 9 GB on an RTX 5090
+SHORT_OF = 0.9              # a "16 GB" PC shows less (15.4 on the GEEKOM: the graphics keep some)
+
+
+def fit_warning(test_id: str, names: Optional[List[str]] = None, ram=..., card=...) -> str:
+    """'' or why this MLPerf test most likely does not fit here (owner 2026-12-23: 54 min on the GEEKOM, then out of
+    graphics memory). Unknown memory or maker: no warning."""
+    from app.ai import model_fit
+    found = vendors(gpu_names() if names is None else names)
+    if test_id not in SCENARIOS or not found:
+        return ""
+    maker, big = found[0], test_id == "mlperf_client_phi4reason"
+    card = model_fit.card_gb() if card is ... else card
+    if card is not None:
+        have, need, what = card, CARD_NEEDS_GB[maker], "graphics card"
+        need = max(need, EXTENDED_CARD_GB) if big else need
+    else:
+        have, need, what = model_fit.ram_gb() if ram is ... else ram, SHARED_NEEDS_GB.get(maker), "PC"
+        need = max(need, EXTENDED_SHARED_GB) if big and need else need
+    if have is None or need is None or have >= need * SHORT_OF:
+        return ""
+    return (f"Warning: this test most likely does not fit. MLCommons asks for {need} GB of memory or more "
+            + ("on the graphics card" if what == "graphics card" else f"with {VENDOR_NAMES[maker]} graphics that share "
+               "the PC's memory") + f"; this {what} has {have:.0f} GB. It can run for an hour, then stop "
+            "with no score.")
+
+
 def pick_config(tool_dir: Path, folder: str, names: List[str]) -> Tuple[Optional[str], str]:
     """(config path relative to the tool, "") for the first maker with a config here, else (None, why)."""
     found = vendors(names)
