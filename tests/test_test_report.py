@@ -157,6 +157,12 @@ def test_a_game_shows_its_settings_its_lows_and_each_run_s_lows():
     assert "1% low" in page and ">81.0<" in page and ">61.0<" in page          # averages of the two runs
     assert "Lows of each run" in page and ">80.0<" in page and ">62.0<" in page   # each run's own
     assert "Set by the app before the run: fullscreen." in page and 'class="tchart wide"' in page
+    assert "Stutter" not in page                                               # a run from before they were counted
+    for r, (count, long_ones) in zip(runs, ((22.0, 1.0), (25.0, 0.0))):
+        r["metrics"].update({"stutters": {"value": count}, "stutters_long": {"value": long_ones}})
+    page = render_test_report(_export(runs, name="frames_sottr", mean=101.0))
+    assert "Lows and stutters of each run" in page and "50 ms or longer" in page
+    assert ">23.5<" in page and '<td class="n">22</td><td class="n">1</td>' in page
     for bad in ("<script", "http://", "https://", "src="):
         assert bad not in page
 

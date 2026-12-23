@@ -5,15 +5,26 @@ Definitions (fixed so results stay comparable):
   low_1pct_fps   = average FPS of the slowest 1% of frames (k = ceil(n * 0.01), at least 1)
   low_01pct_fps  = the same for the slowest 0.1%
   p99_fps        = 1000 / 99th percentile frame time (linear interpolation)
+  stutters       = times the picture held: a frame STUTTER_FACTOR times the middle of the frames around it, and
+                   STUTTER_MIN_MS longer or more; frames in a row are one. Against the frames around it, not the whole
+                   run: a slower scene is not stutter (RDR2 2026-12: 460 against the run's middle, 13 this way).
+  stutters_long  = those that held STUTTER_LONG_MS or more
+                   (sources and the trial on 89 runs: vault "Plan - stutter count (2026-12-23)")
 A capture with too few valid frames gets an error and no numbers.
 
 Drafted by the local agent, reviewed.
 """
 
+import bisect
 import math
 import statistics
 from dataclasses import dataclass
 from typing import Optional
+
+STUTTER_FACTOR = 2.5       # CapFrameX's default
+STUTTER_MIN_MS = 8.0       # shorter holds are not seen (Scott Wasson, told by Gamers Nexus; not a study)
+STUTTER_LONG_MS = 50.0     # players accepted every hold under this (Tokey, Boudaoud, Spjut, Claypool, FDG 2026)
+STUTTER_AROUND = 30        # frames on each side; 15 to 120 count nearly the same
 
 
 @dataclass
@@ -30,6 +41,8 @@ class FrameStats:
     min_frametime_ms: Optional[float] = None
     max_frametime_ms: Optional[float] = None
     stdev_frametime_ms: Optional[float] = None
+    stutters: Optional[int] = None
+    stutters_long: Optional[int] = None
     error: Optional[str] = None
 
 
@@ -46,6 +59,26 @@ def low_fps(frametimes_ms: list, fraction: float) -> float:
     total = sum(slowest)
 
     return 1000.0 * k / total
+
+
+def count_stutters(frametimes_ms: list) -> tuple:
+    """(stutters, those of STUTTER_LONG_MS or more) of frame times in capture order."""
+    holds = []             # the longest frame of each stutter
+    last = None            # index of the last long frame
+    around = sorted(frametimes_ms[:STUTTER_AROUND])
+    for i, ms in enumerate(frametimes_ms):
+        if i + STUTTER_AROUND < len(frametimes_ms):
+            bisect.insort(around, frametimes_ms[i + STUTTER_AROUND])
+        if i > STUTTER_AROUND:
+            del around[bisect.bisect_left(around, frametimes_ms[i - STUTTER_AROUND - 1])]
+        usual = around[len(around) // 2]
+        if ms > STUTTER_FACTOR * usual and ms - usual >= STUTTER_MIN_MS:
+            if last is not None and i - last <= 2:      # a held frame is often followed by one very short frame
+                holds[-1] = max(holds[-1], ms)
+            else:
+                holds.append(ms)
+            last = i
+    return len(holds), sum(ms >= STUTTER_LONG_MS for ms in holds)
 
 
 def percentile(values: list, p: float) -> float:
@@ -138,6 +171,7 @@ def compute_frame_stats(frametimes_ms: list, min_frames: int = 100) -> FrameStat
     min_frametime_ms = min(valid)
     max_frametime_ms = max(valid)
     stdev_frametime_ms = statistics.stdev(valid) if frames >= 2 else None
+    stutters, stutters_long = count_stutters(valid)
 
     return FrameStats(
         frames=frames,
@@ -152,6 +186,8 @@ def compute_frame_stats(frametimes_ms: list, min_frames: int = 100) -> FrameStat
         min_frametime_ms=min_frametime_ms,
         max_frametime_ms=max_frametime_ms,
         stdev_frametime_ms=stdev_frametime_ms,
+        stutters=stutters,
+        stutters_long=stutters_long,
         error=None,
     )
 
@@ -176,6 +212,8 @@ def stats_to_metrics(stats: FrameStats) -> dict:
     add("min_frametime_ms", stats.min_frametime_ms, "ms")
     add("max_frametime_ms", stats.max_frametime_ms, "ms")
     add("stdev_frametime_ms", stats.stdev_frametime_ms, "ms")
+    add("stutters", float(stats.stutters), "per run")
+    add("stutters_long", float(stats.stutters_long), "per run")
     add("duration_seconds", stats.duration_seconds, "s")
     add("frames", float(stats.frames), "frames")
     add("invalid_frames", float(stats.invalid_frames), "frames")

@@ -24,7 +24,8 @@ A script is a JSON file in data/scripts: the program to start and a list of step
                the frames it became stayed on screen (rendered / shown of them: 4 with 4x, 1 at a camera
                cut): 1% low is taken over those shown frames (so it matches the game's average) and the
                rendered frames give rendered_fps
-                                              1% and 0.1% low FPS (app/frames/stats.py), copied to the run folder
+                                              1% and 0.1% low FPS and stutters (app/frames/stats.py), copied to
+                                              the run folder
 A Steam game with a settings adapter gets the settings chosen for it (a preset from the Tests screen, saved in
 settings.json) written before the launch and the user's own put back after the run (ForcedSettings).
 The program and everything it started is closed at the end (politely, then by force after a grace
@@ -522,9 +523,11 @@ class ScriptRun:
             if len(times) < 100:
                 self.note(f"{source.name}: only {len(times)} frame times: 1% low not measured")
                 return
-            from app.frames.stats import low_fps
+            from app.frames.stats import count_stutters, low_fps
             self.values["low_1pct_fps"] = (low_fps(times, 0.01), "FPS")
             self.values["low_01pct_fps"] = (low_fps(times, 0.001), "FPS")
+            stutters, long_ones = count_stutters(times)
+            self.values["stutters"], self.values["stutters_long"] = (stutters, "per run"), (long_ones, "per run")
             self.note(f"{source.name}: {len(times)} frames, 1% low {self.values['low_1pct_fps'][0]:.1f} FPS, "
                       f"0.1% low {self.values['low_01pct_fps'][0]:.1f} FPS")
         elif kind == "wait_window":

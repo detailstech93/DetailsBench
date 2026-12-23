@@ -902,7 +902,7 @@ th{color:var(--m);font-weight:500}td.n,th.n{text-align:right}
 .res{font-size:20px;font-weight:600;margin:6px 0 0}
 a{color:var(--s)}
 .foot{font-size:11px;color:var(--m);margin-top:24px;border-top:1px solid var(--l);padding-top:10px}
-.tiles.runs{grid-template-columns:repeat(4,1fr)}.runs .tile{padding:8px 10px}
+.tiles.runs{grid-template-columns:repeat(4,1fr)}.tiles.five{grid-template-columns:repeat(5,1fr)}.runs .tile{padding:8px 10px}
 .runs .tile .k{font-size:12px;color:var(--m);font-family:inherit}.runs .tile .v{font-size:18px;font-weight:600;line-height:1.3}
 .line{font-size:13px;margin:8px 0 0}.line.sub{margin-top:4px}
 @media (max-width:560px){.score{font-size:36px}.charts{grid-template-columns:1fr}.tiles.runs{grid-template-columns:repeat(2,1fr)}}
@@ -940,7 +940,7 @@ def _game_header(t: _Test) -> str:
     line = " · ".join(x for x in pick if x)
     tiles = []
     for key, label, unit in (("low_1pct_fps", "1% low", "FPS"), ("low_01pct_fps", "0.1% low", "FPS"),
-                             ("p99_frametime_ms", "Frame time 99%", "ms")):
+                             ("p99_frametime_ms", "Frame time 99%", "ms"), ("stutters", "Stutters", "per run")):
         v = _metric_avg(t, key)
         if v is not None:
             tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{v:.1f}</div>'
@@ -955,7 +955,8 @@ def _game_header(t: _Test) -> str:
         end = head.index("</p>", head.index('<p class="title">')) + 4
         head = head[:end] + f'<p class="sub game">{esc(line)}</p>' + head[end:]
     if tiles:
-        head = head[:-len("</div>")] + f'<div class="tiles runs game">{"".join(tiles)}</div></div>'
+        five = " five" if len(tiles) == 5 else ""
+        head = head[:-len("</div>")] + f'<div class="tiles runs game{five}">{"".join(tiles)}</div></div>'
     return head
 
 
@@ -1022,22 +1023,36 @@ def _game_scene(t: _Test) -> str:
 
 
 def _game_lows(t: _Test) -> str:
-    """Every run's 1% and 0.1% low (owner 2026-12-07: to see them per run)."""
-    def cell(r, key):
+    """Every run's 1% and 0.1% low (owner 2026-12-07: to see them per run) and its stutters."""
+    from app.frames.stats import STUTTER_FACTOR, STUTTER_LONG_MS, STUTTER_MIN_MS
+
+    def cell(r, key, digits=1):
         v = ((r.get("metrics") or {}).get(key) or {}).get("value")
-        return f'<td class="n">{v:.1f}</td>' if _num(v) else '<td class="n">-</td>'
+        return f'<td class="n">{v:.{digits}f}</td>' if _num(v) else '<td class="n">-</td>'
     if _metric_avg(t, "low_1pct_fps") is None:
         return ""
+    counted = _metric_avg(t, "stutters") is not None       # not in runs before 2026-12-23
     rows = "".join(f'<tr><td>Run {esc(r.get("run_index"))}</td><td class="n">{r["score"]:.1f}</td>'
-                   + cell(r, "low_1pct_fps") + cell(r, "low_01pct_fps") + "</tr>" for r in t.done)
+                   + cell(r, "low_1pct_fps") + cell(r, "low_01pct_fps")
+                   + (cell(r, "stutters", 0) + cell(r, "stutters_long", 0) if counted else "")
+                   + "</tr>" for r in t.done)
     low01 = _metric_avg(t, "low_01pct_fps")
     rows += (f'<tr><td><b>Average</b></td><td class="n"><b>{t.mean:.1f}</b></td>'
              f'<td class="n"><b>{_metric_avg(t, "low_1pct_fps"):.1f}</b></td>'
-             f'<td class="n"><b>{"-" if low01 is None else f"{low01:.1f}"}</b></td></tr>') if t.mean is not None else ""
-    return ('<details><summary>Lows of each run <span class="r">1% low and 0.1% low, FPS</span></summary>'
-            '<div class="in"><table><tr><th>Run</th><th class="n">Average</th><th class="n">1% low</th>'
-            f'<th class="n">0.1% low</th></tr>{rows}</table><p class="line sub">1% low: the average of the slowest '
-            "1% of frames; 0.1% low: of the slowest 0.1% (short stutters).</p></div></details>")
+             f'<td class="n"><b>{"-" if low01 is None else f"{low01:.1f}"}</b></td>'
+             + "".join(f'<td class="n"><b>{_metric_avg(t, k) or 0:.1f}</b></td>' for k in ("stutters", "stutters_long")
+                       if counted) + "</tr>") if t.mean is not None else ""
+    return ((f'<details><summary>Lows{" and stutters" if counted else ""} of each run '
+             '<span class="r">1% low and 0.1% low, FPS</span></summary>')
+            + '<div class="in"><table><tr><th>Run</th><th class="n">Average</th><th class="n">1% low</th>'
+            '<th class="n">0.1% low</th>'
+            + (f'<th class="n">Stutters</th><th class="n">{STUTTER_LONG_MS:.0f} ms or longer</th>' if counted else "")
+            + f'</tr>{rows}</table><p class="line sub">1% low: the average of the slowest '
+            "1% of frames; 0.1% low: of the slowest 0.1%.</p>"
+            + (f'<p class="line sub">Stutter: a frame over {STUTTER_FACTOR:g} times as long as the frames around it, '
+               f'by {STUTTER_MIN_MS:.0f} ms or more.</p><p class="line sub">Players accepted single ones under '
+               f'{STUTTER_LONG_MS:.0f} ms (WPI and NVIDIA study, 2026).</p>' if counted else "")
+            + "</div></details>")
 
 
 def _stress_css(t: _Test) -> str:

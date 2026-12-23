@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.frames.stats import compute_frame_stats, low_fps, percentile, stats_to_metrics
+from app.frames.stats import compute_frame_stats, count_stutters, low_fps, percentile, stats_to_metrics
 
 
 def test_low_fps_single_slowest_frame():
@@ -12,6 +12,19 @@ def test_low_fps_single_slowest_frame():
 def test_low_fps_two_slowest_frames():
     values = [10.0] * 198 + [50.0, 30.0]
     assert low_fps(values, 0.01) == 25.0
+
+
+def test_stutters_are_frames_that_held_longer_than_those_around_them():
+    ten = [10.0] * 100
+    assert count_stutters(ten) == (0, 0)
+    assert count_stutters(ten + [30.0] + ten + [60.0] + ten) == (2, 1)        # one of 50 ms or longer
+    assert count_stutters(ten + [30.0, 0.4, 55.0, 30.0] + ten) == (1, 1)      # one hold, not three
+    assert count_stutters(ten + [24.0] + ten) == (0, 0)                       # under 2.5 times
+    assert count_stutters([4.0] * 100 + [11.0] + [4.0] * 100) == (0, 0)       # only 7 ms longer
+    assert count_stutters([5.0] * 300 + [16.0] * 100) == (0, 0)               # a slower scene (RDR2: counted 460)
+    assert count_stutters([90.0] * 100) == (0, 0)                             # slow, but even
+    assert count_stutters([]) == (0, 0)
+    assert stats_to_metrics(compute_frame_stats(ten + [60.0] + ten))["stutters_long"] == (1.0, "per run")
 
 
 def test_percentile_linear_interpolation():
@@ -161,7 +174,7 @@ def test_stats_to_metrics_constant_capture():
     assert metrics["duration_seconds"] == (1.0, "s")
     assert metrics["frames"] == (100.0, "frames")
     assert metrics["invalid_frames"] == (0.0, "frames")
-    assert len(metrics) == 12
+    assert len(metrics) == 14
 
 
 def test_stats_to_metrics_single_frame_omits_stdev():
