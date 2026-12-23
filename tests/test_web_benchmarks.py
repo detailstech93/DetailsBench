@@ -187,6 +187,27 @@ def test_page_error_is_invalid_and_no_score(tmp_path, fakes):
     assert len(started) == 2                                 # opened once more, not for ever
 
 
+def test_jetstreams_profile_goes_where_there_is_room(tmp_path, monkeypatch, fakes):
+    """Owner's Pi 5, 2026-12-24: /tmp is 4 GB of RAM, and Chrome gives a page's files no room under 4086 MiB free."""
+    temp, own = tmp_path / "tmp", tmp_path / "data"
+    temp.mkdir()
+    monkeypatch.setattr(wb.tempfile, "gettempdir", lambda: str(temp))
+    monkeypatch.setattr("app.paths.get_data_dir", lambda *a: own)
+    gb = 1024 ** 3
+    assert wb.profile_place(lambda p: 50 * gb) == temp
+    assert wb.profile_place(lambda p: 4 * gb if p == temp else 9 * gb) == own
+    assert wb.profile_place(lambda p: 4 * gb if p == temp else 2 * gb) == temp
+    monkeypatch.setattr(wb, "_free", lambda p: 4 * gb if p == temp else 5 * gb)
+    monkeypatch.setattr(wb, "profile_place", lambda real=wb.profile_place: real(wb._free))
+    for spec, place, answers in ((wb.JETSTREAM, own, ["ERR:Errors were encountered during page load."] * 2),
+                                 (wb.SPEEDOMETER, temp, ["31.4"])):
+        started, FakeWS.answers = [], answers
+        r = wb.WebBenchmarkWorkload(spec, browser="chrome.exe", popen=fake_browser(started), opener=opener).run(
+            RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=threading.Event()))
+        assert f"--user-data-dir={place}" in " ".join(map(str, started[0]))
+        assert ("5.0 GB are free" in (r.error or "")) == (spec is wb.JETSTREAM)
+
+
 def test_a_page_whose_files_did_not_all_load_is_opened_once_more(tmp_path, fakes):
     """Owner's Raspberry Pi 5, 2026-12-23: 2 of 5 JetStream runs were refused after 13 s."""
     ctx = RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=threading.Event())

@@ -920,7 +920,12 @@ def _game_notes(t: _Test) -> dict:
 
 
 def _game_settings_list(t: _Test) -> list:
-    return [(k, v) for k, sep, v in (p.partition(": ") for p in _game_notes(t).get("Settings used", "").split(", "))
+    from app.library.games import GAMES, _game
+    game = _game(t.name)
+    # RDR2's file names no frame generation because the game has none; in a game that has it, it was not found
+    none = game is not None and not GAMES[game][2]
+    return [(k, "the game has none" if none and k == "Frame generation" and v == "not in the game's file" else v)
+            for k, sep, v in (p.partition(": ") for p in _game_notes(t).get("Settings used", "").split(", "))
             if sep and k]
 
 

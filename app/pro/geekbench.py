@@ -62,6 +62,11 @@ GPU = re.compile(r"^\s*GPU Score\s+(\d+)\s*$", re.M)
 # the context is lost. This context is guilty of a hard recovery." (the kernel reset the card)
 CARD_HANG = ("GPU Hang", "GPU hang", "context is lost", "hard recovery")
 WORKLOAD_ERROR = re.compile(r"ERROR:workload_driver\.cpp\(\d+\)\] (.+)")      # a GPU workload that did not run
+# Raspberry Pi 5, Mesa Rusticl (2026-12-23): Face Tracking wrote this 34 s after the start in 4 of 4 runs, then Geekbench
+# 7 stood still until its 1200 s were over. -54 is CL_INVALID_WORK_GROUP_SIZE: the same in every run
+STEP_ERROR = re.compile(r"ERROR:gpu_workload\.cpp\(\d+\)\] (cl\w+)\(.* returned (-\d+)")
+STEP_ERROR_WAIT = 60.0          # seconds Geekbench gets to end by itself after it
+RUNNING = re.compile(r"^\s*Running (.+?)\s*$", re.M)
 RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
 ROW = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*$")
@@ -390,6 +395,21 @@ class GeekbenchWorkload(Workload):
             return None, f"this build of Geekbench {self.major} has no Vulkan test in it (another version may have one)"
         return None, f"Geekbench lists no {self.options[1]} device on this PC"
 
+    @staticmethod
+    def _stuck(err: Path) -> Callable[[], bool]:
+        """True once Geekbench wrote an OpenCL error and did not end within STEP_ERROR_WAIT."""
+        seen = []
+
+        def check() -> bool:
+            if not seen:
+                try:
+                    if STEP_ERROR.search(err.read_text(encoding="utf-8", errors="replace")):
+                        seen.append(time.monotonic())
+                except OSError:
+                    pass
+            return bool(seen) and time.monotonic() - seen[0] >= STEP_ERROR_WAIT
+        return check
+
     def run(self, ctx: RunContext) -> WorkloadResult:
         available, why = self.availability()
         if not available:
@@ -406,7 +426,8 @@ class GeekbenchWorkload(Workload):
         self._started = time.monotonic()
         try:
             outcome = run_process([*self._prefix(), *command], out, err, ctx.timeout_seconds or self.timeout_seconds, ctx.stop_event,
-                                  cwd=str(Path(self.exe).parent), env=self._env)
+                                  cwd=str(Path(self.exe).parent), env=self._env,
+                                  give_up=self._stuck(err) if self.gpu else None)
         finally:
             self._started = None
             if self._prefix():
@@ -423,6 +444,14 @@ class GeekbenchWorkload(Workload):
                 opencl.remember_test_hang(self.id, "Mesa Rusticl")     # this test is not run on this card again
             return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang); "
                                   "restart the PC before testing the card again", **common)
+        step = STEP_ERROR.search(hang)
+        if step:
+            at = RUNNING.findall(text)
+            where = f" in {at[-1]}" if outcome.gave_up and at else ""
+            code = "error -54, a work group size it does not allow" if step[2] == "-54" else f"error {step[2]}"
+            return WorkloadResult(status="invalid", error=("the graphics driver refused" if step[2] == "-54" else
+                                  "the graphics driver failed") + f" a step of Geekbench{where} ({step[1]}: {code})"
+                                  + ("; Geekbench did not go on and was closed" if outcome.gave_up else ""), **common)
         broken = WORKLOAD_ERROR.findall(hang)
         if broken:
             # BC-250, Rusticl in the Fedora 45 box (2026-12-15): 3 workloads "clBuildProgram() failed: Internal

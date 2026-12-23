@@ -77,6 +77,19 @@ def test_the_reports_say_it_and_a_run_from_before_says_nothing():
     assert "layable" not in render_test_report(old) + render_run_report(old)
 
 
+def test_a_game_without_frame_generation_gets_its_word():
+    """Owner's RDR2 run, 2026-12-24: its file names no frame generation, and the report said nothing."""
+    def page(name):
+        run = _game(1, 74.3, 53, 5)
+        run["benchmark_name"] = name
+        run["note"] = "Settings used: Resolution: 1920x1080, Frame generation: not in the game's file"
+        return render_test_report(_export([run], kind="game", name=name, mean=74.3))
+    rdr2 = page("frames_rdr2")
+    assert "<b>Smooth</b>" in rdr2 and "the game has none" in rdr2
+    cyberpunk = page("cyberpunk2077_builtin_benchmark")         # it has it: not found in its file is not off
+    assert "<b>Smooth</b>" not in cyberpunk and "not in the game&#x27;s file" in cyberpunk
+
+
 def _kept(fps, frame_gen=False, **numbers):
     return kept({k: {"mean": v, "min": v, "max": v} for k, v in numbers.items()}, fps, frame_gen)
 

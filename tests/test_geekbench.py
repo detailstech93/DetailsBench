@@ -5,6 +5,8 @@ import threading
 import sys
 from types import SimpleNamespace
 
+import pytest
+
 from app.automation.process import ProcessOutcome
 from app.automation.workload import RunContext
 from app.pro import geekbench as gb
@@ -116,7 +118,7 @@ def test_program_found_per_system(tmp_path):
 def _workload(test_id, out_text, monkeypatch, listed=GPU_LIST, exit_code=0):
     seen = {}
 
-    def fake_run_process(command, out, err, timeout, stop, cwd=None, env=None):
+    def fake_run_process(command, out, err, timeout, stop, cwd=None, env=None, give_up=None):
         seen["command"], seen["env"] = command, env
         out.write_text(out_text, encoding="utf-8")
         err.write_text("", encoding="utf-8")
@@ -473,6 +475,41 @@ def test_a_score_with_failed_gpu_workloads_is_no_result(tmp_path, monkeypatch):
     monkeypatch.setattr(gb, "run_process", with_errors)
     r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
     assert r.status == "invalid" and r.score is None and r.error.startswith("3 of Geekbench's GPU workloads failed")
+
+
+def _step_error(code):
+    return ("[1223/231546:ERROR:gpu_workload.cpp(195)] clEnqueueNDRangeKernel(queue, kernel_, dimensions_, nullptr, "
+            f"(const size_t*)global_size.data(), 0, nullptr, &event) returned {code}\n")
+
+
+@pytest.mark.parametrize("code, same", [("-54", True), ("-5", False)])
+def test_a_geekbench_that_stands_still_after_an_error_is_closed(tmp_path, monkeypatch, code, same):
+    """Owner's Pi 5, 2026-12-23: Face Tracking failed with -54 and each of 4 runs waited out its 20 minutes."""
+    from app.automation.process import run_process as real
+    from app.automation.runner import SAME_EVERY_RUN, should_retry
+    wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    script = ("import sys, time; print('  Running Background Blur\\n  Running Face Tracking', flush=True); "
+              f"sys.stderr.write({_step_error(code)!r}); sys.stderr.flush(); time.sleep(60)")
+    monkeypatch.setattr(gb, "STEP_ERROR_WAIT", 0.5)
+    monkeypatch.setattr(gb, "run_process", lambda command, out, err, timeout, stop, cwd=None, env=None, give_up=None:
+                        real([sys.executable, "-c", script], out, err, 30, stop, give_up=give_up))
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "invalid" and r.score is None and r.duration_seconds < 20
+    assert f"in Face Tracking (clEnqueueNDRangeKernel: error {code}" in r.error and r.error.endswith("was closed")
+    assert r.error.startswith(SAME_EVERY_RUN) == same and not should_retry(r)     # -54 is the same in every run
+
+
+def test_a_score_after_a_failed_step_is_no_result(tmp_path, monkeypatch):
+    wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    real = gb.run_process
+
+    def with_error(command, out, err, *a, **kw):
+        outcome = real(command, out, err, *a, **kw)
+        err.write_text(_step_error("-54"), encoding="utf-8")
+        return outcome
+    monkeypatch.setattr(gb, "run_process", with_error)
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "invalid" and r.score is None and "closed" not in r.error
 
 
 def test_a_card_reset_on_rusticl_is_remembered_for_this_test(tmp_path, monkeypatch):

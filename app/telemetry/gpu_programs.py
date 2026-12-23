@@ -22,7 +22,9 @@ ENGINE = {"engine": r"\GPU Engine(*)\Utilization Percentage"}
 INSTANCE = re.compile(r"pid_(\d+)_luid_0x([0-9a-f]+)_0x([0-9a-f]+)_.*engtype_(.+)$", re.I)
 WINDOWS_GPU = ("dwm.exe", "system", "csrss.exe")
 # Linux (step 4): the desktop's own compositor, kept apart under the same key as Windows' share (gpu_windows)
-LINUX_DESKTOP = ("kwin_wayland", "kwin_x11", "gnome-shell", "xwayland", "xorg", "gamescope", "gamescope-wl")
+# (labwc: Raspberry Pi OS since late 2024, 11 % of the Pi 5's GPU under vkmark, 2026-12-24; wayfire: before that)
+LINUX_DESKTOP = ("kwin_wayland", "kwin_x11", "gnome-shell", "xwayland", "xorg", "gamescope", "gamescope-wl", "labwc",
+                 "wayfire")
 
 
 def per_program(values: Dict[str, float], luid: Tuple[int, int]) -> Dict[int, float]:

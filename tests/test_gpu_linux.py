@@ -75,6 +75,19 @@ def test_the_source_gives_the_same_keys_as_windows():
     assert src.read() == {"gpu_other": (6.0, "%"), "gpu_windows": (1.0, "%"), "gpu_other_obs": (6.0, "%")}
 
 
+def test_the_pis_desktop_is_not_another_program():
+    """Raspberry Pi OS draws its desktop with labwc: vkmark said "Run again" over it (owner's Pi 5, 2026-12-24)."""
+    other = Other()
+    other.times = lambda: {100: ("vkmark", 0), 200: ("labwc", 0)}
+    t = [0.0]
+    reads = iter([{(CARD, "2"): (200, g.parse_fdinfo(fdinfo(2, 0)))},
+                  {(CARD, "2"): (200, g.parse_fdinfo(fdinfo(2, 110_000_000)))}])
+    src = GpuProgramsSource(other, platform_name="linux", clients=lambda: next(reads), clock=lambda: t[0])
+    assert src.available()[0]
+    t[0] = 1.0
+    assert src.read() == {"gpu_other": (0.0, "%"), "gpu_windows": (11.0, "%")}
+
+
 def test_nvidia_driver_gives_none(monkeypatch):
     monkeypatch.setattr(ModelMemorySource, "available", REAL_AVAILABLE)
     nvidia = {}                                              # no drm-engine lines from NVIDIA's own driver

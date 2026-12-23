@@ -13,6 +13,7 @@ browser. The browser's name and version (DevTools /json/version) are kept in the
 with the same browser and version. Nothing is uploaded by these pages.
 """
 
+import shutil
 import tempfile
 import ntpath
 import threading
@@ -55,6 +56,31 @@ JETSTREAM = {
 
 
 NOT_LOADED = "encountered during page load"
+# Chrome keeps 4086 MiB of the profile's drive free, and JetStream's big files do not load below that (Chromium's
+# blob_memory_controller.cc). The Pi 5's /tmp is 4.0 GB of RAM: JetStream did not load there in most tries, and in
+# none of the same tries with the profile on its card (2026-12-24)
+PROFILE_FREE = 6 * 1024 ** 3
+
+
+def _free(folder: Path) -> int:
+    try:
+        return shutil.disk_usage(folder).free
+    except OSError:
+        return 0
+
+
+def profile_place(free: Callable = _free) -> Path:
+    """The folder for a new browser profile: the temporary one, or the app's own when that has more room."""
+    from app.paths import get_data_dir
+    temp = Path(tempfile.gettempdir())
+    if free(temp) >= PROFILE_FREE:
+        return temp
+    own = get_data_dir()
+    try:
+        own.mkdir(parents=True, exist_ok=True)
+    except OSError:
+        return temp
+    return max(temp, own, key=free)
 
 
 def _quiet(fn: Callable):
@@ -148,9 +174,15 @@ class WebBenchmarkWorkload(Workload):
         if (result.status == "invalid" and NOT_LOADED in (result.error or "")
                 and not (ctx.stop_event and ctx.stop_event.is_set())):
             result = self._once(ctx)
+            free = _free(self._place())
+            if NOT_LOADED in (result.error or "") and free < PROFILE_FREE:
+                result.error += f" The browser needs about 6 GB free for its files; {free / 1024 ** 3:.1f} GB are free."
             if result.note:
                 result.note += "; opened twice: its files did not all load the first time"
         return result
+
+    def _place(self) -> Path:
+        return profile_place() if self.page is JETSTREAM else Path(tempfile.gettempdir())
 
     def _once(self, ctx: RunContext) -> WorkloadResult:
         first = self.browser
@@ -171,7 +203,7 @@ class WebBenchmarkWorkload(Workload):
                     cdp.end_browser(proc)
                     cdp.remove_profile(profile)
                     proc = None
-                profile = Path(tempfile.mkdtemp(prefix="pcbm-browser-"))
+                profile = Path(tempfile.mkdtemp(prefix="pcbm-browser-", dir=str(self._place())))
                 shown = [exe, "(new empty profile)", self.page["url"]]
                 try:
                     proc = popen(cdp.browser_command(exe, profile, self.page["url"]), stdin=subprocess.DEVNULL,
