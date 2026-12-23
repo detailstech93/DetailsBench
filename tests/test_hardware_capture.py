@@ -181,6 +181,7 @@ def test_the_graphics_of_a_raspberry_pi_have_a_name(tmp_path, no_nvidia):
     from app.system_info import _linux_gpus, _soc_gpus
     _tree(tmp_path, {"sys/class/drm/card0/device/uevent": "DRIVER=v3d\nOF_COMPATIBLE_0=brcm,2712-v3d\n",
                      "sys/class/drm/card1/device/uevent": "DRIVER=vc4-drm\nOF_COMPATIBLE_0=brcm,bcm2712-vc6\n",
+                     "sys/block/mmcblk0/size": str(31 * 10 ** 9 // 512), "sys/block/mmcblk0/device/name": "SD32G\n",
                      "proc/cpuinfo": "processor\t: 0\nModel\t\t: Raspberry Pi 5 Model B Rev 1.1\n"})
 
     def none(*a, **k):
@@ -190,4 +191,6 @@ def test_the_graphics_of_a_raspberry_pi_have_a_name(tmp_path, no_nvidia):
     filed = attribute("glmark2", "gpu", hw)
     assert filed["library"] and filed["part_name"] == "Broadcom VideoCore VII"
     assert filed["part_key"] == "gpu:14e4:2712-v3d:?:?"
+    disk = attribute("fio", "storage", hw, drive=hw["drives"][0])           # "fio not added: no storage found"
+    assert disk["library"] and disk["part_name"] == "SD32G 31 GB"
     assert _linux_gpus(none, lambda: _soc_gpus(tmp_path / "sys/class/drm")) == ["Broadcom VideoCore VII"]

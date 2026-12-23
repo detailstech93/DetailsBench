@@ -15,6 +15,7 @@ Test sessions are only compared with test sessions. Nothing is changed in the da
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
+from app.compare import used_version
 from app.stats import against_sessions, summarize_runs
 
 HISTORY_LIMIT = 5           # earlier sessions shown per test
@@ -101,9 +102,8 @@ def setup_changes(before: Optional[Mapping], now: Optional[Mapping]) -> List[str
 
 
 def _side(runs: List[Mapping], manifest, is_test: bool) -> dict:
-    versions = {r.get("benchmark_version") for r in runs if r.get("benchmark_version")}
     return {"summary": summarize_runs(runs, include_test=is_test),
-            "version": versions.pop() if len(versions) == 1 else None, "manifest": manifest, "is_test": is_test,
+            "version": used_version(runs), "manifest": manifest, "is_test": is_test,
             "speculative": speculative(runs), "noted": noted_settings(runs)}
 
 

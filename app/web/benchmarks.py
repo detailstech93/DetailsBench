@@ -54,6 +54,9 @@ JETSTREAM = {
 }
 
 
+NOT_LOADED = "encountered during page load"
+
+
 def _quiet(fn: Callable):
     """fn's value, or None while the browser is not ready (no answer yet, the page still loading)."""
     def call():
@@ -139,6 +142,17 @@ class WebBenchmarkWorkload(Workload):
         return f'"{self.browser}" (new empty profile) {self.page["url"]}'
 
     def run(self, ctx: RunContext) -> WorkloadResult:
+        """JetStream refuses to start when one of its files did not arrive (owner's Pi 5, 2026-12-23: 2 of 5 runs,
+        after 13 s): nothing was measured yet, so the page is opened once more, and the note says so."""
+        result = self._once(ctx)
+        if (result.status == "invalid" and NOT_LOADED in (result.error or "")
+                and not (ctx.stop_event and ctx.stop_event.is_set())):
+            result = self._once(ctx)
+            if result.note:
+                result.note += "; opened twice: its files did not all load the first time"
+        return result
+
+    def _once(self, ctx: RunContext) -> WorkloadResult:
         first = self.browser
         if not first:
             return WorkloadResult(status="skipped", error=self.availability()[1])

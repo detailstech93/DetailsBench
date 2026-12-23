@@ -6,6 +6,7 @@ major versions (e.g. Geekbench 6 vs 7), different native architecture,
 different runtimes, emulation. Drafted by the local agent, reviewed.
 """
 
+import re
 from collections.abc import Mapping
 from numbers import Real
 from typing import Any, Dict, List, Optional
@@ -99,6 +100,15 @@ def _major_version(version: Any) -> Optional[str]:
     return major
 
 
+def used_version(runs: List[Mapping]) -> Optional[str]:
+    """The one version these runs were made with, else None. A game that names its own version only in its result
+    (Cyberpunk) has it in the run's note, sessions from before 2026-12-23 too."""
+    recorded = {r.get("benchmark_version") for r in runs if r.get("benchmark_version")}
+    noted = {m.group(1).strip() for r in runs for m in [re.search(r"Game version: ([^,;]+)", str(r.get("note")))] if m}
+    found = recorded or noted
+    return found.pop() if len(found) == 1 else None
+
+
 def sides_for_session(runs: List[Mapping], manifest: Optional[Mapping], is_test: bool) -> Dict[str, dict]:
     """Group one session's runs by benchmark into compare_benchmark sides.
 
@@ -112,9 +122,8 @@ def sides_for_session(runs: List[Mapping], manifest: Optional[Mapping], is_test:
         grouped.setdefault(run["benchmark_name"], []).append(run)
     sides = {}
     for name, group in grouped.items():
-        versions = {r.get("benchmark_version") for r in group if r.get("benchmark_version")}
         sides[name] = {"summary": summarize_runs(group, include_test=True),
-                       "version": versions.pop() if len(versions) == 1 else None,
+                       "version": used_version(group),
                        "manifest": manifest, "is_test": bool(is_test)}
     return sides
 

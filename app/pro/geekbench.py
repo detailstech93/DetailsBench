@@ -26,6 +26,7 @@ until the owner's first real run.
 
 import ntpath
 import os
+import platform
 import re
 import shutil
 import subprocess
@@ -170,7 +171,8 @@ def biggest_gpu_name() -> Optional[str]:
 OPENCL_PACKAGES = {"fedora": "mesa-libOpenCL", "debian": "mesa-opencl-icd", "arch": "opencl-mesa",
                    "suse": "Mesa-libRusticlOpenCL"}
 ICD_DIRS = ("/etc/OpenCL/vendors", "/usr/share/OpenCL/vendors")
-RUSTICL_DRIVERS = "radeonsi,iris,nouveau,panfrost,asahi,freedreno"
+# v3d: the Raspberry Pi's (owner's Pi 5, 2026-12-23: "lists no OpenCL device"; with it, "V3D 7.1.10.2")
+RUSTICL_DRIVERS = "radeonsi,iris,nouveau,panfrost,asahi,freedreno,v3d"
 
 
 def opencl_driver_present(dirs=ICD_DIRS) -> bool:
@@ -319,6 +321,11 @@ class GeekbenchWorkload(Workload):
     def system_blocks(self, which=shutil.which, exists=os.path.exists) -> Optional[str]:
         """CUDA needs an NVIDIA GPU and its driver: hidden where neither is found (the Radxa Dragon Q8B's Adreno
         listed it, 2026-10-21). nvidia-smi comes with the driver on Windows and Linux; WSL has libcuda instead."""
+        if (self.options[1:] == ["Vulkan"] and self.major == 7 and sys.platform.startswith("linux")
+                and platform.machine().lower() in ("aarch64", "arm64")):
+            # shortcut: read in 7.1.0 (owner's Pi 5, 2026-12-23): it opens libOpenCL and libcuda, never libvulkan;
+            # take this out when a newer Linux ARM build has it
+            return "Geekbench 7 for Linux on ARM has no Vulkan test"
         if self.options[1:] != ["CUDA"]:
             return None
         if which("nvidia-smi") or exists("/proc/driver/nvidia") or exists("/usr/lib/wsl/lib/libcuda.so.1"):

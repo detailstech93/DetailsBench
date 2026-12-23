@@ -381,7 +381,9 @@ def linux_capture(data_path: Path, root: Path = Path("/"), run: Callable = subpr
             continue
         size = _int(_read(blk / "size"))
         rot = _read(blk / "queue/rotational")
-        drives.append({"id": blk.name, "model": " ".join((_read(blk / "device/model") or "").split()) or None,
+        # an SD card or eMMC has its model in "name" (owner's Pi 5, 2026-12-23: fio "no storage found")
+        model = _read(blk / "device/model") or (_read(blk / "device/name") if blk.name.startswith("mmc") else None)
+        drives.append({"id": blk.name, "model": " ".join((model or "").split()) or None,
                        "kind": "nvme" if blk.name.startswith("nvme") else ("hdd" if rot == "1" else "ssd"
                                                                          if rot == "0" else None),
                        "bus": "NVMe" if blk.name.startswith("nvme") else ("MMC" if blk.name.startswith("mmc")

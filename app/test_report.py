@@ -626,14 +626,15 @@ def _before(t: _Test) -> str:
         return (f'<td class="n">{f"{v:.1f} °C" if _num(v) else "-"}</td>') if rooms else ""
     rows = [f'<tr><td><b>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</b></td>'
             f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td>{room(now_room)}<td class="n">-</td></tr>']
+    blocked = ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable"
     for e in earlier:
-        pct = faster_percent(e["mean"], t.mean, t.lower)
+        than = "not compared" if blocked else _than(faster_percent(e["mean"], t.mean, t.lower)).replace("= average", "the same")
         rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td><td class="n">{esc(number(e["mean"], t.unit))}</td>{room(e.get("room"))}'
-                    f'<td class="n">{_than(pct).replace("= average", "the same")}</td></tr>')
+                    f'<td class="n">{than}</td></tr>')
     means = [e["mean"] for e in earlier] + [t.mean]
     spread = 100.0 * max(means) / min(means) - 100.0 if min(means) > 0 else 0.0
     note = (f'<tr><td colspan="3" class="sub">Sessions here differ up to {spread:.0f}%: compare with the range, '
-            "not only the last one.</td></tr>") if len(earlier) > 1 else ""
+            "not only the last one.</td></tr>") if len(earlier) > 1 and not blocked else ""
     note += f'<tr><td colspan="3" class="sub">{left}</td></tr>' if left else ""
     facts = _compare_facts(t)
     state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""

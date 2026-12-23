@@ -179,10 +179,26 @@ def test_a_run_reads_the_score_and_cleans_up(tmp_path, fakes):
 
 
 def test_page_error_is_invalid_and_no_score(tmp_path, fakes):
-    FakeWS.answers = ["ERR:Errors were encountered during page load."]
-    wl = wb.WebBenchmarkWorkload(wb.JETSTREAM, browser="chrome.exe", popen=fake_browser([]), opener=opener)
+    FakeWS.answers = ["ERR:Errors were encountered during page load."] * 3
+    started = []
+    wl = wb.WebBenchmarkWorkload(wb.JETSTREAM, browser="chrome.exe", popen=fake_browser(started), opener=opener)
     r = wl.run(RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=threading.Event()))
     assert r.status == "invalid" and r.score is None and "Errors were encountered" in r.error
+    assert len(started) == 2                                 # opened once more, not for ever
+
+
+def test_a_page_whose_files_did_not_all_load_is_opened_once_more(tmp_path, fakes):
+    """Owner's Raspberry Pi 5, 2026-12-23: 2 of 5 JetStream runs were refused after 13 s."""
+    ctx = RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=threading.Event())
+    wl = wb.WebBenchmarkWorkload(wb.JETSTREAM, browser="chrome.exe", popen=fake_browser([]), opener=opener)
+    FakeWS.answers = ["ERR:ERRORErrors were encountered during page load. Refusing to run a partial benchmark suite.",
+                      "92.02"]
+    r = wl.run(ctx)
+    assert r.status == "completed" and r.score == 92.02 and "opened twice" in r.note
+    started = []                                             # an error while it ran is not tried again
+    wl = wb.WebBenchmarkWorkload(wb.JETSTREAM, browser="chrome.exe", popen=fake_browser(started), opener=opener)
+    FakeWS.answers = ["ERR:a test failed", "92.02"]
+    assert wl.run(ctx).status == "invalid" and len(started) == 1
 
 
 def test_no_score_in_time_is_timed_out(tmp_path, fakes):

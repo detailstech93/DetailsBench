@@ -115,6 +115,33 @@ def test_a_new_major_version_is_not_comparable(tmp_path):
         _earlier_section({"earlier": rows})
 
 
+def test_a_game_that_names_its_version_in_its_result_and_no_percent_against_other_settings(tmp_path):
+    """Owner's Cyberpunk s233, 2026-12-23: "Benchmark version unknown" beside its own 2.51, and "242.4% faster"
+    against sessions with frame generation."""
+    from app.test_report import _before, _Test
+    db = Database(str(tmp_path / "g.db"))
+
+    def game(score, upscaler, version="2.51"):
+        sid = db.create_session(f"s{len(db.search_sessions())}")
+        for i in (1, 2):
+            db.create_result(sid, "cyberpunk2077_builtin_benchmark", "game", score, "FPS", run_index=i,
+                             note=f"Settings used: Upscaler: {upscaler}, Game version: {version}; Readings: the scene only")
+        db.save_session_manifest(sid, manifest())
+        time.sleep(1.05)
+        return build_session_export(db, sid)
+    game(270.0, "DLSS")
+    game(264.0, "DLSS")
+    other = game(79.0, "Off")
+    codes = [i["code"] for i in other["earlier"][0]["compare"]["issues"]]
+    assert "game_settings" in codes and "version_unknown" not in codes
+    page = _before(_Test(other))
+    assert page.count("not compared") == 2 and "% faster" not in page and "differ up to" not in page
+    same = game(80.0, "Off")
+    assert same["earlier"][0]["compare"]["status"] == "ok" and "% slower" in _before(_Test(same))
+    patched = game(80.0, "Off", "2.6")
+    assert "version" in [i["code"] for i in patched["earlier"][0]["compare"]["issues"]]
+
+
 def test_game_scores_are_compared_only_with_the_same_settings():
     from app.history import effective_game_settings, game_settings_issue
 

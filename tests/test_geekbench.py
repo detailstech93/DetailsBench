@@ -165,6 +165,16 @@ def test_a_failed_upload_is_invalid_not_a_score(tmp_path, monkeypatch):
     assert r.status == "invalid" and r.score is None and "exit code 1" in r.error
 
 
+def test_vulkan_is_not_offered_on_linux_arm(monkeypatch):
+    """Owner's Raspberry Pi 5, 2026-12-23: Geekbench 7.1.0's ARM build never opens a Vulkan library."""
+    monkeypatch.setattr(gb.sys, "platform", "linux")
+    monkeypatch.setattr(gb.platform, "machine", lambda: "aarch64")
+    assert "no Vulkan" in gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="/gb/geekbench7").system_blocks()
+    assert gb.GeekbenchWorkload("geekbench7_gpu_opencl", exe="/gb/geekbench7").system_blocks() is None
+    monkeypatch.setattr(gb.platform, "machine", lambda: "x86_64")
+    assert gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="/gb/geekbench7").system_blocks() is None
+
+
 def test_linux_opencl_without_a_driver_shows_missing_and_turns_rusticl_on(tmp_path, monkeypatch):
     # Fedora 45 on the GEEKOM, 2026-11-19: only the ICD loader was there; Geekbench listed no OpenCL device
     monkeypatch.setattr(gb.sys, "platform", "linux")
@@ -176,6 +186,7 @@ def test_linux_opencl_without_a_driver_shows_missing_and_turns_rusticl_on(tmp_pa
     wl._opencl_present = lambda: True
     assert wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event())).status == "completed"
     assert seen["env"]["RUSTICL_ENABLE"].startswith("radeonsi")
+    assert "v3d" in seen["env"]["RUSTICL_ENABLE"].split(",")            # Raspberry Pi 5, 2026-12-23
     assert gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="/gb/geekbench7")._env is None     # only OpenCL
     assert gb.opencl_env({"RUSTICL_ENABLE": "iris"})["RUSTICL_ENABLE"] == "iris"           # the owner's own wins
     (tmp_path / "v").mkdir()
