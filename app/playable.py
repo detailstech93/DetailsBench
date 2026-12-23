@@ -44,7 +44,7 @@ def _numbers(run: Mapping) -> Optional[dict]:
 
 def generated(settings) -> bool:
     """Frame generation is on in the (name, value) pairs."""
-    return any("frame gen" in k.lower() and v.strip().lower() not in ("off", "0", "no", "false", "")
+    return any("frame gen" in k.lower() and v.strip().lower() not in ("off", "0", "no", "false", "", "the game has none")
                for k, v in settings)
 
 

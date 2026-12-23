@@ -52,6 +52,8 @@ def test_generated_frames_do_not_make_a_game_playable():
     assert word == NOT and "28 FPS before frame generation" in why
     assert verdict([_game(1, 90, 70)], [("DLSS frame generation", "On")]) is None       # how many were made: not known
     assert verdict([_game(1, 90, 70)], [("Frame generation", "Off")])[0] == SMOOTH
+    from app.games.far_cry6 import NOT_IN_GAME         # its report had no verdict (owner's run, 2026-12-24)
+    assert verdict([_game(1, 90, 70)], [("Frame generation", NOT_IN_GAME["frame_gen"])])[0] == SMOOTH
 
 
 def test_the_reports_say_it_and_a_run_from_before_says_nothing():
