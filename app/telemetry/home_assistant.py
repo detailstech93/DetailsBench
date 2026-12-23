@@ -19,7 +19,8 @@ TIMEOUT = 3
 WATTS = {"W": 1.0, "kW": 1000.0}
 DEGREES = ("°C", "°F")
 ROOM_EVERY = 60         # seconds: a room changes slowly, one request a minute is enough
-ROOM_OLD = 2 * 3600     # a battery thermometer reports about once an hour in a steady room; past this it is silent
+ROOM_OLD = 24 * 3600    # many battery thermometers report only a change: 9 hours of silence in a steady room (owner's,
+                        # 2026-12-23). A lost one Home Assistant itself calls "unavailable"; this is for those it does not
 
 
 def _get(url: str, token: str, path: str, opener: Callable = urllib.request.urlopen):
@@ -103,6 +104,7 @@ class RoomSource:
         self.url, self.token, self.entity, self.opener, self.clock, self.now = url, token, entity, opener, clock, now
         self._asked: Optional[float] = None
         self._value: Optional[float] = None
+        self._age = 0.0
 
     def _read(self) -> float:
         state = _get(self.url, self.token, f"/api/states/{self.entity}", self.opener)
@@ -110,9 +112,9 @@ class RoomSource:
         if value is None:
             raise RuntimeError(f"{self.entity} has no temperature now")
         reported = state.get("last_reported")       # moves with every report, also of the same value (from HA 2024.3)
-        age = (self.now() - datetime.fromisoformat(reported)).total_seconds() if reported else 0
-        if age > ROOM_OLD:
-            raise RuntimeError(f"{self.entity} has reported nothing for {age / 3600:.0f} hours")
+        self._age = (self.now() - datetime.fromisoformat(reported)).total_seconds() if reported else 0.0
+        if self._age > ROOM_OLD:
+            raise RuntimeError(f"{self.entity} has reported nothing for {self._age / 3600:.0f} hours")
         return value
 
     def available(self) -> Tuple[bool, str]:
@@ -120,7 +122,7 @@ class RoomSource:
             self._value, self._asked = self._read(), self.clock()
         except Exception as e:
             return False, f"Home Assistant thermometer {self.entity} not read: {e}"
-        return True, f"room temperature from {self.entity}"
+        return True, f"room temperature from {self.entity}, its last report {self._age / 3600:.1f} hours before"
 
     def read(self):
         if self._asked is None or self.clock() - self._asked >= ROOM_EVERY:

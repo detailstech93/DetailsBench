@@ -88,9 +88,10 @@ def test_the_room_is_asked_for_once_a_minute_also_after_a_failed_read():
 def test_a_silent_thermometer_is_not_read():
     def source(after, entity="sensor.office_temperature"):
         return ha.RoomSource("http://ha.local:8123", "secret", entity, opener([]), now=lambda: NOON + after)
-    assert source(timedelta(minutes=110)).available()[0]
-    ok, why = source(timedelta(hours=5)).available()
-    assert not ok and "nothing for 5 hours" in why and "secret" not in why
+    ok, why = source(timedelta(hours=9)).available()        # reports only a change: steady, not silent
+    assert ok and "its last report 9." in why
+    ok, why = source(timedelta(hours=30)).available()
+    assert not ok and "nothing for 30 hours" in why and "secret" not in why
     assert source(timedelta(days=9), "sensor.attic").available()[0]         # older Home Assistant: no last_reported
 
 
