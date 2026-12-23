@@ -27,9 +27,14 @@ COMPARE_HINT = ("Choose two or more parts on the left (Ctrl+click), then \"Compa
                 "Windows is compared with Windows, Linux with Linux.")
 KIND_LABELS = {"laptop": "Laptops", "desktop": "Desktops", "board": "Single-board computers", "mini pc": "Mini PCs",
                "": "Kind not recorded"}
-RANK_COLUMNS = ("#", "Part", "Result", "vs best", "Accuracy", "Driver / software", "Variant", "Tested on", "Date")
+RANK_COLUMNS = ("#", "Part", "Result", "Playable", "vs best", "Accuracy", "Driver / software", "Variant", "Tested on", "Date")
 TROUBLE_LINES = 5         # files not as written, listed under the status; the rest is in the log
-COLUMNS = ("Test", "Result", "Accuracy", "Driver / software", "Variant", "Tested on", "Date", "Notes")
+COLUMNS = ("Test", "Result", "Playable", "Accuracy", "Driver / software", "Variant", "Tested on", "Date", "Notes")
+
+
+def _word(found: dict) -> str:
+    """'Smooth', 'Not playable'... of a game's row or cell; '' for any other result."""
+    return found["playable"][0] if found["playable"] else ""
 
 
 def _ask_text(parent, title: str, label: str, text: str = "") -> Optional[str]:
@@ -451,7 +456,8 @@ class LibraryTab(QWidget):
             for cell in row["cells"]:
                 texts.append("-" if cell is None else f"{cell['text']} {row['unit']}".strip()
                              + ("" if cell["diff"] is None else " (" + compare.with_word(
-                                 f"{cell['diff']:+.1f}%", cell["difference"]) + ")"))
+                                 f"{cell['diff']:+.1f}%", cell["difference"]) + ")")
+                             + (f" · {_word(cell)}" if cell["playable"] else ""))
             item = QTreeWidgetItem(texts + ["; ".join(row["notes"])])
             for i, cell in enumerate(row["cells"]):
                 if cell:
@@ -483,7 +489,7 @@ class LibraryTab(QWidget):
         if row:
             for n, (part, cell, pc, place) in enumerate(zip(result["parts"], row["cells"], result["pcs"],
                                                             result["places"]), 1):
-                item = QTreeWidgetItem([place, part["name"], f"{cell['text']} {row['unit']}".strip(),
+                item = QTreeWidgetItem([place, part["name"], f"{cell['text']} {row['unit']}".strip(), _word(cell),
                                         ("best" if row["best"] == 0 or len(result["parts"]) == 1 and
                                          not row.get("no_best") else "-") if n == 1 else
                                         (compare.with_word(f"{cell['diff']:+.1f}%", cell["difference"])
@@ -491,6 +497,8 @@ class LibraryTab(QWidget):
                                         cell["accuracy"], cell["software"], cell["variant"], pc, cell["date"]])
                 for c in range(len(RANK_COLUMNS)):
                     item.setToolTip(c, item.text(c))
+                if cell["playable"]:
+                    item.setToolTip(3, ": ".join(cell["playable"][::2]))
                 t.addTopLevelItem(item)
         for c in range(t.columnCount()):
             t.resizeColumnToContents(c)
@@ -572,8 +580,8 @@ class LibraryTab(QWidget):
                 self.table.addTopLevelItem(self._item(results[0]))
                 continue
             newest = results[0]
-            top = QTreeWidgetItem([f"{test} ({len(results)} results)", newest["result"], "latest result", "", "", "",
-                                   newest["date"], ""])
+            top = QTreeWidgetItem([f"{test} ({len(results)} results)", newest["result"], _word(newest), "latest result", "",
+                                   "", "", newest["date"], ""])
             top.setToolTip(0, "Open to see every result of this test, newest first.")
             self.table.addTopLevelItem(top)
             for r in results:
@@ -591,11 +599,13 @@ class LibraryTab(QWidget):
         if r["deleted"]:
             notes = f"DELETED {r['deleted'].get('at', '')[:10]}: {r['deleted'].get('reason') or ''}" + (
                 f"; {notes}" if notes else "")
-        item = QTreeWidgetItem([r["date"] if child else r["test"], r["result"], r["accuracy"], r["software"],
+        item = QTreeWidgetItem([r["date"] if child else r["test"], r["result"], _word(r), r["accuracy"], r["software"],
                                 r["variant"], r["pc"], r["date"], notes])
         item.setData(0, Qt.UserRole, r)
         for c in range(len(COLUMNS)):
             item.setToolTip(c, item.text(c))
+        if r["playable"]:
+            item.setToolTip(2, ": ".join(r["playable"][::2]))
         if r["deleted"]:
             for c in range(len(COLUMNS)):
                 item.setForeground(c, Qt.gray)

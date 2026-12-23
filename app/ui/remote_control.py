@@ -312,6 +312,21 @@ def _score(value) -> str:
     return f"{value:,.2f}".rstrip("0").rstrip(".") if isinstance(value, float) else str(value)
 
 
+def _playable(db, test_id: str, good: List[dict]) -> Optional[List[str]]:
+    """[word, colour] of a game's runs so far, for the phone; None for any other test."""
+    from app.playable import verdict
+    if not good or good[0].get("unit") != "FPS":
+        return None
+    try:
+        runs = [{**r, "metrics": {k: {"value": v} for k, (v, _) in
+                                 db.get_result_metrics(r["id"]).items()}} for r in good]
+        found = verdict(runs)
+    except Exception:
+        logger.exception("Could not judge %s", test_id)
+        return None
+    return list(found[:2]) if found else None
+
+
 def plan_tests(panel, db, running: bool, line=()) -> List[dict]:
     """Each test of the plan going on now (or the last one): its state, runs and scores so far; then the tests
     queued but not taken in yet, and the ones waiting in line after the run (line: [Waiting])."""
@@ -352,7 +367,8 @@ def plan_tests(panel, db, running: bool, line=()) -> List[dict]:
                     "runs": len(measured), "planned": item.repetitions,
                     "warmups": item.warmup_runs, "failed": len(measured) - len(good),
                     "scores": [_score(s) for s in scores], "unit": (good[0].get("unit") if good else "") or "",
-                    "average": _score(sum(scores) / len(scores)) if scores else ""})
+                    "average": _score(sum(scores) / len(scores)) if scores else "",
+                    "playable": _playable(db, wl.id, good)})
     for w in line:                              # each runs on its own after the run (a game, ...)
         out.append({"id": w.entry.id, "name": w.entry.name, "state": "queued", "can_unqueue": True, "runs": 0,
                     "planned": 0, "warmups": 0, "failed": 0, "scores": [], "unit": "", "average": ""})

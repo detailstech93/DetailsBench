@@ -1,9 +1,19 @@
 """app/playable.py: is a game playable at the tested settings."""
 
-from app.playable import NOT, PLAYABLE, SMOOTH, UNEVEN, level, verdict
+from types import SimpleNamespace
+
+import pytest
+
+from app.playable import MAYBE_SMOOTH, NOT, PLAYABLE, SMOOTH, UNEVEN, UNKNOWN, kept, level, verdict
 from app.run_report import render_run_report
 from app.test_report import render_test_report
 from tests.test_test_report import _export, _run
+
+
+@pytest.fixture(scope="module")
+def qapp():
+    from PySide6.QtWidgets import QApplication
+    return QApplication.instance() or QApplication([])
 
 
 def _game(i, fps, floor=None, sd=4.0, long=0, **more):
@@ -51,3 +61,103 @@ def test_the_reports_say_it_and_a_run_from_before_says_nothing():
     assert "Playable means" in render_test_report(new) and "studies with players" in render_test_report(new)
     old = _export([_game(i, 64.4) for i in (1, 2, 3)], kind="game", name="frames_sottr", mean=64.4)
     assert "layable" not in render_test_report(old) + render_run_report(old)
+
+
+def _kept(fps, frame_gen=False, **numbers):
+    return kept({k: {"mean": v, "min": v, "max": v} for k, v in numbers.items()}, fps, frame_gen)
+
+
+def test_a_library_result_from_before_says_only_what_its_numbers_settle():
+    """Owner 2026-12-23. The 95% speed is never under the 99% one, which most results in the library keep."""
+    assert _kept(28, p99_fps=16, stdev_frametime_ms=4)[:2] == (NOT, "bad")
+    assert _kept(80.5, p99_fps=57.2, stdev_frametime_ms=2.9)[0] == SMOOTH
+    assert _kept(57.7, p99_fps=42.1, stdev_frametime_ms=10.2)[0] == PLAYABLE
+    assert _kept(64.5, p99_fps=39.5, stdev_frametime_ms=4.7)[0] == MAYBE_SMOOTH
+    word, _, why = _kept(30.7, p99_fps=19.7, stdev_frametime_ms=7.1)
+    assert word == UNKNOWN and "before the speed of 95% of the frames was kept" in why
+    assert _kept(None) is None
+
+
+def test_cyberpunk_from_before_kept_only_its_lows():
+    """The unevenness it can have at most comes from its 1% and 0.1% lows."""
+    assert _kept(140, low_1pct_fps=105, low_01pct_fps=80)[0] == SMOOTH
+    assert _kept(140, low_1pct_fps=105, low_01pct_fps=2)[0] == UNKNOWN           # one long hold is possible
+    assert _kept(90, low_1pct_fps=75)[0] == UNKNOWN
+    # generated frames: only the made ones count, and the old lows were of the frames shown
+    assert _kept(130, True, rendered_fps=43, low_1pct_fps=64.8, low_01pct_fps=60)[0] == UNKNOWN
+    assert _kept(90, True, rendered_fps=28, low_1pct_fps=64)[0] == NOT
+    assert _kept(90, True, low_1pct_fps=64, low_01pct_fps=60) is None
+
+
+def test_a_new_library_result_has_the_report_s_words():
+    now = dict(avg_fps=64.4, floor_95_fps=45.2, stdev_frametime_ms=4.7, stutters_long=3, p99_fps=30)
+    assert _kept(64.4, **now) == verdict([_game(1, 64.4, 45.2, 4.7, 3)])
+
+
+def test_a_new_run_s_95_percent_speed_goes_into_its_library_package():
+    from app.library import games, package
+    from tests.test_library_games import CP
+    from tests.test_library_store import export, run
+    e = export(runs=[run("cyberpunk2077_builtin_benchmark", "game", 80.0, unit="FPS", note=CP.format(up="Off", rt="Off"))])
+    e["session"]["created_at"] = "2026-12-23T23:00:00"
+    e["metric_summaries"] = {"cyberpunk2077_builtin_benchmark": {
+        "floor_95_fps": {"mean": 70.0}, "stdev_frametime_ms": {"mean": 1.4}}}
+    p, = package.build_packages(e, now="2026-12-23T23:10:00")[0]
+    assert p["result"]["metrics"]["floor_95_fps"]["mean"] == 70.0
+    assert games.playable(p) == (SMOOTH, "ok", "80 FPS on average, 95% of frames at 70 FPS or faster")
+
+
+def test_the_library_shows_it_everywhere(qapp):
+    from PySide6.QtWidgets import QLabel, QWidget
+    from app.library import compare, view
+    from app.ui import library_tab, results_page
+    from tests.test_library_games import _game as pkg
+    a, b = pkg("a", 140), pkg("b", 20)
+    for p, low in ((a, 105), (b, 14)):
+        p["test"]["unit"] = "FPS"
+        p["result"]["metrics"] = {k: {"mean": v, "min": v, "max": v} for k, v in
+                                  (("low_1pct_fps", low), ("low_01pct_fps", low - 5))}
+    assert view.rows([a], "a")[0]["playable"][0] == SMOOTH
+    row, = [r for r in compare.compare([a, b], ["a", "b"])["rows"]]
+    assert [c["playable"][0] for c in row["cells"]] == [SMOOTH, NOT]
+    assert "Not playable" in compare.report_html(compare.compare([a, b], ["a", "b"]))
+    assert compare.ranking([a, b], compare._test_key(a))["rows"][0]["cells"][1]["playable"][0] == NOT
+    lib = QWidget()
+    lib.results, lib.names = [a, b], {}
+    page = results_page.ResultsPage(lib, lambda: None)
+    card = page._compare_card(row, ["A", "B"], ["#fff", "#fff"])
+    said = {w.text(): w.property("tone") for w in card.findChildren(QLabel)}
+    assert said[SMOOTH] == "ok" and said[NOT] == "bad"
+    item = library_tab.LibraryTab._item(None, view.rows([b], "b")[0])
+    at = library_tab.COLUMNS.index("Playable")
+    assert item.text(at) == NOT and item.toolTip(at) == "Not playable: 20 FPS on average"
+
+
+def test_my_runs_says_it_for_old_runs_too(qapp, monkeypatch):
+    from PySide6.QtWidgets import QLabel
+    from app import export, report_set
+    from app.ui import results_page
+    old = _export([_game(i, 64.4) for i in (1, 2, 3)], kind="game", name="frames_sottr", mean=64.4)
+    old["metric_summaries"] = {"frames_sottr": {"p99_fps": {"mean": 39.5}, "stdev_frametime_ms": {"mean": 4.7}}}
+    monkeypatch.setattr(export, "build_session_export", lambda db, sid, listed=None: old)
+    monkeypatch.setattr(report_set, "tested_names", lambda e: ["frames_sottr"])
+    monkeypatch.setattr(report_set, "one_test", lambda e, n: e)
+    cursor = SimpleNamespace(execute=lambda *a: None, fetchall=lambda: [(1,)])
+    db = SimpleNamespace(_get_connection=lambda: SimpleNamespace(cursor=lambda: cursor),
+                         search_sessions=lambda include_test: [{"id": 1}])
+    run, = results_page.my_runs(db)
+    assert run["tests"][0]["playable"][0] == MAYBE_SMOOTH
+    card = results_page.RunCard(run, lambda sid: None, True)
+    assert MAYBE_SMOOTH in [w.text() for w in card.findChildren(QLabel)]
+    window = results_page.ResultDialog("SOTTR", run["tests"])
+    assert any(w.text().startswith("Playable, maybe smooth: 64 FPS") for w in window.findChildren(QLabel))
+
+
+def test_the_phone_says_it(tmp_path):
+    from app.ui.remote_control import _playable, report_title
+    db = SimpleNamespace(get_result_metrics=lambda i: {"floor_95_fps": (22.0, "FPS"), "stdev_frametime_ms": (9.0, "ms")})
+    assert _playable(db, "cp", [{"id": 1, "score": 35.0, "unit": "FPS"}]) == [UNEVEN, "care"]
+    assert _playable(db, "7zip", [{"id": 1, "score": 35.0, "unit": "MIPS"}]) is None
+    new = _export([_game(1, 64.4, 45.2)], kind="game", name="frames_sottr", mean=64.4)
+    (tmp_path / "r.html").write_text(render_test_report(new), encoding="utf-8")
+    assert report_title(tmp_path / "r.html").endswith(" · Playable")

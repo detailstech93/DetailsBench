@@ -1092,6 +1092,7 @@ def render_test_report(export: Mapping) -> str:
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + method + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}</title>'
+            f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}'
+            f'{" · " + t.playable[0] if t.playable else ""}</title>'
             f"<style>{_fonts()}{STYLE}{_stress_css(t)}</style></head><body><main>{body}</main></body></html>")
     return page.replace("src=", "src&#61;")     # nothing loads (app/report.py's rule); the fonts use src: in CSS

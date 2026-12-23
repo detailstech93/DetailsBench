@@ -61,6 +61,8 @@ button:disabled { opacity:.45; cursor:default; }
 .dot.waiting, .dot.queued { background:var(--warn); }   /* in line: amber, as on the PC */
 .ptest .act { margin:0 0 0 8px; padding:3px 10px; font-size:13px; }
 .ptest .scores { grid-column:2 / 4; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
+.ptest .play { font-weight:600; }
+.ptest .play.ok { color:var(--steel); } .ptest .play.care { color:var(--warn); } .ptest .play.bad { color:var(--stop); }
 .ptest .count { font-size:13px; color:var(--muted); white-space:nowrap; }
 .tabs button.on { background:var(--amber); border-color:var(--amber); color:#111111; font-weight:600; }
 .tabs button { flex:1; }
@@ -636,6 +638,7 @@ function showPlan(tests) {
       const unit = t.unit ? " " + t.unit : "";
       row.append(el("div", "Scores: " + t.scores.join(", ") + unit +
                      (t.scores.length > 1 ? "   (average " + t.average + unit + ")" : ""), "scores"));
+      if (t.playable) row.append(el("div", t.playable[0], "scores play " + t.playable[1]));
     }
     box.append(row);
   }

@@ -290,7 +290,7 @@ def test_screen_drivers_ranking_and_filters(qapp, tmp_path):
     tab.rank_test.setCurrentIndex(tab.rank_test.findText("Bench (Windows)"))
     tab.rank()
     first = tab.compare_table.topLevelItem(0)
-    assert first.text(0) == "1" and first.text(1) == "A" and first.text(3) == "best"
+    assert first.text(0) == "1" and first.text(1) == "A" and first.text(4) == "best"
     tab.os_filter.setCurrentIndex(tab.os_filter.findData("Linux"))           # only Linux: part A is gone
     assert gpus is not None and [tab.rank_test.itemText(i) for i in range(tab.rank_test.count())] == ["Bench (Linux)"]
     tab.kind_filter.setCurrentIndex(tab.kind_filter.findData("laptop"))

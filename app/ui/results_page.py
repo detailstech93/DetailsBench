@@ -72,7 +72,7 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
                 tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
                               "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"],
                               "scores": [float(r["score"]) for r in t.done], "cv": t.cv,
-                              "warmups": len(t.warmups)})
+                              "warmups": len(t.warmups), "playable": t.playable or _kept(export, name, t)})
                 kind = KIND.get(t.kind.lower(), t.kind[:1].upper() + t.kind[1:])
                 if kind and kind not in kinds:
                     kinds.append(kind)
@@ -81,6 +81,15 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
         except Exception:
             logger.exception("Could not read run %s", sid)
     return out
+
+
+def _kept(export: dict, name: str, t) -> Optional[tuple]:
+    """The verdict of a game's run from before 2026-12-23, from the numbers it kept."""
+    from app.playable import generated, kept
+    from app.test_report import _game_settings_list
+    if t.kind != "game" or t.unit != "FPS":
+        return None
+    return kept((export.get("metric_summaries") or {}).get(name) or {}, t.mean, generated(_game_settings_list(t)))
 
 
 def runs_stamp(db):
@@ -152,6 +161,8 @@ class ResultDialog(QDialog):
             value = QLabel(f'<span style="font-size:32px; font-weight:bold; font-family:Consolas,monospace">'
                            f'{r["value"]}</span> <span style="color:{MUTED}">{r.get("unit") or ""}</span>')
             box.addWidget(value)
+            if r.get("playable"):
+                box.addWidget(_playable(r["playable"], why=True))
             words = plain_words(r.get("scores") or [], r.get("cv"))
             if r.get("warmups"):
                 words += f" {r['warmups']} warm-up run{'s' if r['warmups'] != 1 else ''} came first and "                          f"{'are' if r['warmups'] != 1 else 'is'} not counted."
@@ -261,19 +272,31 @@ def _is_game(p: dict) -> bool:
     return (p.get("test") or {}).get("group") == "game"
 
 
-def _with_options(widget: QWidget, options: str) -> QWidget:
+def _playable(found: Optional[tuple], why: bool = False) -> QLabel:
+    """A game's verdict in its colour: the word, with why beside it or on hover."""
+    word, colour, said = found
+    label = _label(f"{word}: {said}" if why else word, "", tone=colour)
+    label.setToolTip("" if why else said)
+    label.setWordWrap(why)
+    return label
+
+
+def _with_options(widget: QWidget, options: str, playable: Optional[tuple] = None) -> QWidget:
     """A game result's options (ray tracing, upscaler, frame generation) under it: 429 FPS with frame generation x4
     read as the plain "Max (Ultra)" (owner 2026-12-22). Any other result: the widget alone."""
-    if not options:
+    if not options and not playable:
         return widget
     both = QWidget()
     box = QVBoxLayout(both)
     box.setContentsMargins(0, 0, 0, 0)
     box.setSpacing(1)
     box.addWidget(widget)
-    said = _label(options, "sub")
-    said.setWordWrap(True)
-    box.addWidget(said)
+    if options:
+        said = _label(options, "sub")
+        said.setWordWrap(True)
+        box.addWidget(said)
+    if playable:
+        box.addWidget(_playable(playable))
     return both
 
 
@@ -364,9 +387,12 @@ class RunCard(QFrame):
                 w.mousePressEvent = lambda _e, x=t: self.show_result(x)
             rows.addWidget(name, n, 0)
             rows.addWidget(value, n, 1)
-            rows.addWidget(word, n, 2)
-            rows.addWidget(_link("Report ›", self.ask_report), n, 3)
-        rows.setColumnMinimumWidth(2, 120)
+            if t.get("playable"):
+                rows.addWidget(_playable(t["playable"]), n, 2)
+            rows.addWidget(word, n, 3)
+            rows.addWidget(_link("Report ›", self.ask_report), n, 4)
+        rows.setHorizontalSpacing(16)
+        rows.setColumnMinimumWidth(3, 120)
         self.body.setVisible(opened)
         box.addWidget(self.body)
 
@@ -677,7 +703,7 @@ class ResultsPage(QWidget):
             title = QLabel(test)
             title.setStyleSheet("font-weight: bold;")
             title.setWordWrap(True)             # a long name wraps; the value and date stay in view
-            rows.addWidget(_with_options(title, newest["options"]), n, 0)
+            rows.addWidget(_with_options(title, newest["options"], newest["playable"]), n, 0)
             value = QLabel(newest["result"])
             value.setStyleSheet("font-family: Consolas, monospace;")
             value.setWordWrap(True)             # a long note (imported device notes) wraps, the name keeps its room
@@ -698,7 +724,7 @@ class ResultsPage(QWidget):
                 shown.append({"when": r["date"], "who": " · ".join(x for x in (r.get("pc"), r["options"]) if x),
                               "value": _number(mean) if mean is not None else r["result"],
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
-                              "word": res.get("trust") or "", "level": "",
+                              "word": res.get("trust") or "", "level": "", "playable": r["playable"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
                               "cv": res.get("cv_percent")})
             for w in (title, value):
@@ -758,7 +784,8 @@ class ResultsPage(QWidget):
             who.setWordWrap(True)          # a long name was cut
             who.setFixedWidth(240)
             grid.addWidget(who, n, 0)
-            grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else ""), n, 1)
+            grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else "",
+                                         cell["playable"] if cell else None), n, 1)
             value = QLabel(cell["text"] if cell else "-")
             value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -811,7 +838,8 @@ class ResultsPage(QWidget):
                 who.setWordWrap(True)
                 who.setFixedWidth(370)
                 grid.addWidget(who, n, 0)
-                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if n == 1 else "#4A5261"), line["driver"]), n, 1)
+                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if n == 1 else "#4A5261"), line["driver"],
+                                             line["playable"]), n, 1)
                 value = QLabel(line["text"])
                 value.setStyleSheet("font-family: Consolas, monospace;")
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -1019,7 +1047,8 @@ class ResultsPage(QWidget):
                 name.setFixedWidth(240)
                 name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if me else "")
                 grid.addWidget(name, n, 1)
-                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if me else "#4A5261"), cell["options"]), n, 2)
+                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if me else "#4A5261"), cell["options"],
+                                             cell["playable"]), n, 2)
                 value = QLabel(cell["text"])
                 value.setStyleSheet("font-family: Consolas, monospace;")
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)

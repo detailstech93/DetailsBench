@@ -117,6 +117,15 @@ def options_text(pkg: Mapping) -> str:
             f"frame gen {show(g.get('frame_gen'))}" + (f", with {other}" if other else ""))
 
 
+def playable(pkg: Mapping) -> Optional[tuple]:
+    """(word, colour, why) of a game result, from the numbers its package keeps; None for any other result."""
+    from app.playable import kept
+    g, r = of(pkg), pkg.get("result") or {}
+    if not g or (pkg.get("test") or {}).get("unit") != "FPS":
+        return None
+    return kept(r.get("metrics") or {}, r.get("mean"), (g.get("frame_gen") or "Off") != "Off")
+
+
 def option_set(pkg: Mapping, exact: bool = False) -> Optional[tuple]:
     """(ray tracing, upscaler, frame generation) a game result ran with; None for any other result. Two devices
     compare only on the same set (owner 2026-12-22), and DLSS, FSR and XeSS of one quality are the same set there

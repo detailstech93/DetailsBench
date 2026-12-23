@@ -237,7 +237,7 @@ def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] =
             lines.append({"name": games.set_name(o), "mean": mean, "text": view._number(mean),
                           "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
                           "driver": drivers[o] if len(set(drivers.values())) > 1 else "",
-                          "against": games.set_name(against) if base else "",
+                          "against": games.set_name(against) if base else "", "playable": games.playable(p),
                           "diff": (mean / base["result"]["mean"] - 1) * 100 if base and base["result"]["mean"]
                           else None,
                           "difference": _difference(base, p) if base else None})
@@ -467,7 +467,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                           "accuracy": r.get("accuracy") or "", "software": view.software(p),
                           "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p))
                                              if x),
-                          "options": games.options_text(p),
+                          "options": games.options_text(p), "playable": games.playable(p),
                           "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
                           "package_id": p["package_id"]})
             if r.get("runs") == 1 or "low confidence" in (r.get("accuracy") or ""):
@@ -533,7 +533,7 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
             change = "" if cell["diff"] is None else with_word(f"{cell['diff']:+.1f}%", cell["difference"])
             diff = f' <span class="diff">{_e(change)}</span>' if change else ""
             best = " best" if row["best"] == i else ""
-            detail = ", ".join(x for x in (f"95% interval {between}" if between else "", cell["accuracy"], cell["software"] if cell["software"] != "-" else "",
+            detail = ", ".join(x for x in (cell["playable"][0] if cell["playable"] else "", f"95% interval {between}" if between else "", cell["accuracy"], cell["software"] if cell["software"] != "-" else "",
                                            cell["variant"], cell["date"]) if x)
             bars.append(f'<div class="bar-row"><span class="who">{_e(part["name"])}</span>'
                         f'<span class="track"><span class="bar{best}" style="width:{width:.1f}%"></span></span>'

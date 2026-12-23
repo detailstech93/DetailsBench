@@ -318,7 +318,7 @@ def test_library_screen_delete_restore_and_name(qapp, tmp_path):
     tab.show_deleted.setChecked(True)
     assert tab.table.topLevelItemCount() == 2 and "(+1 deleted)" in tab.tree.topLevelItem(1).child(0).text(1)
     gone = _line(tab, lambda r: r["deleted"])
-    assert "retest" in gone.text(7)
+    assert "retest" in gone.text(8)
     tab.table.setCurrentItem(gone)
     tab.restore()
     tab.show_deleted.setChecked(False)
@@ -436,7 +436,7 @@ def test_a_test_run_in_several_sessions_is_one_line_that_opens_newest_first(qapp
     lines = [tab.table.topLevelItem(i) for i in range(tab.table.topLevelItemCount())]
     blender = next(x for x in lines if x.childCount())
     assert len(lines) == 2 and blender.childCount() == 3 and "(3 results)" in blender.text(0)
-    assert [blender.child(i).text(6) for i in range(3)] == ["2026-10-26 10:00", "2026-10-25 10:00", "2026-10-24 12:00"]
+    assert [blender.child(i).text(7) for i in range(3)] == ["2026-10-26 10:00", "2026-10-25 10:00", "2026-10-24 12:00"]
     assert blender.data(0, Qt.UserRole) is None and blender.child(0).data(0, Qt.UserRole)["result"] == "101 points"
     tab.table.setCurrentItem(blender)
     assert not tab.delete_btn.isEnabled()               # the test's line is not one result
