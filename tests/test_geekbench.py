@@ -165,14 +165,17 @@ def test_a_failed_upload_is_invalid_not_a_score(tmp_path, monkeypatch):
     assert r.status == "invalid" and r.score is None and "exit code 1" in r.error
 
 
-def test_vulkan_is_not_offered_on_linux_arm(monkeypatch):
-    """Owner's Raspberry Pi 5, 2026-12-23: Geekbench 7.1.0's ARM build never opens a Vulkan library."""
-    monkeypatch.setattr(gb.sys, "platform", "linux")
-    monkeypatch.setattr(gb.platform, "machine", lambda: "aarch64")
-    assert "no Vulkan" in gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="/gb/geekbench7").system_blocks()
-    assert gb.GeekbenchWorkload("geekbench7_gpu_opencl", exe="/gb/geekbench7").system_blocks() is None
-    monkeypatch.setattr(gb.platform, "machine", lambda: "x86_64")
-    assert gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="/gb/geekbench7").system_blocks() is None
+def test_a_build_without_vulkan_is_named_and_the_test_stays_offered(tmp_path):
+    """Owner's Raspberry Pi 5, 2026-12-23: 7.1.0 for Linux ARM has no Vulkan, 6.7.1 has; never one rule for all."""
+    def listed(content):
+        (tmp_path / "geekbench_aarch64").write_bytes(content)
+        wl = gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe=str(tmp_path / "geekbench7"), gpu_name=lambda: None,
+                                  runner=lambda *a, **k: SimpleNamespace(stdout="", stderr="", returncode=0))
+        assert wl.system_blocks() is None
+        return wl._device()[1]
+    assert "no Vulkan test in it" in listed(b"..libOpenCL.so..libcuda.so..")
+    assert listed(b"..libOpenCL.so..libvulkan.so.1..") == "Geekbench lists no Vulkan device on this PC"
+    assert listed(b"nothing to read") == "Geekbench lists no Vulkan device on this PC"
 
 
 def test_linux_opencl_without_a_driver_shows_missing_and_turns_rusticl_on(tmp_path, monkeypatch):

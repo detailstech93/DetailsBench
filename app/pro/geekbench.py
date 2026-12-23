@@ -24,9 +24,9 @@ Files/Geekbench 6 with --cpu / --gpu OpenCL|Vulkan (Geekbench 6 has no CUDA test
 until the owner's first real run.
 """
 
+import mmap
 import ntpath
 import os
-import platform
 import re
 import shutil
 import subprocess
@@ -261,6 +261,19 @@ def parse_scores(text: str, gpu: bool) -> Tuple[Optional[float], dict, Optional[
     return score, metrics, None
 
 
+def without_vulkan(exe: str) -> bool:
+    """Linux: the installed program never opens a Vulkan library. Read from the program itself, as it differs by
+    version (owner's Pi 5, 2026-12-23): 7.1.0 for ARM has OpenCL and CUDA only, 6.7.1 for ARM lists the Pi's Vulkan."""
+    found = set()
+    try:
+        for part in Path(exe).parent.glob("geekbench_*"):
+            with open(part, "rb") as f, mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                found |= {name for name in (b"libOpenCL", b"libvulkan") if data.find(name) >= 0}
+    except (OSError, ValueError):
+        return False
+    return found == {b"libOpenCL"}          # OpenCL's name seen: names can be read in this build
+
+
 def _why(text: str, wanted: str) -> str:
     """Why there is no score. The "claim" link's key is never put in the note (it stays in the run folder)."""
     url = RESULT_URL.findall(text)
@@ -321,11 +334,6 @@ class GeekbenchWorkload(Workload):
     def system_blocks(self, which=shutil.which, exists=os.path.exists) -> Optional[str]:
         """CUDA needs an NVIDIA GPU and its driver: hidden where neither is found (the Radxa Dragon Q8B's Adreno
         listed it, 2026-10-21). nvidia-smi comes with the driver on Windows and Linux; WSL has libcuda instead."""
-        if (self.options[1:] == ["Vulkan"] and self.major == 7 and sys.platform.startswith("linux")
-                and platform.machine().lower() in ("aarch64", "arm64")):
-            # shortcut: read in 7.1.0 (owner's Pi 5, 2026-12-23): it opens libOpenCL and libcuda, never libvulkan;
-            # take this out when a newer Linux ARM build has it
-            return "Geekbench 7 for Linux on ARM has no Vulkan test"
         if self.options[1:] != ["CUDA"]:
             return None
         if which("nvidia-smi") or exists("/proc/driver/nvidia") or exists("/usr/lib/wsl/lib/libcuda.so.1"):
@@ -378,6 +386,8 @@ class GeekbenchWorkload(Workload):
             return row, ""
         if listed:      # WSL, 2026-10-21: Vulkan listed only llvmpipe, and the "GPU" score was the CPU's
             return None, "Geekbench: " + software_gpu.why(software_gpu.software_renderer(listed[0][2]), self.options[1])
+        if self.options[1] == "Vulkan" and without_vulkan(self.exe):
+            return None, f"this build of Geekbench {self.major} has no Vulkan test in it (another version may have one)"
         return None, f"Geekbench lists no {self.options[1]} device on this PC"
 
     def run(self, ctx: RunContext) -> WorkloadResult:
