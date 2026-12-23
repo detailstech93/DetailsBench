@@ -160,6 +160,9 @@ REPORT_SHOWN = ("Window Mode", "Display Resolution", "Refresh Rate", "Graphics Q
 _OPTION = re.compile(r'option_name">\s*([^<]*?):?\s*</div>\s*<div class\s*=\s*"option_value[^"]*">\s*([^<]*?)\s*<')
 
 
+_SECONDS = re.compile(r"const data = \[([\d., ]+)\]")        # its graph: the FPS of each second
+
+
 def game_report(settings_path, since: Optional[float] = None, env=None) -> Optional[Dict[str, str]]:
     """{"Graphics Quality": "Low", "Average FPS": "129", ...} from the newest report the game wrote at or after
     since (seconds, time.time()); None when there is none. Read only. env: unused (the report sits next to this
@@ -176,6 +179,9 @@ def game_report(settings_path, since: Optional[float] = None, env=None) -> Optio
     report: Dict[str, str] = {}
     for name, value in _OPTION.findall(text):
         report.setdefault(name.strip(), value.strip())
+    seconds = _SECONDS.search(text)
+    if report and seconds:
+        report["seconds"] = seconds.group(1)
     return report or None
 
 
@@ -211,6 +217,10 @@ def own_numbers(report: Dict[str, str]) -> Dict[str, float]:
             continue
     if "avg" in out:
         out["cut"] = OWN_CUT
+        try:
+            out["seconds"] = [float(x) for x in report["seconds"].split(",")]
+        except (KeyError, ValueError):
+            pass
     return out
 
 

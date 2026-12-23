@@ -614,6 +614,34 @@ def test_a_built_in_benchmark_is_measured_whole_once_per_launch(tmp_path):
         assert f"the game's own average next to the app's: the app {w.result.score:.2f} FPS, the game 48 (" in w.result.note
 
 
+def test_a_benchmark_is_measured_over_the_seconds_of_the_games_own_result(tmp_path):
+    """Far Cry 6, 2026-12-23: its start word was read up to 3.6 s late, and the 60 s from there ran into the load of
+    its results page. The game's own FPS per second say where its benchmark is."""
+    fakes = PassFakes(tmp_path)
+
+    def run(seconds, folder):
+        fakes.run = -1
+        s = spec(install_path=str(fakes.install), steps=[{"see": "stop", "within": 60, "mark": True}],
+                 benchmark_seconds=50)
+        return GameBenchmark(s, tmp_path / folder, None, lambda m: None, linux=False, elevated_runner=fakes.elevated,
+                             launcher=fakes.launcher, snapshot=lambda: [], clock=fakes.clock, sleep=fakes.sleep,
+                             folder_procs=fakes.folder_procs, closer=fakes.closer,
+                             desktop=SimpleNamespace(foreground_pid=lambda: 100 + fakes.run),
+                             exe_lister=lambda folder: ["Game.exe"],
+                             step_player=lambda st: FakeSteps(fakes, mark_after=35),
+                             own_result=lambda app_id, since: {"avg": 50.0, "seconds": seconds}).run().windows[0].result
+
+    # 100 FPS menus, then 50 FPS: a list that begins on the last two seconds of 100 FPS
+    found = run([100.0] * 2 + [50.0] * 50, "a")
+    assert found.status == "completed", found.error
+    assert found.metrics["duration_seconds"][0] == pytest.approx(52.0, abs=0.05)
+    assert found.score == pytest.approx((200 + 2500) / 52, abs=0.05)
+    assert "(52 s, the seconds in the game's own result)" in found.note
+    missed = run([30.0] * 52, "b")                          # not these frames' list: as before, and said
+    assert missed.score == pytest.approx(50.0, abs=0.05)
+    assert "(50 s from its start)" in missed.note and "were not found in the frames" in missed.note
+
+
 def test_a_run_recorded_only_from_after_its_benchmark_started_is_invalid(tmp_path):
     """RDR2, 2026-11-11: PresentMon had run 1's frames only from 135 s after the launch; its window came out as
     -17.8..252 s and was stored as a run."""

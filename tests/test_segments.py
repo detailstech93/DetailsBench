@@ -1,3 +1,4 @@
+import math
 import pytest
 
 from app.frames.segments import (
@@ -332,3 +333,24 @@ def test_a_last_scene_far_from_the_games_average_is_a_mismatch_not_a_misread():
     own = {"avg": 42.55}
     text = GameBenchmark._last_scene_check(WorkloadResult(status="completed", score=54.4), [1000 / 61.03] * 1000, own)
     assert "DO NOT MATCH" in text and own == {"avg": 42.55}
+
+
+def test_the_seconds_a_game_counted_are_found_in_the_frames():
+    """Far Cry 6's rule (2026-12-23): a second ends at the first frame that fills it, its FPS is cut. On a fast and
+    a slow computer; the 0.4 s load after the scene stays out, and another run's list is not found."""
+    from app.frames.segments import counted_seconds
+    for base in (7.0, 55.0):
+        scene, own, ms, n = [], [], 0.0, 0
+        while len(own) < 61:
+            scene.append(base * (1.3 + math.sin(len(own) / 5.0)))
+            ms, n = ms + scene[-1], n + 1
+            if ms >= 1000.0:
+                own.append(float(int(1000.0 * n / ms)))
+                ms, n = 0.0, 0
+        frames = [16.0] * 3000 + scene + [400.0] + [16.7] * 600
+        a, b = counted_seconds(frames, own, 48.0 + 3.6)
+        assert abs(a - 48.0) < 0.2 and abs(b - 48.0 - sum(scene) / 1000.0) < 0.2
+        kept, = split_frames(frames, [(a, b)])
+        assert max(kept) < 400.0 and abs(len(kept) - len(scene)) <= 3
+        assert counted_seconds(frames, own[::-1], 51.6) is None
+        assert counted_seconds(frames, [], 51.6) is None

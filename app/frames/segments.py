@@ -8,6 +8,7 @@ same windows, and the game's process is the one from its install folder with the
 Drafted by the local agent, reviewed.
 """
 
+from bisect import bisect_left
 from typing import List, Optional, Tuple
 
 
@@ -53,6 +54,36 @@ def split_frames(frametimes_ms: List[float], windows: List[Tuple[float, float]])
         result.append(selected)
 
     return result
+
+
+COUNTED_LOOK_SECONDS = (30.0, 10.0)     # the game's first second is looked for this long before and after the mark
+
+
+def counted_seconds(frametimes_ms: List[float], fps: List[float], near: float) -> Optional[Tuple[float, float]]:
+    """(start, end) in seconds of the stretch a game's own list of FPS per second covers, or None when no stretch
+    near the mark gives that list. Its second ends at the first frame that fills 1 s, its FPS is cut to a whole
+    number: found on Far Cry 6's real runs (2026-12-23): 45 of 47 fit, nearly all within 0.12 FPS a second."""
+    ends = [0.0]
+    for ms in frametimes_ms:
+        ends.append(ends[-1] + ms)
+    most = max(0.5, 0.01 * sum(fps) / len(fps)) * len(fps) if fps else 0.0
+    best = None
+    before, after = COUNTED_LOOK_SECONDS
+    for k in range(bisect_left(ends, (near - before) * 1000.0), bisect_left(ends, (near + after) * 1000.0)):
+        at, off = k, 0.0
+        for own in fps:
+            stop = bisect_left(ends, ends[at] + 1000.0)
+            if stop >= len(ends):
+                off = most + 1.0
+                break
+            off += abs(int(1000.0 * (stop - at) / (ends[stop] - ends[at])) - own)
+            if off > most:
+                break
+            at = stop
+        if fps and off <= most and (best is None or off < best[0]):
+            best = (off, k, at)
+    # half a microsecond past a frame's end: split_frames takes the frames that end after start, up to end
+    return None if best is None else tuple((ends[i] + 0.0005) / 1000.0 for i in best[1:])
 
 
 def slice_samples(

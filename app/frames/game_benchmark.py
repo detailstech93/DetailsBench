@@ -37,7 +37,7 @@ from app.frames.admin_helper import run_presentmon
 from app.frames.presentmon import CSV_NAME, START_MARGIN_SECONDS, capture_game_args, workload_id_for
 from app.frames.presentmon_csv import parse_presentmon_csv, summarize_processes
 from app.frames.segments import (
-    first_frame_offset, game_seconds, load_end_before, loading_bounds, next_loading, pick_game_process, slice_samples, split_frames,
+    counted_seconds, first_frame_offset, game_seconds, load_end_before, loading_bounds, next_loading, pick_game_process, slice_samples, split_frames,
     window_bounds,
 )
 from app.frames.stats import compute_frame_stats, stats_to_metrics
@@ -1074,6 +1074,11 @@ class GameBenchmark:
         from data.game_start_keys import starts_after_loading
         settle = MARK_SETTLE_SECONDS if starts_after_loading(spec.app_id) else 0.0    # its load hitches
         (a, b), = self._marked_windows(frametimes, [(settle, settle + float(spec.benchmark_seconds))], mark)
+        # Far Cry 6, 2026-12-23: its start word is read 0.4-3.6 s late, so 60 s from there ran into its results page
+        # (a 0.2-0.4 s load): the average up to 3.5 % low, the 1 % low half
+        own_seconds = (done["own"] or {}).get("seconds")
+        counted = counted_seconds(frametimes, own_seconds, mark) if own_seconds else None
+        a, b = counted or (a, b)
         frames = split_frames(frametimes, [(a, b)])[0] if have_frames else None
         from data.game_start_keys import scene_fades
         scenes_spec, scenes, scene_error = scene_fades(spec.app_id), None, None
@@ -1114,7 +1119,8 @@ class GameBenchmark:
         if result.status == "completed":
             from data.game_start_keys import ends_at_loading
             span = (f"{b - a:.0f} s, from the load into it to the load before its results"
-                    if ends_at_loading(spec.app_id) else f"{spec.benchmark_seconds} s from its start")
+                    if ends_at_loading(spec.app_id) else f"{b - a:.0f} s, the seconds in the game's own result"
+                    if counted else f"{spec.benchmark_seconds} s from its start")
             measured_text = (f"Measured: the game's whole benchmark ({span}), the game started anew, "
                              f"{spec.warmup_runs} warm-up run(s) before were not counted")
             if scenes:
@@ -1134,6 +1140,9 @@ class GameBenchmark:
                 measured_text += ("; the game's own average next to the app's: the app " +
                                   _match_text(float(result.score), float(done["own"]["avg"]),
                                               float(done["own"].get("cut") or 1.0)))
+            if own_seconds and not counted:
+                measured_text += ("; the seconds in the game's own result were not found in the frames, so the start "
+                                  "and end may be a few seconds off")
             result.note = "; ".join(x for x in [result.note, measured_text] if x)
         if done.get("settings") and result.status == "completed":    # this run's own settings check
             result = WorkloadResult(status="invalid", command=command, error=(
