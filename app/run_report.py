@@ -179,7 +179,7 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
              f'</span></summary><div class="in"><ul class="todo">{check}</ul></div></details>') if check else ""
 
     # PC and conditions: once, folded; a graphics test's view when there is one (its driver settings shown)
-    pc = _pc(next((t for t in tests if t.kind not in NO_GPU_KINDS), tests[0])).replace("<details open>", "<details>", 1) \
+    pc = _pc(next((t for t in tests if t.kind not in NO_GPU_KINDS), tests[0]), tests).replace("<details open>", "<details>", 1) \
         if tests else ""
 
     parts = []

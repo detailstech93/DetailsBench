@@ -969,6 +969,14 @@ def _plug_sources() -> list:
     return [PlugSource(url, token, entity)] if url and token and entity else []
 
 
+def _room_sources() -> list:
+    """The room's thermometer picked on this PC (app/telemetry/home_assistant.py); none when not set up."""
+    from app.paths import get_data_dir
+    from app.telemetry.home_assistant import ROOM_KEY, RoomSource, settings
+    url, token, entity = settings(get_data_dir(), ROOM_KEY)
+    return [RoomSource(url, token, entity)] if url and token and entity else []
+
+
 class RaspberryPiSource:
     """Raspberry Pi, no root (owner 2026-12-23, read on a Raspberry Pi 5 with Debian 13):
     - GPU load from the v3d driver's gpu_stats: each queue's busy time so far (runtime, ns) at a time (timestamp, ns).
@@ -1041,7 +1049,7 @@ class RaspberryPiSource:
 
 def default_sources(platform_name: str = sys.platform) -> list:
     sources = [PsutilSource(platform_name=platform_name), NvidiaSmiSource(), GpuMemorySource(platform_name)]
-    sources += _plug_sources()
+    sources += _plug_sources() + _room_sources()
     from app.telemetry.other_programs import OtherProgramsSource
     other = OtherProgramsSource()
     sources.append(other)                           # trust fix 3a: other programs using the CPU during a run

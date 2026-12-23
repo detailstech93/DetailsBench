@@ -1,18 +1,25 @@
-"""Whole-device power from a smart plug, read through Home Assistant (owner, 2026-10-27).
+"""Whole-device power from a smart plug (owner, 2026-10-27) and the room's temperature (lab step 3 item 2,
+2026-12-23), read through Home Assistant.
 
-Any plug Home Assistant shows as a power sensor works, whatever its brand (Shelly, Tuya, TP-Link, Zigbee...).
+Any plug or thermometer Home Assistant shows works, whatever its brand (Shelly, Tuya, TP-Link, Zigbee...).
 The app only reads: GET /api/states with a long-lived access token the owner pastes in. Settings (settings.json,
-on this PC only, never in the library): plug_url, plug_token, plug_entity. The token never goes into a message.
+on this PC only, never in the library): plug_url, plug_token, plug_entity, room_entity. The token never goes into a
+message. Scores are never corrected by the room: it is a condition of the test, shown next to it.
 """
 
 import json
+import time
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
-URL_KEY, TOKEN_KEY, ENTITY_KEY = "plug_url", "plug_token", "plug_entity"
+URL_KEY, TOKEN_KEY, ENTITY_KEY, ROOM_KEY = "plug_url", "plug_token", "plug_entity", "room_entity"
 TIMEOUT = 3
 WATTS = {"W": 1.0, "kW": 1000.0}
+DEGREES = ("°C", "°F")
+ROOM_EVERY = 60         # seconds: a room changes slowly, one request a minute is enough
+ROOM_OLD = 2 * 3600     # a battery thermometer reports about once an hour in a steady room; past this it is silent
 
 
 def _get(url: str, token: str, path: str, opener: Callable = urllib.request.urlopen):
@@ -31,20 +38,35 @@ def _watts(state: dict) -> Optional[float]:
         return None                     # "unavailable", "unknown"
 
 
-def power_sensors(url: str, token: str, opener: Callable = urllib.request.urlopen) -> List[Tuple[str, str, Optional[float]]]:
-    """[(entity id, name, watts now)] of every sensor measured in W or kW, by name."""
-    out = []
+def _celsius(state: dict) -> Optional[float]:
+    unit = (state.get("attributes") or {}).get("unit_of_measurement")
+    try:
+        value = float(state.get("state")) if unit in DEGREES else None
+    except (TypeError, ValueError):
+        return None
+    return (value - 32) * 5 / 9 if unit == "°F" and value is not None else value
+
+
+Sensor = Tuple[str, str, Optional[float]]
+
+
+def sensors(url: str, token: str, opener: Callable = urllib.request.urlopen) -> Tuple[List[Sensor], List[Sensor]]:
+    """([(entity id, name, watts now)] of every power sensor, the same in °C of every temperature sensor), by name."""
+    power, heat = [], []
     for state in _get(url, token, "/api/states", opener):
         attrs = state.get("attributes") or {}
-        if state.get("entity_id", "").startswith("sensor.") and attrs.get("unit_of_measurement") in WATTS:
-            out.append((state["entity_id"], attrs.get("friendly_name") or state["entity_id"], _watts(state)))
-    return sorted(out, key=lambda s: s[1].lower())
+        unit = attrs.get("unit_of_measurement")
+        if not state.get("entity_id", "").startswith("sensor.") or unit not in (*WATTS, *DEGREES):
+            continue
+        out, value = (power, _watts) if unit in WATTS else (heat, _celsius)
+        out.append((state["entity_id"], attrs.get("friendly_name") or state["entity_id"], value(state)))
+    return tuple(sorted(out, key=lambda s: s[1].lower()) for out in (power, heat))
 
 
-def settings(data_dir: Path) -> Tuple[str, str, str]:
+def settings(data_dir: Path, entity: str = ENTITY_KEY) -> Tuple[str, str, str]:
     from app.paths import load_settings
     data = load_settings(data_dir)[0]
-    return tuple(str(data.get(k) or "").strip() for k in (URL_KEY, TOKEN_KEY, ENTITY_KEY))
+    return tuple(str(data.get(k) or "").strip() for k in (URL_KEY, TOKEN_KEY, entity))
 
 
 class PlugSource:
@@ -68,3 +90,40 @@ class PlugSource:
 
     def read(self):
         return {"plug_power": (self._read(), "W")}
+
+
+class RoomSource:
+    """The room's temperature, asked for once a minute and repeated in between. A thermometer that has reported
+    nothing for ROOM_OLD is not read (its last value would look measured); a failed read waits for the next minute."""
+    name = "room temperature (Home Assistant)"
+
+    def __init__(self, url: str, token: str, entity: str, opener: Callable = urllib.request.urlopen,
+                 clock: Callable[[], float] = time.monotonic,
+                 now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
+        self.url, self.token, self.entity, self.opener, self.clock, self.now = url, token, entity, opener, clock, now
+        self._asked: Optional[float] = None
+        self._value: Optional[float] = None
+
+    def _read(self) -> float:
+        state = _get(self.url, self.token, f"/api/states/{self.entity}", self.opener)
+        value = _celsius(state)
+        if value is None:
+            raise RuntimeError(f"{self.entity} has no temperature now")
+        reported = state.get("last_reported")       # moves with every report, also of the same value (from HA 2024.3)
+        age = (self.now() - datetime.fromisoformat(reported)).total_seconds() if reported else 0
+        if age > ROOM_OLD:
+            raise RuntimeError(f"{self.entity} has reported nothing for {age / 3600:.0f} hours")
+        return value
+
+    def available(self) -> Tuple[bool, str]:
+        try:
+            self._value, self._asked = self._read(), self.clock()
+        except Exception as e:
+            return False, f"Home Assistant thermometer {self.entity} not read: {e}"
+        return True, f"room temperature from {self.entity}"
+
+    def read(self):
+        if self._asked is None or self.clock() - self._asked >= ROOM_EVERY:
+            self._asked, self._value = self.clock(), None
+            self._value = self._read()
+        return {} if self._value is None else {"room_temperature": (self._value, "°C")}

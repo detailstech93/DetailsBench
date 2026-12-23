@@ -39,6 +39,7 @@ POWER = (("tel_cpu_package_power_avg", "CPU power, average"), ("tel_cpu_package_
          ("tel_gpu0_power_avg", "GPU power, average"), ("tel_gpu0_power_max", "GPU power, peak"),
          ("tel_plug_power_avg", "whole device power (plug), average"),
          ("tel_plug_power_max", "whole device power (plug), peak"))
+ROOM_GAP = 3.0      # °C between rooms worth a note: parts follow the room about 1:1, two thermometers differ by about 1
 TOTAL = "CPU + GPU power, average"      # peaks are not added: the CPU's and the GPU's need not come at one moment
 
 
@@ -402,6 +403,9 @@ def run_notes(present: List[Mapping]) -> List[str]:
             notes.append(f"another {label}: " + " / ".join(known))
         elif known and None in values:
             notes.append(f"{label} not recorded for some (older results)")
+    rooms = [v for v in (_metric(p, "tel_room_temperature_avg") for p in present if p.get("result")) if v is not None]
+    if rooms and max(rooms) - min(rooms) >= ROOM_GAP:
+        notes.append(f"another room temperature: {min(rooms):.0f} to {max(rooms):.0f} °C")
     return notes
 
 

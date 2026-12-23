@@ -241,3 +241,12 @@ def test_cyberpunk_is_compared_only_with_its_own_settings(tmp_path):
     assert any("Frame generation DLSS x2 -> DLSS x3" in i["message"] for i in compare["issues"])
     again = row(run(240.0, "x2"))                       # the 3x session is passed over
     assert [e["session_id"] for e in again["earlier"]] == [first] and again["compare"]["status"] != "not_comparable"
+
+
+def test_an_earlier_session_carries_its_rooms_temperature(tmp_path):
+    db = Database(tmp_path / "t.db")
+    first, without, now = session(db, [100, 100]), session(db, [100]), session(db, [100])
+    for run, room in zip(db.get_runs(first), (21.0, 23.0)):
+        db.save_result_metrics(run["id"], {"tel_room_temperature_avg": (room, "°C")})
+    rows = earlier_comparisons(db, db.get_session(now), manifest(), db.get_runs(now))
+    assert {e["session_id"]: e["room"] for e in rows[0]["earlier"]} == {first: 22.0, without: None}

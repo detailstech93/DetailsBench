@@ -136,6 +136,9 @@ def ran_with(pkg: Mapping) -> List[str]:
         out.append(f"screen {screen['width']}x{screen['height']}{hz}")
     if run.get("drawn_at"):
         out.append(f"drawn at {run['drawn_at']}")
+    room = (((pkg.get("result") or {}).get("metrics") or {}).get("tel_room_temperature_avg") or {}).get("mean")
+    if isinstance(room, (int, float)):
+        out.append(f"room {room:.1f} °C")
     if run.get("power_plan"):
         out.append(f"power plan {run['power_plan']}")
     if isinstance(run.get("other_cpu_idle"), (int, float)):

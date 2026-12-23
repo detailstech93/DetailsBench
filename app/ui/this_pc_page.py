@@ -342,8 +342,9 @@ class ThisPcPage(QWidget):
         self.sensors_btn.hide()
         plug_row.addWidget(self.sensors_btn)
         plug_row.addStretch(1)
-        self.plug_btn = QPushButton("Smart plug...")
-        self.plug_btn.setToolTip("Read this PC's power from a smart plug through Home Assistant, with every test.")
+        self.plug_btn = QPushButton("Plug and room...")
+        self.plug_btn.setToolTip("Read this PC's power from a smart plug and the room's temperature, through Home "
+                                 "Assistant, with every test.")
         self.plug_btn.clicked.connect(self.choose_plug)
         plug_row.addWidget(self.plug_btn)
         now_box.addLayout(plug_row)

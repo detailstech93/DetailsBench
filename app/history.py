@@ -339,9 +339,11 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             if run_again(db, other_manifest, group):
                 left_out[name].append({"session_id": s["id"], "driver": _driver_shares(db, group)})
                 continue
+            rooms = _driver_shares(db, group, "tel_room_temperature_avg")
             found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
-                                "driver": _driver_shares(db, group), "side": side})
+                                "driver": _driver_shares(db, group), "side": side,
+                                "room": sum(rooms) / len(rooms) if rooms else None})
     rows = []
     for name in sorted(n for n in wanted if found[n] or left_out[n]):
         if not found[name]:

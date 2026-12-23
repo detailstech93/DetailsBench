@@ -1,5 +1,5 @@
-"""Pick the smart plug this PC is on, through Home Assistant (owner, 2026-10-27). Its power is then read with every
-test's other readings (app/telemetry/home_assistant.py)."""
+"""Pick the smart plug this PC is on (owner, 2026-10-27) and the thermometer of its room (2026-12-23), through Home
+Assistant. Both are then read with every test's other readings (app/telemetry/home_assistant.py)."""
 
 from pathlib import Path
 from typing import Callable
@@ -11,17 +11,18 @@ from PySide6.QtWidgets import (QApplication, QComboBox, QDialog, QFormLayout, QH
 from app.paths import save_setting
 from app.telemetry import home_assistant as ha
 
-HELP = ("Whole device power from a smart plug, read through Home Assistant: any plug it shows in W works, whatever "
-        "its brand. In Home Assistant open your profile > Security > Long-lived access tokens > Create token, "
-        "and paste it here. The app only reads the plug; it never switches it. The token stays on this PC only.")
+HELP = ("The power of the whole PC from a smart plug, and the temperature of the room, read through Home Assistant with "
+        "every test. Pick one or both; any brand it shows works. In Home Assistant open your profile > Security > Long-lived access tokens > Create token, "
+        "and paste it here. The app only reads; it never switches anything. The token stays on this PC only.")
 
 
 class PlugDialog(QDialog):
-    def __init__(self, data_dir: Path, parent=None, fetch: Callable = ha.power_sensors):
+    def __init__(self, data_dir: Path, parent=None, fetch: Callable = ha.sensors):
         super().__init__(parent)
         self.data_dir, self.fetch = Path(data_dir), fetch
-        self.setWindowTitle("Whole device power (smart plug)")
+        self.setWindowTitle("Home Assistant: smart plug and room temperature")
         url, token, self.entity = ha.settings(self.data_dir)
+        self.room_entity = ha.settings(self.data_dir, ha.ROOM_KEY)[2]
         layout = QVBoxLayout(self)
         help_label = QLabel(HELP)
         help_label.setWordWrap(True)
@@ -32,12 +33,13 @@ class PlugDialog(QDialog):
         self.token = QLineEdit(token)
         self.token.setEchoMode(QLineEdit.Password)
         self.token.setPlaceholderText("long-lived access token")
-        self.plug = QComboBox()
+        self.plug, self.room = QComboBox(), QComboBox()
         form.addRow("Home Assistant address:", self.url)
         form.addRow("Token:", self.token)
         form.addRow("Plug this PC is on:", self.plug)
+        form.addRow("Thermometer near this PC:", self.room)
         layout.addLayout(form)
-        self.status = QLabel(f"Now: {self.entity}" if self.entity else "No plug picked: whole device power is not read.")
+        self.status = QLabel(f"Plug: {self.entity or 'not read'}\nRoom temperature: {self.room_entity or 'not read'}")
         self.status.setWordWrap(True)
         layout.addWidget(self.status)
         row = QHBoxLayout()
@@ -45,7 +47,7 @@ class PlugDialog(QDialog):
         self.connect_btn.clicked.connect(self.load)
         self.save_btn = QPushButton("Save")
         self.save_btn.clicked.connect(self.save)
-        self.off_btn = QPushButton("Do not read a plug")
+        self.off_btn = QPushButton("Read neither")
         self.off_btn.clicked.connect(self.turn_off)
         close = QPushButton("Close")
         close.clicked.connect(self.reject)
@@ -60,29 +62,33 @@ class PlugDialog(QDialog):
         # shortcut: the read blocks this window for up to ha.TIMEOUT seconds; move to a thread if that annoys
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            sensors = self.fetch(self.url.text().strip(), self.token.text().strip())
+            plugs, rooms = self.fetch(self.url.text().strip(), self.token.text().strip())
         except Exception as e:
             self.status.setText(f"Home Assistant could not be read: {e}")
             return
         finally:
             QApplication.restoreOverrideCursor()
-        chosen = self.plug.currentData() or self.entity
-        self.plug.clear()
-        for entity, name, watts in sensors:
-            self.plug.addItem(f"{name}: {'-' if watts is None else f'{watts:.0f} W'}  ({entity})", entity)
-        if chosen and self.plug.findData(chosen) >= 0:
-            self.plug.setCurrentIndex(self.plug.findData(chosen))
-        self.status.setText(f"{len(sensors)} power sensors found. The plug this PC is on draws about what this PC "
-                            "draws now; refresh under load to be sure." if sensors else
-                            "Home Assistant answered, but it shows no sensor measured in W.")
-        self.save_btn.setEnabled(bool(sensors))
+        for box, saved, found, text in ((self.plug, self.entity, plugs, "{:.0f} W"),
+                                        (self.room, self.room_entity, rooms, "{:.1f} °C")):
+            chosen = box.currentData() if box.count() else saved
+            box.clear()
+            box.addItem("Not read", "")
+            for entity, name, value in found:
+                box.addItem(f"{name}: {'-' if value is None else text.format(value)}  ({entity})", entity)
+            box.setCurrentIndex(max(0, box.findData(chosen)))
+        self.status.setText(f"{len(plugs)} power and {len(rooms)} temperature sensors found.\n"
+                            "The right plug draws about what this PC draws now; refresh under load to be sure.\n"
+                            "The right thermometer is in this room, near the PC but not in its warm air.")
+        self.save_btn.setEnabled(bool(plugs or rooms))
 
     def save(self) -> None:
         for key, value in ((ha.URL_KEY, self.url.text().strip()), (ha.TOKEN_KEY, self.token.text().strip()),
-                           (ha.ENTITY_KEY, self.plug.currentData() or "")):
+                           (ha.ENTITY_KEY, self.plug.currentData() or ""),
+                           (ha.ROOM_KEY, self.room.currentData() or "")):
             save_setting(self.data_dir, key, value)
         self.accept()
 
     def turn_off(self) -> None:
         save_setting(self.data_dir, ha.ENTITY_KEY, "")
+        save_setting(self.data_dir, ha.ROOM_KEY, "")
         self.accept()

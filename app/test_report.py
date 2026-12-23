@@ -561,13 +561,29 @@ def _efficiency(t: _Test) -> str:
             'included</span></summary><div class="in"><table>' + rows + "</table></div></details>")
 
 
-def _pc(t: _Test) -> str:
+ROOM = "tel_room_temperature"
+
+
+def room_text(tests: list) -> str:
+    """The room during the measured runs of these tests: "24.1 °C (23.4 to 25.0)", the range from half a degree on."""
+    runs = [r for t in tests for r in t.done if _value(r, ROOM + "_avg") is not None]
+    if not runs:
+        return "not measured"
+    mean = sum(_value(r, ROOM + "_avg") for r in runs) / len(runs)
+    low, high = min(_value(r, ROOM + "_min") for r in runs), max(_value(r, ROOM + "_max") for r in runs)
+    return f"{mean:.1f} °C" + (f" ({low:.1f} to {high:.1f})" if high - low >= 0.5 else "")
+
+
+def _pc(t: _Test, tests: Optional[list] = None) -> str:
+    """tests: every test of the run, for the room (a summary); the battery test (no done) does not read it."""
     items = _shown_items(t)
     rows = "".join(f'<tr><td>{esc(i.get("name"))}</td><td>{esc(i.get("value"))}</td>'
                    f'<td class="{"" if i.get("ok") else "warn"}">{"OK" if i.get("ok") else "Check"}</td></tr>'
                    + ("" if i.get("ok") or not i.get("advice") else
                       f'<tr><td></td><td colspan="2" class="sub">{esc(i.get("advice"))}</td></tr>')
                    for i in items)
+    if items and hasattr(t, "done"):
+        rows += f'<tr><td>Room temperature</td><td colspan="2">{esc(room_text(tests or [t]))}</td></tr>'
     gpus = t.env.get("gpu")
     hardware = " · ".join(x for x in (
         esc(str(t.env.get("cpu") or "").replace("(R)", "").replace("(TM)", "")), f"{t.env['ram_gb']:.0f} GB RAM" if _num(t.env.get("ram_gb")) else "",
@@ -602,11 +618,17 @@ def _before(t: _Test) -> str:
         return ('<details><summary>On this PC before <span class="r">first time here</span></summary><div class="in">'
                 '<p class="sub">No earlier result of this test on this PC (the same processor, graphics card, '
                 'memory and system).</p></div></details>')
+    read = [v for v in (_value(r, ROOM + "_avg") for r in t.done) if v is not None]
+    now_room = sum(read) / len(read) if read else None
+    rooms = any(_num(v) for v in (now_room, *(e.get("room") for e in earlier)))        # a column only where measured
+
+    def room(v) -> str:
+        return (f'<td class="n">{f"{v:.1f} °C" if _num(v) else "-"}</td>') if rooms else ""
     rows = [f'<tr><td><b>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</b></td>'
-            f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td><td class="n">-</td></tr>']
+            f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td>{room(now_room)}<td class="n">-</td></tr>']
     for e in earlier:
         pct = faster_percent(e["mean"], t.mean, t.lower)
-        rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td><td class="n">{esc(number(e["mean"], t.unit))}</td>'
+        rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td><td class="n">{esc(number(e["mean"], t.unit))}</td>{room(e.get("room"))}'
                     f'<td class="n">{_than(pct).replace("= average", "the same")}</td></tr>')
     means = [e["mean"] for e in earlier] + [t.mean]
     spread = 100.0 * max(means) / min(means) - 100.0 if min(means) > 0 else 0.0
@@ -617,7 +639,8 @@ def _before(t: _Test) -> str:
     state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""
     state = state.split(" (")[0]
     return (f'<details><summary>On this PC before <span class="r">{state}</span></summary><div class="in"><table>'
-            '<tr><th>When</th><th class="n">Result</th><th class="n">That session was</th></tr>'
+            '<tr><th>When</th><th class="n">Result</th>' + ('<th class="n">Room</th>' if rooms else "")
+            + '<th class="n">That session was</th></tr>'
             + "".join(rows) + note + "</table></div></details>")
 
 
