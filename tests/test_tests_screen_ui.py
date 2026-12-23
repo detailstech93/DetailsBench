@@ -1128,13 +1128,14 @@ def test_results_lists_this_pcs_runs_with_their_trust_words(qapp, monkeypatch):
 
 def test_the_run_line_and_a_games_last_result_read_as_in_the_mock_up():
     """Owner, plan 4.3: "Running Blender... · run 2 of 3 · test 3 of 8"; a game card's last result, or none."""
-    from app.ui.tests_page import RunState, last_result, progress_line
+    from app.ui.tests_page import RunState, last_result, progress_line, progress_percent
     state = RunState(True, 1, 3, "Running Blender...", marks={"a": "ok", "b": "ok", "c": "running"},
                      order=["a", "b", "c", "d", "e", "f", "g", "h"])
     assert progress_line(state) == "Running Blender... · run 2 of 3 · test 3 of 8"
     assert progress_line(RunState(True, 0, None, "Downloading")) == "Downloading"
-    # owner 2026-12-15: 1 stress run + 2 AI models x 3 runs = 7, shown as "of 9" (the 2 warmups)
-    assert progress_line(RunState(True, 0, 9, "Stress", warmups=2)) == "Stress · run 1 of 9 (2 of them warmups, not counted)"
+    # owner 2026-12-23: "7-Zip: run 1 · run 2 of 8 (2 of them warmups, not counted) · test 1 of 2": one run count only
+    state = RunState(True, 1, 8, "7-Zip: run 1 of 3", counts="", marks={"a": "running"}, order=["a", "b"])
+    assert progress_line(state) == "7-Zip: run 1 of 3 · test 1 of 2" and progress_percent(state) == 12
     assert last_result(None, "rdr2") is None                    # no database: no result shown, no error
 
 

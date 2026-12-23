@@ -392,7 +392,7 @@ class AutomationPanel(QGroupBox):
         self.worker.progress.connect(self._on_progress)
         runner = self.worker.runner
         left = [s for s in runner._schedule() if (s[0].workload.id, s[1], s[2]) not in runner.done]
-        self.step, self.step_warmups = (0, len(left), "Starting..."), sum(1 for s in left if s[2])
+        self.step = (0, len(left), "Starting...")
         self.worker.step.connect(self._on_step)
         self.worker.screenshot_requested.connect(self._on_screenshot_requested)
         self.worker.long_asked.connect(self._on_long_asked)
@@ -654,7 +654,6 @@ class AutomationPanel(QGroupBox):
                 logger.exception("Could not store the queued tests in the session manifest")
             done, total, text = self.step
             self.step = (done, total + sum(item.repetitions + item.warmup_runs for item in taken), text)
-            self.step_warmups = getattr(self, "step_warmups", 0) + sum(item.warmup_runs for item in taken)
         return back + [item.workload.display_name for item in taken], refused
 
     def run_progress(self):
@@ -679,12 +678,11 @@ class AutomationPanel(QGroupBox):
         if not self.is_running():
             return "no run is going on"
         runner = self.worker.runner
-        runs, warmups = runner.not_run_yet(wid)
+        runs = runner.not_run_yet(wid)[0]
         why = runner.drop(wid)
         if why is None and runs:                # the count goes down at once, not when the run reaches it
             done, total, text = self.step
             self.step = (done, max(done, (total or 0) - runs), text)
-            self.step_warmups = max(0, getattr(self, "step_warmups", 0) - warmups)
         return why
 
     def skip_test(self):

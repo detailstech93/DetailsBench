@@ -16,9 +16,9 @@ from pathlib import Path
 from typing import List, Mapping, Optional
 
 SAFE = re.compile(r"[^\w\-. ]+")
-# a step's text: "<display name>: run 2", "...: warmup 0 (retry)", "...: run 1 completed (12.5 pts)"; a display name
+# a step's text: "<display name>: run 2 of 3", "...: warmup 0 (retry)", "...: run 1 completed (12.5 pts)"; a display name
 # may hold ': ' itself ("Stress test: CPU", "llama-benchy: Gemma 4 12B (Q4_0)")
-STEP = re.compile(r"^(.*?): (?:warmup|run) \d+(?: \((?:retry|extra)\))?(?: \w+ \(.*\))?$", re.S)
+STEP = re.compile(r"^(.*?): (?:warmup|run) \d+(?: of \d+)?(?: \((?:retry|extra)\))?(?: \w+ \(.*\))?$", re.S)
 
 
 def stamp(created_at) -> str:

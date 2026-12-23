@@ -35,7 +35,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QDialog, QFrame, QGridLa
 from app.automation.runner import SKIPPED_BY_USER
 from app.catalog import GROUPS, TestEntry
 from app.remote import server as remote
-from app.ui.tests_page import SCANNING_TEXT, elapsed_text, progress_percent
+from app.ui.tests_page import SCANNING_TEXT, elapsed_text, progress_percent, test_place
 
 logger = logging.getLogger(__name__)
 
@@ -574,7 +574,8 @@ class RemoteApi:
                        skip_what=getattr(page, "skip_what", "test"))
             if s.running and s.total:
                 what = {"game": "Game", "download": "Install"}.get(out["skip_what"], "Run")
-                out["step"] = f"{what} {min(s.done + 1, s.total)} of {s.total}"
+                out["step"] = (f"{what} {min(s.done + 1, s.total)} of {s.total}" if s.counts else
+                               test_place(s).capitalize())
         try:                                # battery or charger, plan, mode: always (owner 2026-12-14)
             from app.telemetry.sources import power_now, power_parts
             out["power"] = power_parts(power_now())

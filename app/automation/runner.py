@@ -586,12 +586,15 @@ class AutomationRunner:
             wl = item.workload
             label = f"{'warmup' if is_warmup else 'run'} {run_index}" + (" (retry)" if why.startswith("Retry") else
                                                                        " (extra)" if why else "")
+            # on the screen: this test's own runs (owner 2026-12-23: "run 1 · run 2 of 8" beside the line's count)
+            shown_label = label if is_warmup or why and not why.startswith("Retry") else \
+                label.replace(f"run {run_index}", f"run {run_index} of {item.repetitions}")
             tries = retried.get((wl.id, run_index), 0)
             run_dir = (self.output_root / f"session_{self.session_id}_{stamp}"
                        / (f"{wl.id}_{'w' if is_warmup else 'r'}{run_index}" + (f"_retry{tries}" if tries else "")))
             run_dir.mkdir(parents=True, exist_ok=True)
             self.on_progress(f"{wl.display_name}: {label} started")
-            self.on_step(position, total, f"{wl.display_name}: {label}")
+            self.on_step(position, total, f"{wl.display_name}: {shown_label}")
             ctx = RunContext(output_dir=run_dir, timeout_seconds=item.timeout_seconds,
                              stop_event=either, run_index=run_index, is_warmup=is_warmup)
             key = (wl.id, run_index, is_warmup)
@@ -638,7 +641,7 @@ class AutomationRunner:
             summary.records.append(record)
             shown = f"{result.score:g} {result.unit or ''}".strip() if result.score is not None else result.error
             self.on_progress(f"{wl.display_name}: {label} {result.status} ({shown})")
-            self.on_step(position + 1, total, f"{wl.display_name}: {label} {result.status} ({shown})")
+            self.on_step(position + 1, total, f"{wl.display_name}: {shown_label} {result.status} ({shown})")
             if skipping:
                 if result.status == "completed" and any(s[0] is item for s in schedule[position + 1:]):
                     nxt = max([r.run_index for r in summary.records if r.workload_id == wl.id

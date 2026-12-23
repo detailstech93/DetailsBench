@@ -775,8 +775,8 @@ def _plan_state(panel, result: dict) -> RunState:
         if progress is not None:
             fraction, left = progress
             return RunState(True, done, total, f"{text} ({elapsed_text(left)} left)", fraction,
-                            warmups=getattr(panel, "step_warmups", 0))
-        return RunState(True, done, total, text, warmups=getattr(panel, "step_warmups", 0))
+                            counts="")
+        return RunState(True, done, total, text, counts="")
     if result.get("started"):
         # the thread has ended but its "finished" signal is not delivered yet: the report comes next
         done, total, _ = panel.step

@@ -171,6 +171,7 @@ def test_a_run_is_marked_until_it_ends_and_nothing_is_packaged_mid_run(tmp_path,
 def test_a_name_with_a_colon_is_one_test(tmp_path):
     """Stress tests and llama-benchy have ': ' in their names (real run 2026-10-20: their reports waited for the end)."""
     assert rs.test_of_step("Stress test: CPU: run 1") == "Stress test: CPU"
+    assert rs.test_of_step("Stress test: CPU: run 1 of 3 (retry) completed (5 pts)") == "Stress test: CPU"
     assert rs.test_of_step("Stress test: CPU + GPU together: warmup 0 (retry)") == "Stress test: CPU + GPU together"
     assert rs.test_of_step("llama-benchy: Gemma 4 12B (Q4_0): run 2 completed (84.7 tok/s)") == \
         "llama-benchy: Gemma 4 12B (Q4_0)"

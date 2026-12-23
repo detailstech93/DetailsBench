@@ -268,15 +268,16 @@ def test_skip_with_nothing_going_on_does_nothing(db, tmp_path):
 def test_after_skips_the_last_step_reaches_the_end(db, tmp_path):
     """Owner, 2026-10-21: two tests, each skipped while running; the bar stayed at 50 % (the count had shrunk)."""
     database, sid = db
-    holder, steps = {}, []
+    holder, steps, texts = {}, [], []
     skip = lambda ctx: holder["runner"].skip_test() if ctx.run_index == 1 else None
     x = Scripted("x", [WorkloadResult(status="cancelled", error="stopped")] * 3, on_run=skip)
     y = Scripted("y", [WorkloadResult(status="cancelled", error="stopped")] * 3, on_run=skip)
     runner = AutomationRunner(database, sid, [PlanItem(x, 3, 0), PlanItem(y, 3, 0)], tmp_path / "o",
-                              on_step=lambda done, total, text: steps.append((done, total)))
+                              on_step=lambda done, total, text: (steps.append((done, total)), texts.append(text)))
     holder["runner"] = runner
     assert not runner.run().stopped
     assert steps[-1][0] == steps[-1][1]
+    assert "x: run 1 of 3" in texts            # the test's own runs, said once (owner 2026-12-23)
 
 
 def test_marks_follow_each_test_for_its_dot(db, tmp_path):

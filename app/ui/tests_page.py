@@ -37,8 +37,8 @@ class RunState:
     share: Optional[float] = None   # a download: the part done (0..1), with no runs
     marks: Optional[Dict[str, str]] = None  # a plan: test id -> running / ok / failed / skipped (the dots)
     order: Optional[List[str]] = None       # a plan: the tests in the order they run (the number in each dot)
-    warmups: int = 0                # of total: runs that are not counted (owner 2026-12-15: "1 of 9" read as 7 runs)
-    counts: str = "run"             # what done / total count: "game" in a line of games (its own runs are in text)
+    counts: str = "run"             # what done / total count: "game" in a line of games; "" = not said, only the
+                                    # percent (a plan: its text has the test's own runs, "run 1 of 3")
 
 
 def with_install_dot(state: RunState, test_id: Optional[str], queued: List[str] = ()) -> RunState:
@@ -100,14 +100,16 @@ def progress_line(state: RunState) -> str:
     """The mock-up's line: "Running Blender... run 2 of 3 · test 3 of 8"."""
     bits = [state.text]
     # owner 2026-12-18: a game showed "run 1 of 1" (the games of its line); its own runs are in its text
-    if state.total and (state.counts != "game" or state.total > 1):
-        bits.append(f"{state.counts} {min(state.done + 1, state.total)} of {state.total}"
-                    + (f" ({state.warmups} of them warmups, not counted)" if state.warmups else ""))
+    if state.total and state.counts and (state.counts != "game" or state.total > 1):
+        bits.append(f"{state.counts} {min(state.done + 1, state.total)} of {state.total}")
+    return " · ".join(b for b in bits + [test_place(state)] if b)
+
+
+def test_place(state: RunState) -> str:
+    """"test 3 of 8": the place of the test running now, or "" when it is the only one."""
     order, marks = state.order or [], state.marks or {}
     now = next((n for n, t in enumerate(order, 1) if marks.get(t) == "running"), None)
-    if now and len(order) > 1:
-        bits.append(f"test {now} of {len(order)}")
-    return " · ".join(b for b in bits if b)
+    return f"test {now} of {len(order)}" if now and len(order) > 1 else ""
 
 
 def elapsed_text(seconds: float) -> str:
@@ -365,8 +367,10 @@ class TestsPage(QWidget):
 
         # the run going on, above the list: what runs, the bar, its percent, time, skip and stop
         self.progress_box = look.mark(QFrame(), "card")
-        box = QHBoxLayout(self.progress_box)
-        box.setContentsMargins(16, 8, 12, 8)
+        lines = QVBoxLayout(self.progress_box)         # the text above the bar: beside it, it made the bar short
+        lines.setContentsMargins(16, 8, 12, 8)
+        lines.setSpacing(4)
+        box = QHBoxLayout()
         self.progress_label = QLabel("")
         self.progress_label.setStyleSheet("font-weight: bold;")
         self.progress_label.setWordWrap(True)          # owner 2026-12-08: the end text on its own short lines
@@ -389,8 +393,9 @@ class TestsPage(QWidget):
         self.skip_btn.setToolTip(SKIP_TIPS["test"])
         self.skip_btn.setVisible(False)
         self.skip_btn.clicked.connect(self.skip)
-        box.addWidget(self.progress_label, 2)
-        box.addWidget(self.progress_bar, 3)
+        lines.addWidget(self.progress_label)
+        lines.addLayout(box)
+        box.addWidget(self.progress_bar, 1)
         box.addWidget(self.percent_label)
         box.addWidget(self.elapsed_label)
         for b in (self.record_btn, self.report_btn, self.skip_btn, self.stop_btn):
