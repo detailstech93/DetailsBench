@@ -530,6 +530,7 @@ class ScriptRun:
             self.values["low_01pct_fps"] = (low_fps(times, 0.001), "FPS")
             stutters, long_ones = count_stutters(times)
             self.values["stutters"], self.values["stutters_long"] = (stutters, "per run"), (long_ones, "per run")
+            self.values["max_frametime_ms"] = (max(times), "ms")
             made = made or times        # what the player's hand feels: the frames the game itself makes (app/playable.py)
             self.values["floor_95_fps"] = (1000.0 / percentile(made, 95), "FPS")
             self.values["stdev_frametime_ms"] = (statistics.stdev(made), "ms")

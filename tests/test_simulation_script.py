@@ -299,6 +299,7 @@ def test_game_frames_and_settings_used(tmp_path, monkeypatch):
     assert result.metrics["low_01pct_fps"] == (25.0, "FPS")
     assert result.metrics["stutters"] == (1, "per run")             # ten 40 ms frames in a row are one
     assert result.metrics["stutters_long"] == (0, "per run")
+    assert result.metrics["max_frametime_ms"][0] >= 1000 / result.metrics["low_01pct_fps"][0]
     assert result.metrics["floor_95_fps"] == (100.0, "FPS") and 2.9 < result.metrics["stdev_frametime_ms"][0] < 3.1
     assert "rendered_fps" not in result.metrics                     # frame generation off: one kind of frame
     assert result.note == ("Game's own result: Average 76.4, Minimum 65.5, Maximum 104.4 FPS; "

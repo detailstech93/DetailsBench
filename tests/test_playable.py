@@ -37,7 +37,19 @@ def test_the_limits():
 def test_a_low_one_percent_does_not_make_a_game_unplayable():
     word, colour, why = verdict([_game(1, 64.4, 45.2, 4.7, 3), _game(2, 64.4, 45.2, 4.7, 2)])
     assert (word, colour) == (PLAYABLE, "ok")
-    assert why == "64 FPS on average, 95% of frames at 45 FPS or faster, 2.5 long stutters per run"
+    assert why == "64 FPS on average, 95% of frames at 45 FPS or faster, 2.5 long stutters per run (in 2 of 2 runs)"
+
+
+def test_the_longest_hold_is_named_and_does_not_change_the_word():
+    runs = [_game(1, 111, 91, max_frametime_ms=20), _game(2, 111, 91, max_frametime_ms=60),
+            _game(3, 111, 91, long=1, max_frametime_ms=261.4)]
+    word, _, why = verdict(runs)
+    assert word == SMOOTH and why.endswith("0.3 long stutters per run (in 1 of 3 runs, longest 261 ms)")
+    assert "stutter" not in verdict(runs[:2])[2]                    # a slow scene's 60 ms frame is not a stutter
+    page = render_test_report(_export(runs, name="frames_sottr", mean=111.0))
+    assert "Longest frame, ms" in page and '<td class="n">261</td>' in page
+    kept_now = _kept(111, floor_95_fps=91, stdev_frametime_ms=4, stutters_long=1, max_frametime_ms=261.4)
+    assert kept_now[0] == SMOOTH and kept_now[2].endswith("1.0 long stutters per run (longest 261 ms)")
 
 
 def test_the_run_that_differs_is_named():

@@ -1044,21 +1044,23 @@ def _game_lows(t: _Test) -> str:
     if _metric_avg(t, "low_1pct_fps") is None:
         return ""
     counted = _metric_avg(t, "stutters") is not None       # not in runs before 2026-12-23
+    longest = counted and any("max_frametime_ms" in (r.get("metrics") or {}) for r in t.done)
     rows = "".join(f'<tr><td>Run {esc(r.get("run_index"))}</td><td class="n">{r["score"]:.1f}</td>'
                    + cell(r, "low_1pct_fps") + cell(r, "low_01pct_fps")
                    + (cell(r, "stutters", 0) + cell(r, "stutters_long", 0) if counted else "")
-                   + "</tr>" for r in t.done)
+                   + (cell(r, "max_frametime_ms", 0) if longest else "") + "</tr>" for r in t.done)
     low01 = _metric_avg(t, "low_01pct_fps")
     rows += (f'<tr><td><b>Average</b></td><td class="n"><b>{t.mean:.1f}</b></td>'
              f'<td class="n"><b>{_metric_avg(t, "low_1pct_fps"):.1f}</b></td>'
              f'<td class="n"><b>{"-" if low01 is None else f"{low01:.1f}"}</b></td>'
              + "".join(f'<td class="n"><b>{_metric_avg(t, k) or 0:.1f}</b></td>' for k in ("stutters", "stutters_long")
-                       if counted) + "</tr>") if t.mean is not None else ""
+                       if counted) + ('<td></td>' if longest else "") + "</tr>") if t.mean is not None else ""
     return ((f'<details><summary>Lows{" and stutters" if counted else ""} of each run '
              '<span class="r">1% low and 0.1% low, FPS</span></summary>')
             + '<div class="in"><table><tr><th>Run</th><th class="n">Average</th><th class="n">1% low</th>'
             '<th class="n">0.1% low</th>'
             + (f'<th class="n">Stutters</th><th class="n">{STUTTER_LONG_MS:.0f} ms or longer</th>' if counted else "")
+            + ('<th class="n">Longest frame, ms</th>' if longest else "")
             + f'</tr>{rows}</table><p class="line sub">1% low: the average of the slowest '
             "1% of frames; 0.1% low: of the slowest 0.1%.</p>"
             + (f'<p class="line sub">Stutter: a frame over {STUTTER_FACTOR:g} times as long as the frames around it, '

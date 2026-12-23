@@ -39,7 +39,8 @@ def _numbers(run: Mapping) -> Optional[dict]:
            "sd": m.get("stdev_frametime_ms")}
     if any(v is None for v in out.values()):
         return None                    # a run from before 2026-12-23
-    return {**out, "long": m.get("stutters_long") or 0, "made": "rendered_fps" in m}
+    return {**out, "long": m.get("stutters_long") or 0, "longest": m.get("max_frametime_ms"),
+            "made": "rendered_fps" in m}
 
 
 def generated(settings) -> bool:
@@ -48,14 +49,14 @@ def generated(settings) -> bool:
                for k, v in settings)
 
 
-def _said(fps, floor, sd, long, made) -> tuple:
+def _said(fps, floor, sd, long, made, holds=()) -> tuple:
     word = level(fps, floor, sd)
     why = [f"{fps:.0f} FPS" + (" before frame generation" if made else " on average"),
            f"95% of frames at {floor:.0f} FPS or faster"]
     if sd > (SMOOTH_SD if word == PLAYABLE else PLAYABLE_SD):
         why.append(f"frame times uneven ({sd:.0f} ms)")
     if long:
-        why.append(f"{long:.1f} long stutters per run")
+        why.append(f"{long:.1f} long stutters per run" + (f" ({', '.join(holds)})" if holds else ""))
     return word, why
 
 
@@ -72,7 +73,9 @@ def kept(metrics: Mapping, fps: Optional[float], frame_gen: bool = False) -> Opt
         return None
     floor, sd = get("floor_95_fps"), get("stdev_frametime_ms")
     if floor and sd is not None:
-        word, why = _said(fps, floor, sd, get("stutters_long") or 0, bool(made))
+        longest = get("max_frametime_ms", "max")
+        word, why = _said(fps, floor, sd, get("stutters_long") or 0, bool(made),
+                          [f"longest {longest:.0f} ms"] if longest else ())
         return word, COLOUR[word], ", ".join(why)
     low = None if made else get("p99_fps") or get("low_1pct_fps")       # older ones counted generated frames
     most = sd if sd is not None and not made else inf if made else _most_uneven(
@@ -104,7 +107,11 @@ def verdict(runs, settings=()) -> Optional[tuple]:
     if not made and generated(settings):
         return None                    # generated frames were counted, and how many the game made is not known
     fps, floor, sd, long = (sum(n[k] for n in each) / len(each) for k in ("fps", "floor", "sd", "long"))
-    word, why = _said(fps, floor, sd, long, made)
+    held = [n for n in each if n["long"]]
+    holds = [f"in {len(held)} of {len(each)} runs"] if len(each) > 1 else []
+    if held and all(n["longest"] for n in held):
+        holds.append(f"longest {max(n['longest'] for n in held):.0f} ms")
+    word, why = _said(fps, floor, sd, long, made, holds)
     own = [level(n["fps"], n["floor"], n["sd"]) for n in each]
     other = [(r.get("run_index"), w) for r, w in zip(runs, own) if w != word]
     if len(other) == 1:
@@ -121,5 +128,7 @@ def rows() -> list:
                              f"frame times within {SMOOTH_SD:g} ms (standard deviation)"),
             ("Not steady means", f"95% of frames do not reach {PLAYABLE_FLOOR:.0f} FPS, or frame times differ over "
                                  f"{PLAYABLE_SD:g} ms"),
+            ("Long stutters", "named with the longest one, they do not change the word: no study tried only one or two "
+                              "in a minute"),
             ("These limits", "from studies with players (WPI 2023 to 2025) and Valve's 30 FPS; they hold for the tested "
                              "scene, other places in the game can differ")]
