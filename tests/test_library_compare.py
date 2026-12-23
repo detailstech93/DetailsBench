@@ -24,7 +24,8 @@ def pkg(part, test, mean, os="Windows 11", driver=None, date="2026-10-20T10:00:0
                      "fingerprint": fingerprint},
             "attribution": {"part": "gpu", "part_key": part, "part_name": part.upper(), "kind": kind,
                             "context": {"driver": driver} if driver else {}},
-            "result": {"mean": mean, "runs": runs, "accuracy": f"average of {runs}", "noisy": False}}
+            "result": {"mean": mean, "runs": runs, "scores": [mean] * runs, "accuracy": f"average of {runs}",
+                       "noisy": False}}
 
 
 def test_newest_driver_difference_and_best():
@@ -105,7 +106,7 @@ def test_compare_screen_and_report(qapp, tmp_path):
     assert tab.compare_btn.isEnabled()
     tab.compare()
     item = tab.compare_table.topLevelItem(0)
-    assert item.text(2) == "100 points" and item.text(3) == "150 points (+50.0%)" and item.font(3).bold()
+    assert item.text(2) == "100 points" and item.text(3) == "150 points (+50.0% · real)" and item.font(3).bold()
     assert not tab.open_btn.isEnabled()
     tab.save_report()
     assert (tmp_path / "c.html").read_text(encoding="utf-8").startswith("<!doctype html>")
@@ -251,7 +252,7 @@ def test_screen_drivers_ranking_and_filters(qapp, tmp_path):
     assert tab.drivers_btn.isEnabled()
     tab.compare_drivers()
     assert tab.compare_table.headerItem().text(2) == "Driver 581.8"
-    assert tab.compare_table.topLevelItem(0).text(3) == "120 points (+20.0%)"
+    assert tab.compare_table.topLevelItem(0).text(3) == "120 points (+20.0% · real)"
     tab.rank_test.setCurrentIndex(tab.rank_test.findText("Bench (Windows)"))
     tab.rank()
     first = tab.compare_table.topLevelItem(0)
@@ -355,3 +356,33 @@ def test_a_pc_with_two_setups_shows_both_the_change_and_which_one_is_compared():
     same = _bc250(46100, "2026-12-16T16:00:00", 9.4, 6144, "7.3.8")      # same setup again: no mark
     rows = view.rows([new, same], "cpu:bc250")
     assert all(r["in_comparisons"] is None and "setup changed" not in r["notes"] for r in rows)
+
+
+def _runs(part, scores, **kw):
+    p = pkg(part, "bench", sum(scores) / len(scores), runs=len(scores), **kw)
+    p["result"]["scores"] = scores
+    return p
+
+
+def test_the_best_mark_and_the_places_need_a_real_lead():
+    a, b, c, d = (_runs("a", [100.0, 100.4, 99.6]), _runs("b", [101.0, 101.4, 100.6]), _runs("c", [90.0, 90.3, 89.7]),
+                  _runs("d", [80.0]))
+    row, = compare.compare([a, b], ["a", "b"])["rows"]
+    assert row["best"] is None and row["cells"][1]["difference"]["word"] == "too close to call"
+    row, = compare.compare([a, c], ["a", "c"])["rows"]
+    assert row["best"] == 0 and row["lead"]["word"] == "real" and row["lead"]["percent"] > 0
+    out = compare.ranking([a, b, c, d], ("bench", "Windows", "points"))
+    assert [p["name"] for p in out["parts"]] == ["B", "A", "C", "D"] and out["places"] == ["1=", "1=", "3", "4"]
+    row, = compare.compare([a, d], ["a", "d"])["rows"]
+    assert row["best"] is None and "-20.0% · not known (1 run)" in compare.report_html(
+        compare.compare([a, d], ["a", "d"]))
+    page = compare.report_html(compare.compare([a, c], ["a", "c"]))
+    assert "-10.0% · real" in page and "95% interval -10." in page
+
+
+def test_a_lead_in_time_is_counted_as_speed():
+    from app.ui.results_page import faster_text
+    row, = compare.compare([_runs("a", [50.0, 50.1, 49.9], unit="s"), _runs("b", [40.0, 40.1, 39.9], unit="s")],
+                           ["a", "b"])["rows"]
+    assert row["best"] == 1 and round(row["lead"]["percent"]) == 25
+    assert faster_text(row, ["A", "B"]) == "B <b>25% faster</b> · real"

@@ -153,6 +153,7 @@ def compare_benchmark(
     mean_a_out = mean_a_raw if mean_a_num is not None else None
     mean_b_out = mean_b_raw if mean_b_num is not None else None
 
+    from app.stats import difference
     delta: Optional[float] = None
     delta_percent: Optional[float] = None
     if mean_a_num is not None and mean_b_num is not None:
@@ -281,6 +282,7 @@ def compare_benchmark(
         "mean_b": mean_b_out,
         "delta": delta,
         "delta_percent": delta_percent,
+        "difference": difference(_path(a, "summary", "scores"), _path(b, "summary", "scores")),
         "status": status,
         "issues": issues,
     }

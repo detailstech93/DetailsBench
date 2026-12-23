@@ -15,7 +15,7 @@ Test sessions are only compared with test sessions. Nothing is changed in the da
 import re
 from typing import Any, Dict, List, Mapping, Optional
 
-from app.stats import summarize_runs
+from app.stats import against_sessions, summarize_runs
 
 HISTORY_LIMIT = 5           # earlier sessions shown per test
 SESSIONS_SCANNED = 300      # newest earlier sessions looked at
@@ -292,6 +292,7 @@ def run_again(db, manifest: Optional[Mapping], runs: List[Mapping]) -> bool:
 def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs: List[Mapping]) -> List[dict]:
     """One row per test of this session that has earlier results on this PC:
     {benchmark, unit, now: mean, earlier: [{session_id, name, created_at, mean, runs, version}], compare: {...},
+    usual: this session against 3 or more earlier ones (app/stats.against_sessions), else None,
     left_out: [the sessions marked Run again]}; earlier is empty when all of them are."""
     from app.compare import compare_benchmark
     if pc_key(manifest) is None and not _hardware(manifest).get("unit_id"):
@@ -374,5 +375,6 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         rows.append({"benchmark": name, "unit": _unit(grouped[name]), "changes": changes,
                      "now": now_sides[name]["summary"]["stats"]["mean"], "earlier": found[name],
                      "left_out": left_out[name],
-                     "compare": {k: result.get(k) for k in ("status", "delta_percent", "issues")}})
+                     "usual": against_sessions(now_sides[name]["summary"]["scores"], [e["mean"] for e in found[name]]),
+                     "compare": {k: result.get(k) for k in ("status", "delta_percent", "issues", "difference")}})
     return rows

@@ -47,7 +47,7 @@ def test_comparison_rows_status_and_reasons(window):
     t = w.compare_table
     rows = {t.item(r, 0).text(): cells(t, r) for r in range(t.rowCount())}
     gb = rows["geekbench_7"]
-    assert gb[1:6] == ["2,500.00", "2,600.00", "+100.00", "+4.00 %", "ok"]
+    assert gb[1:6] == ["2,500.00", "2,600.00", "+100.00", "+4.00 % · real", "ok"]
     cb = rows["cinebench"]
     assert cb[5] == "not comparable"                       # 2026 vs 2027 major versions
     assert "block: Major benchmark versions differ." in cb[6]

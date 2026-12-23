@@ -177,7 +177,7 @@ def test_library_package_needs_trust_and_lines_up_in_compare():
     assert why is None and pkg["test"]["unit"] == "h" and pkg["attribution"]["part"] == "system"
     assert pkg["result"]["runs"] == 3 and abs(pkg["result"]["mean"] - 5.0167) < 0.01 and pk.check(pkg) is None
     other = dict(pkg, attribution=dict(pkg["attribution"], part_key="system:other", part_name="Other laptop"),
-                 result=dict(pkg["result"], mean=7.0))
+                 result=dict(pkg["result"], mean=7.0, scores=[6.9, 7.0, 7.1]))
     row = next(r for r in compare.compare([pkg, other], [pkg["attribution"]["part_key"], "system:other"])["rows"])
     assert row["unit"] == "h" and not row["lower_is_better"] and row["best"] == 1
     # owner 2026-12-13: the full run picked goes in, even with 3 trusted quick runs (it was never added before)

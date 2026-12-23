@@ -44,15 +44,19 @@ def test_to_check_groups_the_tests_by_reason_and_a_history_export_has_no_links()
 
 
 def test_a_star_only_outside_every_earlier_session_by_more_than_the_runs_differ():
-    def mark(mean, cv=0.3, earlier=(20.0, 19.5)):
+    def mark(mean, cv=0.3, earlier=(20.0, 19.5, 19.8)):
+        from app.stats import against_sessions, difference
+        now, last = [mean * (1 + s * cv / 100) for s in (-1, 0, 1)], [earlier[0]] * 3
         export = _export([_run(i, mean) for i in (1, 2, 3)], mean=mean, cv=cv, earlier=[
             {"benchmark": "ycruncher_pi_1b", "earlier": [{"mean": m, "created_at": "2026-12-01T10:00:00"} for m in earlier],
-             "compare": {"status": "ok"}}])
+             "usual": against_sessions(now, earlier),
+             "compare": {"status": "ok", "difference": difference(last, now)}}])
         return against_this_pc(_Test(export))
     assert mark(19.6) == ("normal", "")
     assert mark(19.4) == ("normal", "")                            # 0.5% shorter than the best: noise
     assert mark(18.0) == ("8.3% faster than ever", "★")              # seconds: lower is faster
-    assert mark(18.0, cv=9.0) == ("normal", "")                    # within its own runs differ
+    assert mark(18.0, cv=9.0) == ("normal", "")                    # its own runs differ too much
+    assert mark(18.0, earlier=(20.0, 18.5, 19.8)) == ("normal", "")    # the sessions do
     assert mark(22.0)[1] == "▼"
     assert mark(18.0, earlier=(20.0,)) == ("11.1% faster than last", "")   # one earlier session: no mark
 

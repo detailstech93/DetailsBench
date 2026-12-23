@@ -72,8 +72,9 @@ def test_the_card_the_why_and_the_runs_say_it_short():
 
 def test_normal_for_this_pc_uses_the_earlier_sessions_range():
     earlier = [{"benchmark": "ycruncher_pi_1b", "earlier": [{"mean": 20.16, "created_at": "2026-12-03T16:49:00"},
-                                                           {"mean": 18.81, "created_at": "2026-10-24T21:32:00"}],
-                "compare": {"status": "ok"}}]
+                                                           {"mean": 18.81, "created_at": "2026-10-24T21:32:00"},
+                                                           {"mean": 19.4, "created_at": "2026-10-20T21:32:00"}],
+                "usual": {"word": "too close to call"}, "compare": {"status": "ok"}}]
     page = render_test_report(_ycruncher(earlier=earlier))
     assert "Normal for this PC</strong> (earlier: 18.81 - 20.16 s)" in page
     assert "Last session <b>20.16 s</b>, 4.1% slower" in page

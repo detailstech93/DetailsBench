@@ -10,6 +10,8 @@ import re
 from collections.abc import Mapping
 from typing import Any, Optional
 
+from app.stats import difference_text, interval_text
+
 ENVIRONMENT_FIELDS = (
     ("os_name", "Operating system"),
     ("os_version", "OS version"),
@@ -1775,7 +1777,10 @@ def _earlier_section(export: Mapping) -> str:
         issues = [i for i in (_mapping(x) for x in cmp.get("issues") or []) if i]
         blocked = cmp.get("status") == "not_comparable"
         delta = cmp.get("delta_percent")
-        change = "-" if blocked or not isinstance(delta, (int, float)) else f"{delta:+.1f}%"
+        found = _mapping(cmp.get("difference"))
+        between = interval_text(found)
+        change = "-" if blocked or not isinstance(delta, (int, float)) else f"{delta:+.1f}%" + (
+            f'<br><span class="muted">{difference_text(found)}{f" ({between})" if between else ""}</span>' if found else "")
         why = "; ".join(str(i.get("message")) for i in issues if i.get("code") not in ("few_runs", "test_data"))
         history = ", ".join(f"{_format_number(e.get('mean'))} ({esc(str(e.get('created_at') or '')[:10])})"
                             for e in earlier)
@@ -1788,7 +1793,7 @@ def _earlier_section(export: Mapping) -> str:
             f'<td class="note">{esc(why) if why else "-"}</td><td>{history}</td></tr>')
     return ("<section><h2>Compared with earlier runs on this PC</h2>"
             '<p class="muted">The same test on the same PC in earlier sessions. A part or setting that changed since '
-            "(RAM, graphics memory, kernel, driver...) is named in Notes. Change is this run against the newest earlier one. For scores, higher is faster; for times (ms, s) "
+            "(RAM, graphics memory, kernel, driver...) is named in Notes. Change is this run against the newest earlier one, with the 95% interval of the runs: real when all of it is past 1%. For scores, higher is faster; for times (ms, s) "
             "lower is faster. A different major version, architecture or runtime is not comparable.</p>"
             '<div class="table-wrap"><table><thead><tr><th>Test</th><th>Now</th><th>Before</th><th>Change</th>'
             "<th>Notes</th><th>Earlier sessions (newest first)</th></tr></thead><tbody>"

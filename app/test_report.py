@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import List, Optional
 
 from app.report import TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
+from app.stats import MIN_RUNS, REAL, difference_text
 
 OWN_LAYOUT_NOT = ()                         # games joined 2026-12-07, stress tests too (app/stress_report.py)
 FONTS = Path(__file__).parent / "assets" / "fonts"
@@ -275,15 +276,18 @@ def _earlier_means(t: _Test) -> list:
 
 
 def outside_percent(t: _Test, means: list) -> float:
-    """How far this result is outside these earlier ones, in % (+ faster, - slower); 0 inside their range. Up to 1 %,
-    or what the test's own runs differ, it is still normal for this PC."""
+    """How far this result is outside 3 or more earlier sessions, in % (+ faster, - slower); 0 when it is normal for
+    this PC: inside their range, or the sessions' own spread can explain it (app/stats.against_sessions)."""
+    if ((t.earlier or {}).get("usual") or {}).get("word") != REAL:
+        return 0.0
     lo, hi = min(means), max(means)
     return 0.0 if lo <= t.mean <= hi else faster_percent(t.mean, hi if t.mean > hi else lo, t.lower)
 
 
 def _compare_facts(t: _Test) -> list:
-    """Normal for this PC (the earlier sessions' range), then the last session (owner 2026-12-03: one session against
-    the last one alone says little; sessions on one PC differ several %)."""
+    """Normal for this PC (3 or more earlier sessions), then the last session (owner 2026-12-03: one session against
+    the last one alone says little; sessions on one PC differ several %). With fewer, whether the gap to the last
+    one is real by the runs of both."""
     if t.verdict["level"] == "again":
         return ["<span>Not compared until it is run again</span>"]
     earlier = _earlier_means(t)
@@ -295,18 +299,20 @@ def _compare_facts(t: _Test) -> list:
         return [f"<span>Not compared with earlier sessions{': ' + esc(why) if why else ''}</span>"]
     means = [e["mean"] for e in earlier]
     facts = []
-    if len(means) >= 2:
+    several = len(means) >= MIN_RUNS
+    if several:
         lo, hi = min(means), max(means)
         span = f"(earlier: {esc(number(lo))} - {esc(number(hi, t.unit))})"
-        if abs(outside_percent(t, means)) <= max(1.0, t.cv or 0.0):
+        pct = outside_percent(t, means)
+        if not pct:
             facts.append(f"<span><strong>Normal for this PC</strong> {span}</span>")
         else:
-            better = (t.mean < lo) if t.lower else (t.mean > hi)
-            facts.append(f"<span><strong>{'Faster' if better else 'Slower'} than ever on this PC</strong> {span}</span>")
+            facts.append(f"<span><strong>{'Faster' if pct > 0 else 'Slower'} than ever on this PC</strong> {span}</span>")
     last = earlier[0]["mean"]
     pct = faster_percent(last, t.mean, t.lower)         # how that session did against this one
     facts.append(f"<span>Last session <b>{esc(number(last, t.unit))}</b>"
-                 + (f", {_than(pct)}" if abs(pct) >= SAME else "") + "</span>")
+                 + (f", {_than(pct)}" if abs(pct) >= SAME else "")
+                 + ("" if several else f" · {difference_text(cmp.get('difference'))}") + "</span>")
     return facts
 
 

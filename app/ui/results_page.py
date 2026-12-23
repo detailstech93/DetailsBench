@@ -14,6 +14,8 @@ from PySide6.QtGui import QColor, QPainter
 from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
+from app.library.compare import with_word
+from app.stats import difference_text, interval_text
 from app.ui import look
 
 logger = logging.getLogger(__name__)
@@ -209,7 +211,8 @@ def faster_text(row: dict, names: List[str]) -> str:
     gain = round(((second / best) if row["lower_is_better"] else (best / second)) * 100 - 100)
     if not gain:
         return "<b>the same</b>"
-    return f"{who} <b>{gain}% more</b>" if row.get("no_best") else f"{who} <b>{gain}% faster</b>"     # W drawn
+    said = f"{who} <b>{gain}% {'more' if row.get('no_best') else 'faster'}</b>"      # more: W drawn
+    return with_word(said, row.get("lead"))
 
 
 def shares(means: List[Optional[float]], lower: bool) -> List[float]:
@@ -726,7 +729,10 @@ class ResultsPage(QWidget):
         head.addWidget(_label((games.set_name(row["options"]) + " · " if row["options"] else "")
                               + f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
         head.addStretch(1)
-        head.addWidget(_label(faster_text(row, names), "sub"))
+        said = _label(faster_text(row, names), "sub")
+        between = interval_text(row["lead"])
+        said.setToolTip(f"95% interval {between}" if between else "")
+        head.addWidget(said)
         grid.addLayout(head, 0, 0, 1, 3)
         lengths = shares([c["mean"] if c else None for c in row["cells"]], row["lower_is_better"])
         for n, (name, cell, share) in enumerate(zip(names, row["cells"], lengths), 1):
@@ -792,8 +798,11 @@ class ResultsPage(QWidget):
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 value.setMinimumWidth(90)
                 grid.addWidget(value, n, 2)
-                diff = _label("" if line["diff"] is None else f"{round(line['diff']) or 0:+d}% vs {line['against']}", "sub")
-                diff.setFixedWidth(170)
+                diff = _label("" if line["diff"] is None else with_word(
+                    f"{round(line['diff']) or 0:+d}% vs {line['against']}", line["difference"]), "sub")
+                between = interval_text(line["difference"])
+                diff.setToolTip(f"95% interval {between}" if between else "")
+                diff.setFixedWidth(290)
                 grid.addWidget(diff, n, 3)
             col.addWidget(card)
         col.addStretch(1)
@@ -979,9 +988,12 @@ class ResultsPage(QWidget):
         self.rank_rows = []
         if row:
             lengths = shares([c["mean"] for c in row["cells"]], row["lower_is_better"])
-            for n, (part, cell, share) in enumerate(zip(result["parts"], row["cells"], lengths), 1):
+            for n, (part, cell, share, place) in enumerate(zip(result["parts"], row["cells"], lengths,
+                                                               result["places"]), 1):
                 me = part["key"] in mine
-                grid.addWidget(_label(str(n), "sub"), n, 0)
+                rank = _label(place, "sub")
+                rank.setToolTip("Too close to call: the same place" if place.endswith("=") else "")
+                grid.addWidget(rank, n, 0)
                 name = QLabel(part["name"] + (' <span style="font-size:11px">this PC</span>' if me else ""))
                 name.setWordWrap(True)
                 name.setFixedWidth(240)
@@ -994,6 +1006,9 @@ class ResultsPage(QWidget):
                 value.setMinimumWidth(90)
                 grid.addWidget(value, n, 3)
                 pct = _label(f"{round(share * 100)}%", "sub")
+                between = interval_text(cell["difference"])
+                pct.setToolTip(f"{difference_text(cell['difference'])}, 95% interval {between}" if between else
+                               difference_text(cell["difference"]) if cell["difference"] else "")
                 pct.setStyleSheet("font-family: Consolas, monospace;")
                 pct.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
                 pct.setMinimumWidth(50)

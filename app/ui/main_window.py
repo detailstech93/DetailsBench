@@ -1021,6 +1021,7 @@ class MainWindow(QMainWindow):
 
     def run_comparison(self):
         from app.compare import compare_sessions
+        from app.stats import difference_text
         a, b = self.compare_a.currentData(), self.compare_b.currentData()
         if not self.db or not a or not b:
             self.compare_note.setText("Pick two sessions first.")
@@ -1035,6 +1036,8 @@ class MainWindow(QMainWindow):
             why = "; ".join(f"{i['level']}: {i['message']}" for i in row["issues"]) or "-"
             delta_pct = "-" if row["delta_percent"] is None else f"{row['delta_percent']:+.2f} %"
             delta = "-" if row["delta"] is None else f"{row['delta']:+,.2f}"
+            if row["delta_percent"] is not None and row["status"] != "not_comparable":
+                delta_pct += " · " + difference_text(row["difference"])
             cells = [row["benchmark"], _fmt(row["mean_a"]), _fmt(row["mean_b"]), delta, delta_pct,
                      row["status"].replace("_", " "), why]
             for c, text in enumerate(cells):

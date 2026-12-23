@@ -15,6 +15,7 @@ from datetime import datetime, timedelta
 from typing import Dict, Optional
 
 from app.report import esc
+from app.stats import MIN_RUNS, REAL, difference_text
 from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles)
 
 PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Drive"), ("web", "Web browser"),
@@ -36,7 +37,7 @@ def dur(seconds) -> str:
 
 def against_this_pc(t: _Test) -> tuple:
     """(short text, mark): this result against this PC's earlier sessions. A mark (★ faster / ▼ slower than ever)
-    only when it is outside every earlier session by more than 1% and more than the test's own runs differ."""
+    only with 3 or more of them, outside every one, and by more than their own spread explains."""
     level = t.verdict["level"]
     if level == "none" or t.mean is None:
         return "", ""
@@ -48,13 +49,16 @@ def against_this_pc(t: _Test) -> tuple:
     if not means:
         return ("no good earlier result" if (t.earlier or {}).get("left_out") else "first time"), ""
     up, down = ("higher", "lower") if t.kind == "stress" else ("faster", "slower")
-    if len(means) >= 2:
+    if len(means) >= MIN_RUNS:
         pct = outside_percent(t, means)
-        if abs(pct) <= max(1.0, t.cv or 0.0):
+        if not pct:
             return "normal", ""
         return f"{abs(pct):.1f}% {up if pct > 0 else down} than ever", (UP if pct > 0 else DOWN)
     pct = faster_percent(t.mean, means[0], t.lower)
-    return ("same as last", "") if abs(pct) < 1 else (f"{abs(pct):.1f}% {up if pct > 0 else down} than last", "")
+    if abs(pct) < 1:
+        return "same as last", ""
+    word = difference_text(((t.earlier or {}).get("compare") or {}).get("difference"))
+    return f"{abs(pct):.1f}% {up if pct > 0 else down} than last" + ("" if word == REAL else f" · {word}"), ""
 
 
 def _name(t: _Test, file: Optional[str], cls: str) -> str:

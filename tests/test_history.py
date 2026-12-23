@@ -81,13 +81,27 @@ def test_a_little_outside_the_earlier_range_is_still_normal(tmp_path):
     from app.run_report import against_this_pc
     from app.test_report import _compare_facts, _Test
     db = Database(str(tmp_path / "n.db"))
-    for scores in ([100.0] * 3, [101.0] * 3):
+    for scores in ([100.0] * 3, [101.0] * 3, [100.5] * 3):
         session(db, scores)
     for scores, short, long in (([97.5, 100.0, 100.5], "normal", "Normal for this PC"),
-                                ([95.0] * 3, "4.4% slower than ever", "Slower than ever on this PC"),
-                                ([105.0] * 3, "4.0% faster than ever", "Faster than ever on this PC")):
+                                ([94.0] * 3, "5.4% slower than ever", "Slower than ever on this PC")):
         t = _Test(build_session_export(db, session(db, scores)))
         assert against_this_pc(t)[0] == short and long in _compare_facts(t)[0]
+
+
+def test_one_earlier_session_says_if_the_gap_is_real(tmp_path):
+    from app.run_report import against_this_pc
+    from app.test_report import _compare_facts, _Test
+    for n, (scores, short, word) in enumerate((([105.0, 105.5, 104.5], "5.0% faster than last", "real"),
+                                ([105.0, 100.0, 104.0], "3.0% faster than last · too close to call", "too close to call"),
+                                ([105.0], "5.0% faster than last · not known (1 run)", "not known (1 run)"))):
+        db = Database(str(tmp_path / f"{n}.db"))
+        session(db, [100.0, 100.5, 99.5])
+        now = session(db, scores)
+        export = build_session_export(db, now)
+        t = _Test(export)
+        assert against_this_pc(t) == (short, "") and f"· {word}</span>" in _compare_facts(t)[0]
+        assert word in _earlier_section(export)
 
 
 def test_a_new_major_version_is_not_comparable(tmp_path):

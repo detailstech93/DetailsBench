@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFileDia
 
 from app.library import compare, games, store, sync, view
 from app.library.index import LibraryIndex
+from app.stats import interval_text
 
 logger = logging.getLogger(__name__)
 COMPARE_HINT = ("Choose two or more parts on the left (Ctrl+click), then \"Compare selected parts\"; or one part, "
@@ -434,7 +435,7 @@ class LibraryTab(QWidget):
             self._buttons()
             return
         self.compare_title.setText(result.get("title", " vs ".join(names)) + f": {len(self.compared['rows'])} "
-                                   f"test(s). The difference is against {names[0]}; the best result is bold.")
+                                   f"test(s). The difference is against {names[0]}; the best result is bold when its lead is real.")
         t.setColumnCount(len(names) + 3)
         t.setHeaderLabels(["Test", "OS"] + names + ["Notes"])
         bold = QFont()
@@ -443,11 +444,13 @@ class LibraryTab(QWidget):
             texts = [row["test"] + (" (lower is better)" if row["lower_is_better"] else ""), row["os"] or "-"]
             for cell in row["cells"]:
                 texts.append("-" if cell is None else f"{cell['text']} {row['unit']}".strip()
-                             + ("" if cell["diff"] is None else f" ({cell['diff']:+.1f}%)"))
+                             + ("" if cell["diff"] is None else " (" + compare.with_word(
+                                 f"{cell['diff']:+.1f}%", cell["difference"]) + ")"))
             item = QTreeWidgetItem(texts + ["; ".join(row["notes"])])
             for i, cell in enumerate(row["cells"]):
                 if cell:
-                    item.setToolTip(i + 2, "\n".join(x for x in (cell["accuracy"], cell["software"], cell["variant"],
+                    between = interval_text(cell["difference"])
+                    item.setToolTip(i + 2, "\n".join(x for x in (between and f"95% interval {between}", cell["accuracy"], cell["software"], cell["variant"],
                                                                  cell["date"]) if x and x != "-"))
                 if row["best"] == i:
                     item.setFont(i + 2, bold)
@@ -472,10 +475,13 @@ class LibraryTab(QWidget):
         t.setColumnCount(len(RANK_COLUMNS))
         t.setHeaderLabels(RANK_COLUMNS)
         if row:
-            for n, (part, cell, pc) in enumerate(zip(result["parts"], row["cells"], result["pcs"]), 1):
-                item = QTreeWidgetItem([str(n), part["name"], f"{cell['text']} {row['unit']}".strip(),
-                                        ("-" if row.get("no_best") else "best") if n == 1 else
-                                        (f"{cell['diff']:+.1f}%" if cell["diff"] is not None else "-"),
+            for n, (part, cell, pc, place) in enumerate(zip(result["parts"], row["cells"], result["pcs"],
+                                                            result["places"]), 1):
+                item = QTreeWidgetItem([place, part["name"], f"{cell['text']} {row['unit']}".strip(),
+                                        ("best" if row["best"] == 0 or len(result["parts"]) == 1 and
+                                         not row.get("no_best") else "-") if n == 1 else
+                                        (compare.with_word(f"{cell['diff']:+.1f}%", cell["difference"])
+                                         if cell["diff"] is not None else "-"),
                                         cell["accuracy"], cell["software"], cell["variant"], pc, cell["date"]])
                 for c in range(len(RANK_COLUMNS)):
                     item.setToolTip(c, item.text(c))

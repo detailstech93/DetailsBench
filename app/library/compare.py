@@ -15,8 +15,10 @@ from typing import Dict, List, Mapping, Optional
 
 from app.library import games, view
 from app.library.package import fingerprint_of
+from app.stats import CLOSE, REAL, difference, difference_text, interval_text
 
 LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
+NO_WORD_KINDS = ("power", "efficiency")          # one number made from the runs: no run scores of its own
 SKIP_KINDS = {"info", "stress"}                                          # text and load checks: no score to line up
 SET_ASIDE = ("WSL", "virtual machine", "emulated")        # never in a ranking (owner, 2026-10-21)
 CHARGER = "charger"
@@ -119,6 +121,18 @@ def _scores(results: List[Mapping], key: str) -> List[Mapping]:
     return [p for p in results if p["attribution"]["part_key"] == key and _scorable(p)]
 
 
+def _difference(a: Mapping, b: Mapping) -> Optional[dict]:
+    """b's runs against a's (app/stats.difference); None for a number without run scores of its own."""
+    if a["attribution"].get("kind") in NO_WORD_KINDS:
+        return None
+    return difference(a["result"].get("scores") or [], b["result"].get("scores") or [])
+
+
+def with_word(text: str, found: Optional[Mapping]) -> str:
+    """"+5.8%" and whether it is real."""
+    return f"{text} · {difference_text(found)}" if found else text
+
+
 def device_kind(pkg: Mapping) -> str:
     return (pkg["pc"].get("device") or {}).get("kind") or ""
 
@@ -186,7 +200,8 @@ def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] =
                           "driver": drivers[o] if len(set(drivers.values())) > 1 else "",
                           "against": games.set_name(against) if base else "",
                           "diff": (mean / base["result"]["mean"] - 1) * 100 if base and base["result"]["mean"]
-                          else None})
+                          else None,
+                          "difference": _difference(base, p) if base else None})
         out.append({"test": _test_name(next(iter(picks.values()))), "os": key[1], "unit": key[2],
                     "power": "" if on == CHARGER else on, "lines": lines,
                     "pc": view.pc_name(next(iter(picks.values())), names or {}, devices) if several else ""})
@@ -299,12 +314,19 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
     parts = [{"key": k, "name": view.part_name([q for q in results if q["attribution"]["part_key"] == k], names)}
              for k in order]
     rows = _rows(parts, {k: {test_key[:3]: picks[k]} for k in order}) if parts else []
+    # too close to call with the first of a place: the same place ("2="), so nobody shares one with a real leader
+    places, first = [], 0
+    for n, k in enumerate(order):
+        same = n and (_difference(picks[order[first]], picks[k]) or {}).get("word") == CLOSE
+        first = first if same else n
+        places.append(first + 1)
+    places = [f"{p}=" if places.count(p) > 1 else str(p) for p in places]
     test = rows[0]["test"] if rows else str(test_key[0])
     where = test_key[1] or 'OS not recorded'
     return {"mode": "ranking", "title": f"Ranking: {test} ({where}{'' if wanted == CHARGER else ', on ' + wanted})"
             + (f", {games.set_name(options)}" if options else ""),
             "parts": parts,
-            "rows": rows, "set_aside": aside, "options": options, "sets": sets,
+            "rows": rows, "places": places, "set_aside": aside, "options": options, "sets": sets,
             "pcs": [view.pc_name(picks[k], names, devices) for k in order]}
 
 
@@ -398,7 +420,8 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                 continue
             diff = (mean - base) / base * 100 if base and p is not picked[0] else None
             r = p["result"]
-            cells.append({"mean": mean, "text": view._number(mean), "diff": diff, "runs": r.get("runs"),
+            cells.append({"mean": mean, "text": view._number(mean), "diff": diff,
+                          "difference": _difference(picked[0], p) if diff is not None else None, "runs": r.get("runs"),
                           "accuracy": r.get("accuracy") or "", "software": view.software(p),
                           "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p))
                                              if x),
@@ -426,13 +449,17 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             notes.append("other settings: not the same test")
         notes += run_notes(present)
         valued = [m for m in means if m is not None]
-        best = None
-        if len(valued) > 1 and not first["test"].get("no_best"):
-            target = min(valued) if lower else max(valued)
-            best = means.index(target)
+        best = lead = None                      # the lead: the best against the next, + is faster
+        if len(valued) > 1:
+            order = sorted((i for i, m in enumerate(means) if m is not None), key=lambda i: means[i], reverse=not lower)
+            top, rest = picked[order[0]], [picked[i] for i in order[1:]]
+            ahead = [_difference(top, p) if lower else _difference(p, top) for p in rest]
+            lead = ahead[0]
+            if not first["test"].get("no_best") and all(d is None or d["word"] == REAL for d in ahead):
+                best = order[0]
         rows.append({"test": _test_name(first), "os": test_key[1], "unit": test_key[2], "lower_is_better": lower,
                      "key": test_key[:3], "options": test_key[3] if len(test_key) > 3 else None,
-                     "group": first["test"].get("group") or "", "cells": cells, "best": best,
+                     "group": first["test"].get("group") or "", "cells": cells, "best": best, "lead": lead,
                      "no_best": bool(first["test"].get("no_best")),
                      "all": len(valued) == len(parts), "notes": notes})
     rows.sort(key=lambda r: (not r["all"], r["test"].lower(), r["os"],
@@ -460,9 +487,11 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
                             f'<span class="none">no result</span></div>')
                 continue
             width = cell["mean"] / top * 100 if top else 0
-            diff = "" if cell["diff"] is None else f' <span class="diff">{cell["diff"]:+.1f}%</span>'
+            between = interval_text(cell["difference"])
+            change = "" if cell["diff"] is None else with_word(f"{cell['diff']:+.1f}%", cell["difference"])
+            diff = f' <span class="diff">{_e(change)}</span>' if change else ""
             best = " best" if row["best"] == i else ""
-            detail = ", ".join(x for x in (cell["accuracy"], cell["software"] if cell["software"] != "-" else "",
+            detail = ", ".join(x for x in (f"95% interval {between}" if between else "", cell["accuracy"], cell["software"] if cell["software"] != "-" else "",
                                            cell["variant"], cell["date"]) if x)
             bars.append(f'<div class="bar-row"><span class="who">{_e(part["name"])}</span>'
                         f'<span class="track"><span class="bar{best}" style="width:{width:.1f}%"></span></span>'
@@ -502,7 +531,8 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
         "</style></head><body><main>"
         f"<h1>{_e(title)}</h1>"
         f'<p class="sub">DetailsBench results library, {_e(when)}. Each column shows its result on the newest '
-        f"driver it was tested with. Differences are against {first}. "
+        f"driver it was tested with. Differences are against {first}. Real: the whole 95% interval of the runs is "
+        "past 1%. Too close to call: the runs do not show it. Not known: fewer than 3 runs. "
         + {"os": "The same part on Windows and on Linux.",
            "drivers": "The same part on each driver it was tested with, oldest first.",
            "ranking": "Every part with a result of this test, best first. Results run in WSL, a virtual machine, "
