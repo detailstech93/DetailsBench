@@ -28,6 +28,7 @@ COMPARE_HINT = ("Choose two or more parts on the left (Ctrl+click), then \"Compa
 KIND_LABELS = {"laptop": "Laptops", "desktop": "Desktops", "board": "Single-board computers", "mini pc": "Mini PCs",
                "": "Kind not recorded"}
 RANK_COLUMNS = ("#", "Part", "Result", "vs best", "Accuracy", "Driver / software", "Variant", "Tested on", "Date")
+TROUBLE_LINES = 5         # files not as written, listed under the status; the rest is in the log
 COLUMNS = ("Test", "Result", "Accuracy", "Driver / software", "Variant", "Tested on", "Date", "Notes")
 
 
@@ -81,15 +82,16 @@ class LibraryTab(QWidget):
         self.choose = QPushButton("Choose folder...")
         self.choose.clicked.connect(self.choose_folder)
         self.send_now = QPushButton("Send waiting results now")
-        self.send_now.clicked.connect(self.send)
+        self.send_now.clicked.connect(lambda: self.send())
         self.earlier = QPushButton("Add earlier sessions")
         self.earlier.setToolTip("Every session of this PC. Sessions from before 0.1.3 kept only the names of its "
                                 "parts: their results say \"driver unknown\". A test already in the library stays "
                                 "as it is there.")
         self.earlier.clicked.connect(self.add_earlier)
         self.reload = QPushButton("Refresh")
-        self.reload.setToolTip("Reads what other PCs added to the library since the last look.")
-        self.reload.clicked.connect(self.send)
+        self.reload.setToolTip("Reads the whole library again: what other PCs added, and whether each result is still "
+                               "as it was written.")
+        self.reload.clicked.connect(lambda: self.send(every=True))
         for b in (self.choose, self.send_now, self.earlier, self.reload):
             row.addWidget(b)
         row.addStretch()
@@ -260,10 +262,13 @@ class LibraryTab(QWidget):
         self.auto.blockSignals(False)
         waiting = len(store.waiting(data / sync.OUTBOX))
         try:
-            when = self._index().info().get("refreshed_at")
+            when, trouble = self._index().info().get("refreshed_at"), self._index().trouble()
         except Exception:
-            when = None
+            when, trouble = None, []
         line = f"Waiting on this PC: {waiting}." + (f" Library last read: {when.replace('T', ' ')}." if when else "")
+        if trouble:
+            line += (f"\nNot taken from the library ({len(trouble)}):\n" + "\n".join(trouble[:TROUBLE_LINES])
+                     + (f"\nand {len(trouble) - TROUBLE_LINES} more, see the log" if len(trouble) > TROUBLE_LINES else ""))
         self.status.setText((text + "\n" if text else "") + line)
         self.load()
 
@@ -287,7 +292,7 @@ class LibraryTab(QWidget):
         self.refresh()                  # the new folder shows at once; the library itself is read in the background
         self.send()
 
-    def send(self) -> None:
+    def send(self, every: bool = False) -> None:
         if self._reading:
             return
         self._reading = True
@@ -298,7 +303,7 @@ class LibraryTab(QWidget):
 
         def work():
             try:
-                text = sync.send_waiting(data)
+                text = sync.send_waiting(data, every=every)
             except Exception as e:
                 logger.exception("Results library: send failed")
                 text = f"Not sent: {e}"

@@ -2,7 +2,11 @@
 
 Fast to search and compare, and still there when the NAS or cloud folder is offline. It is only a copy: it can be
 rebuilt from the folder at any time. Each file's size and change time are kept, so a refresh reads only new or
-changed files. A package of a newer format, or one whose hash does not match, is not taken and is listed.
+changed files; "Refresh" reads every file again, as an edit or a damaged disk can leave the size and time as they were.
+
+A result is written once. One that was edited, cut or lost afterwards is not taken: the numbers this PC read first
+stay, and it is listed until its file is right again. Its own hash shows an edit or damage, not an edit by someone
+who also made the hash again: that one is seen on each PC that had read the result before, by the hash it kept.
 """
 
 import json
@@ -13,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from app.library.package import check
+from app.library.package import check, completes
 from app.units import canonical
 from app.library.store import open_library
 
@@ -29,6 +33,7 @@ CREATE TABLE IF NOT EXISTS events (path TEXT PRIMARY KEY, package_id TEXT NOT NU
 CREATE TABLE IF NOT EXISTS names (path TEXT PRIMARY KEY, part_key TEXT NOT NULL, name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS same (path TEXT PRIMARY KEY, part_key TEXT NOT NULL, same_as TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY, size INTEGER, mtime REAL);
+CREATE TABLE IF NOT EXISTS trouble (path TEXT PRIMARY KEY, why TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT);
 """
 
@@ -88,12 +93,15 @@ class LibraryIndex:
         finally:
             conn.close()
 
-    def refresh(self, library: Path) -> dict:
-        """Reads the library's new and changed files. {"added", "events", "skipped": [why]}."""
+    def refresh(self, library: Path, every: bool = False) -> dict:
+        """Reads the library's new and changed files, or every file. {"added", "events", "skipped": [why]}."""
         library = open_library(library)
-        added, events, skipped = 0, 0, []
+        added, events, trouble = 0, 0, {}
         with self._db() as db:
-            seen = {p: (s, m) for p, s, m in db.execute("SELECT path, size, mtime FROM seen")}
+            seen = {} if every else {p: (s, m) for p, s, m in db.execute("SELECT path, size, mtime FROM seen")}
+            for (path,) in db.execute("SELECT path FROM trouble"):
+                seen.pop(path, None)                # read again until it is right
+            held = {pid: (path, text) for pid, path, text in db.execute("SELECT package_id, path, json FROM packages")}
             files = (sorted(library.glob("packages/*/*/*.json")) + sorted(library.glob("events/*.json"))
                      + sorted(library.glob("names/*.json")) + sorted(library.glob("same/*.json")))
             for f in files:
@@ -107,23 +115,23 @@ class LibraryIndex:
                 try:
                     data = json.loads(f.read_text(encoding="utf-8"))
                 except (OSError, ValueError):
-                    skipped.append(f"{rel}: cannot be read")
+                    trouble[rel] = "cannot be read"
                     continue
                 if rel.startswith("names/"):
                     if not isinstance(data, dict) or not data.get("part_key"):
-                        skipped.append(f"{rel}: not a name")
+                        trouble[rel] = "not a name"
                         continue
                     db.execute("INSERT OR REPLACE INTO names VALUES (?, ?, ?, ?)",
                                (rel, data["part_key"], data.get("name"), data.get("at")))
                 elif rel.startswith("same/"):
                     if not isinstance(data, dict) or not data.get("part_key"):
-                        skipped.append(f"{rel}: not a same-device record")
+                        trouble[rel] = "not a same-device record"
                         continue
                     db.execute("INSERT OR REPLACE INTO same VALUES (?, ?, ?, ?)",
                                (rel, data["part_key"], data.get("same_as"), data.get("at")))
                 elif rel.startswith("events/"):
                     if not isinstance(data, dict) or data.get("action") not in ("delete", "restore", "use"):
-                        skipped.append(f"{rel}: not a delete, restore or use")
+                        trouble[rel] = "not a delete, restore or use"
                         continue
                     db.execute("INSERT OR REPLACE INTO events VALUES (?, ?, ?, ?, ?, ?)",
                                (rel, data.get("package_id"), data["action"], data.get("at"), data.get("reason"),
@@ -131,8 +139,11 @@ class LibraryIndex:
                     events += 1
                 else:
                     why = check(data) if isinstance(data, dict) else "not a package"
+                    first = json.loads(held[data["package_id"]][1]) if not why and data["package_id"] in held else None
+                    if first and first["hash"] != data["hash"] and not completes(data, first):
+                        why = "changed after this PC first read it"
                     if why:
-                        skipped.append(f"{rel}: {why}")
+                        trouble[rel] = why
                         continue
                     a, r = data["attribution"], data["result"]
                     db.execute("INSERT OR REPLACE INTO packages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -140,17 +151,38 @@ class LibraryIndex:
                                 data["test"]["id"], a.get("part"), a.get("part_key"), a.get("part_name"),
                                 a.get("variant"), int(bool(a.get("ranked"))), r.get("mean"), r.get("runs"),
                                 data.get("created_at"), json.dumps(data, ensure_ascii=False)))
-                    added += 1
+                    added += not first or first["hash"] != data["hash"]
                 db.execute("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", (rel, st.st_size, st.st_mtime))
+            there = {f.relative_to(library).as_posix() for f in files}
+            gone = [(path,) for path, _ in held.values() if path not in there]
+            if db.execute("SELECT 1 FROM info WHERE key = 'library' AND value != ?", (str(library),)).fetchone():
+                db.executemany("DELETE FROM packages WHERE path = ?", gone)     # another folder was chosen
+                db.executemany("DELETE FROM seen WHERE path = ?", gone)
+            else:
+                trouble.update((path, "its file is gone from the library") for (path,) in gone)
+            db.execute("DELETE FROM trouble")
+            db.executemany("INSERT INTO trouble VALUES (?, ?)", sorted(trouble.items()))
             db.execute("INSERT OR REPLACE INTO info VALUES ('library', ?)", (str(library),))
             db.execute("INSERT OR REPLACE INTO info VALUES ('refreshed_at', ?)",
                        (datetime.now().isoformat(timespec="seconds"),))
-        return {"added": added, "events": events, "skipped": skipped}
+        return {"added": added, "events": events, "skipped": [f"{p}: {why}" for p, why in sorted(trouble.items())]}
+
+    def trouble(self) -> List[str]:
+        """The library's files that are not as they were written, one line each."""
+        with self._db() as db:
+            rows = db.execute("SELECT t.path, t.why, p.json FROM trouble t LEFT JOIN packages p ON p.path = t.path "
+                              "ORDER BY t.path").fetchall()
+        out = []
+        for path, why, text in rows:
+            pkg = json.loads(text) if text else None
+            out.append(f"{pkg['test']['name']}, session {pkg['session']['id']}, {device_name(pkg['pc'])}: {why}. "
+                       "The numbers this PC read first are shown." if pkg else f"{path}: {why}. Not shown.")
+        return out
 
     def rebuild(self, library: Path) -> dict:
         """Forgets what was read and reads the whole folder again (the folder is the source)."""
         with self._db() as db:
-            for table in ("packages", "events", "names", "same", "seen"):
+            for table in ("packages", "events", "names", "same", "seen", "trouble"):
                 db.execute(f"DELETE FROM {table}")
         return self.refresh(library)
 

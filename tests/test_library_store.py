@@ -613,3 +613,67 @@ def test_one_board_with_another_graphics_memory_setting_is_one_device(tmp_path):
     other = key.replace("13fe", "744c")
     assert one_build(other + ":24gb") != one_build(key + ":6gb")            # another card is another build
     assert one_build("system:geekom:a5") == "system:geekom:a5" and one_build(None) is None
+
+
+def _edited(path, rehash=False, same_time=False):
+    """The result's average changed by hand in the library's file."""
+    import os
+    st, data = path.stat(), json.loads(path.read_text(encoding="utf-8"))
+    data["result"]["mean"] = 901.0
+    if rehash:
+        data["hash"] = pk.content_hash(data)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    later = 0 if same_time else 9
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + later * 10**9))
+
+
+@pytest.mark.parametrize("how, every, why", [
+    ({}, False, "changed or cut"), ({"rehash": True}, False, "changed after this PC first read it"),
+    ({"same_time": True}, True, "changed or cut")])
+def test_an_edited_result_keeps_the_numbers_first_read_and_is_listed_until_right(tmp_path, how, every, why):
+    data, lib = _library(tmp_path)
+    index = LibraryIndex(data / sync.INDEX)
+    file = next(lib.glob("packages/*/*/blender_benchmark.json"))
+    written = file.read_text(encoding="utf-8")
+    assert index.trouble() == []
+    _edited(file, **how)
+    for _ in range(2):                                      # listed at every look, not only the first
+        index.refresh(lib, every=every)
+        assert [r["result"]["mean"] for r in index.results() if r["test"]["id"] == "blender_benchmark"] == [101.0]
+        (line,) = index.trouble()
+        assert why in line and "first are shown" in line and "session 7" in line
+    file.write_text(written, encoding="utf-8")
+    index.refresh(lib)
+    assert index.trouble() == []
+
+
+def test_a_result_whose_file_is_gone_is_kept_and_listed(tmp_path):
+    data, lib = _library(tmp_path)
+    index = LibraryIndex(data / sync.INDEX)
+    next(lib.glob("packages/*/*/blender_benchmark.json")).unlink()
+    index.refresh(lib)
+    assert len(index.results()) == 2 and "gone from the library" in index.trouble()[0]
+    other = tmp_path / "other"
+    other.mkdir()
+    index.refresh(store.open_library(other, create=True))   # another folder chosen: its results only, nothing is lost
+    assert index.results() == [] and index.trouble() == []
+
+
+def test_another_session_with_the_same_number_never_replaces_a_result(tmp_path):
+    (tmp_path / "lib").mkdir()
+    outbox, lib = tmp_path / "outbox", store.open_library(tmp_path / "lib", create=True)
+    first = pk.build_packages(export())[0][0]
+    store.to_outbox(outbox, [first])
+    store.send(outbox, lib)
+    store.to_outbox(outbox, pk.build_packages(export(runs=[run("blender_benchmark", "cpu", s) for s in (7.0, 8.0, 9.0)]))[0])
+    store.send(outbox, lib)
+    assert json.loads((lib / store.relative_path(first)).read_text(encoding="utf-8"))["hash"] == first["hash"]
+
+
+def test_the_library_screen_lists_files_not_as_written(qapp, tmp_path):
+    from app.ui.library_tab import LibraryTab
+    data, lib = _library(tmp_path)
+    tab = LibraryTab(lambda: data, in_background=lambda fn: fn())
+    _edited(next(lib.glob("packages/*/*/blender_benchmark.json")), same_time=True)
+    tab.reload.click()
+    assert "Not taken from the library (1):" in tab.status.text() and "changed or cut" in tab.status.text()

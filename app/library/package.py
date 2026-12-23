@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 import re
+from collections import Counter
 from datetime import datetime
 from typing import Callable, List, Mapping, Optional, Tuple
 
@@ -314,6 +315,13 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
     }
     pkg["hash"] = content_hash(pkg)
     return pkg, None
+
+
+def completes(new: Mapping, old: Mapping) -> bool:
+    """`new` is `old` with runs it missed: more runs, and every score of `old` still in it. The only way a result
+    in the library may change (0df42f7 packaged llama-benchy after 2 of its 3 runs)."""
+    before, after = ((p.get("result") or {}).get("scores") or [] for p in (old, new))
+    return len(after) > len(before) and not Counter(before) - Counter(after)
 
 
 def check(package: Mapping, newest: int = FORMAT_VERSION) -> Optional[str]:

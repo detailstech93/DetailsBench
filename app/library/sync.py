@@ -50,8 +50,8 @@ def ai_run_reader(runs_root: Optional[Path], session_id: int):
     return read
 
 
-def send_waiting(data_dir: Path, library: Optional[Path] = None) -> str:
-    """The outbox into the library and the index refreshed; a line saying what happened."""
+def send_waiting(data_dir: Path, library: Optional[Path] = None, every: bool = False) -> str:
+    """The outbox into the library and the index refreshed (every: each file read again); a line saying what happened."""
     library = library or folder_setting(data_dir)
     outbox = Path(data_dir) / OUTBOX
     left = len(store.waiting(outbox))
@@ -63,7 +63,7 @@ def send_waiting(data_dir: Path, library: Optional[Path] = None) -> str:
             readings.send(outbox, library)          # the readings over each test, beside its result
         except (OSError, ValueError) as e:
             problems.append(f"Readings not copied: {e}. They wait in the outbox.")
-        got = LibraryIndex(Path(data_dir) / INDEX).refresh(library)
+        got = LibraryIndex(Path(data_dir) / INDEX).refresh(library, every)
     except store.LibraryError as e:
         return f"{left} result(s) wait on this PC: {e}"
     for p in problems + got["skipped"]:

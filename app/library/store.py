@@ -20,7 +20,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Mapping, Optional, Tuple
 
-from app.library.package import check, safe_name
+from app.library.package import check, completes, safe_name
 
 LIBRARY_FILE = "library.json"
 LIBRARY_FORMAT = "detailsbench.library"
@@ -91,11 +91,6 @@ def waiting(outbox: Path) -> List[Path]:
     return sorted(p for p in Path(outbox).glob("packages/*/*/*.json")) if Path(outbox).is_dir() else []
 
 
-def _runs(pkg: Mapping) -> int:
-    runs = (pkg.get("result") or {}).get("runs")
-    return runs if isinstance(runs, int) else 0
-
-
 def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
     """Copies what waits in the outbox into the library. (sent, problems). Stops at the first copy that fails
     (the share went away): the rest waits for the next send."""
@@ -122,7 +117,7 @@ def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
             elif there.get("package_id") != pkg.get("package_id") or check(there):
                 problems.append(f"{rel}: the library has another file of that name (kept in the outbox)")
                 continue
-            elif _runs(pkg) > _runs(there):
+            elif completes(pkg, there):
                 # the same test of the same session from this PC, with more runs: the earlier one missed some
                 # (0df42f7 packaged llama-benchy after 2 of its 3 runs). Only this PC writes this path.
                 _write_once(dest, pkg)
