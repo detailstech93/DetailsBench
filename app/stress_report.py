@@ -267,9 +267,11 @@ def render_body(t: _Test) -> Optional[str]:
     """The page's body for a stress test with a finished run; None: the general layout (no finished run)."""
     if not t.done:
         return None
+    from app.method import section, rows_of
     run = t.done[-1]
     pc = _pc(t).replace("<details open>", "<details>", 1)
     return (_header(t, run) + _held(t, run) + _charts(t, run) + _all_readings(t) + pc + _before(t) + _experts(t)
+            + section(rows_of(t))
             + f'<p class="foot">DetailsBench · {esc(t.title)}</p>')
 
 

@@ -7,6 +7,7 @@ from html import escape as esc
 from typing import List, Mapping, Optional
 
 from app import battery_test as bt
+from app.method import battery_rows, section
 from app.test_report import H, STYLE, W, _fonts, _pc, _short_day
 
 L, R, T, B = 38, 10, 10, 22
@@ -128,7 +129,7 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             f'<p class="sub" style="margin-top:10px">{where}</p></div>'
             + _chart(lines)
             + f'<details open><summary>The run</summary><div class="in"><table>{table}</table></div></details>'
-            + _pc_section(lines) + _before(result, others or [])
+            + _pc_section(lines) + _before(result, others or []) + section(battery_rows(quick))
             + '<p class="foot">DetailsBench · battery test · '
             + ("Microsoft's method: 95 % to 75 %, 3 runs within 5 % to trust it" if quick else "one run")
             + "</p>")
@@ -160,6 +161,7 @@ def render_three(runs: List[Mapping], trust: str, pc: Optional[str] = None) -> s
             '<details open><summary>The runs</summary><div class="in"><table><tr><th>When</th>'
             '<th class="n">Battery life</th><th class="n">Power</th><th class="n">Drain an hour</th>'
             f'<th class="n">Brightness</th></tr>{rows}</table></div></details>'
+            + section(battery_rows(True)) +
             '<p class="foot">DetailsBench · battery test · 95 % to 75 %, 3 runs within 5 % to trust it</p>')
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'

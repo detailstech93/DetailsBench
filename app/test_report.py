@@ -773,8 +773,6 @@ def _experts(t: _Test) -> str:
             + (" (typed in by you)" if any(r.get("is_manual") for r in t.done) else "")),
            ("Runs", f"{settings.get('repetitions', len(t.measured))} + {settings.get('warmup_runs', len(t.warmups))} "
                     f"warm-up · {'emulated' if t.name in _emulated(t.export) else 'native'}"),
-           ("Average from", f"the {len(t.done)} completed run{'s' if len(t.done) != 1 else ''} "
-                            "(warm-up and failed runs left out)"),
            *_notes(t),
            ("App", f"DetailsBench {app.get('version') or '-'}" + (f" · {commit}" if commit else "")),
            ("Report made", _day(t.export.get("exported_at")))]
@@ -1051,18 +1049,20 @@ def _stress_css(t: _Test) -> str:
 
 def render_test_report(export: Mapping) -> str:
     """The whole page for one test (an export cut to it, app/report_set.one_test)."""
+    from app.method import section, rows_of
     t = _Test(export)
+    method = section(rows_of(t))
     session = export.get("session") or {}
     if t.kind == "game":            # a game (owner's mock-up, 2026-12-07)
         body = (_game_header(t) + _why(t) + _runs(t) + _efficiency(t) + _charts(t).replace('class="tchart"', 'class="tchart wide"', 1)
                 + _game_scene(t) + _game_settings(t) + _pc(t) + _game_shots(t) + _game_lows(t)
-                + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
+                + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + method + _footer(t))
     elif t.kind == "stress" and t.done:      # its own layout (owner's mock-up, 2026-12-07)
         from app.stress_report import render_body
         body = render_body(t)
     else:
         body = (_header(t) + _why(t) + _runs(t) + _ai(t) + _efficiency(t) + _charts(t) + _pc(t)
-                + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + _footer(t))
+                + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + method + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}</title>'

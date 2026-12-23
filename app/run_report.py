@@ -120,6 +120,7 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
     """The run's report; export: one session's, or a list of them (a line of games, each game its own session);
     files: each test's own report file in the same folder (its name links there), or None (a History export of
     several tests: no files beside it); failed: tests that stored no run ({"title", "result"}), named under To check."""
+    from app.method import section, summary_rows
     from app.report_set import one_test, test_outcome, tested_names
     exports = [export] if isinstance(export, Mapping) else list(export)
     export, files = exports[0], files or {}
@@ -196,7 +197,7 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
                      f'<span class="r">{state} · {esc(dur(sum(t.outcome.get("seconds") or 0 for t in ts)))}</span></summary>'
                      f'<div class="in">{"".join(_card(t, files.get(t.name)) for t in ts)}</div></details>')
 
-    body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts)
+    body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts) + section(summary_rows(tests))
             + '<p class="foot">DetailsBench · open a test for its charts, why and details for experts</p>')
     title = f"Summary - {len(levels)} tests - Session #{session.get('id')}"
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'

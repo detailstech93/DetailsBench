@@ -331,7 +331,7 @@ def test_three_quick_runs_save_their_report_by_themselves(tmp_path):
     box.tick()
     saved, = tmp_path.rglob("battery_3runs_*.html")
     page = saved.read_text(encoding="utf-8")
-    assert "Trusted" in page and "3 quick runs" in page and page.count("<tr><td>") == 3
+    assert "Trusted" in page and "3 quick runs" in page and page.split("How it was measured")[0].count("<tr><td>") == 3
     assert "report is saved" in box.state.text()
     assert "<script" not in page and "http" not in page
     assert opened == [saved]                                  # owner 2026-12-12: opened as well
