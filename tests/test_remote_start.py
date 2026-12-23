@@ -989,3 +989,16 @@ def test_the_check_window_answers_itself_after_4_minutes_and_a_games_shows_on_th
     assert api.answer_windows(check_dialog.RUN) == (True, "Run anyway: done.")
     assert dialog.choice == check_dialog.RUN and game.check_question is None
     assert api.answer_windows(check_dialog.RUN)[0] is False
+
+
+def test_the_phone_says_which_resolution_fsr_frame_generation_needs(tmp_path, monkeypatch):
+    from app.games import screen_modes
+    from app.ui import run_tests
+    from app.ui.remote_control import remote_start
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
+    monkeypatch.setattr(run_tests, "game_of", lambda e: ("1091500", "Cyberpunk 2077"))
+    w, started = _window(tmp_path, [_entry("cp", group="game")]), []
+    chosen = {"mode": "upscaling_fg", "upscaler": "fsr", "frame_gen": "x2", "resolution": "2560x1440"}
+    ok, text = remote_start(w, ["cp"], 1, 0, 0, launch=lambda *a, **k: started.append(1) or True,
+                            game_presets={"cp": chosen})
+    assert not ok and "Choose 1920x1080" in text and not started

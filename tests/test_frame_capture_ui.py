@@ -793,3 +793,14 @@ def test_a_route_starts_after_the_skipped_seconds_and_runs_are_whole_passes(qapp
     assert spec.seconds == 64                                          # 4 passes of 16 s for the 60 s asked
     assert "from 120 s after the launch" in p.asked[0]
     assert GAME_ROUTES[379720]["loop_from"] == 60                      # the route itself is not changed
+
+
+def test_a_game_in_a_line_is_not_started_in_a_remote_desktop_session(qapp, panel):
+    p, db = forced_panel(qapp, panel, {"ray_tracing": False})
+    seen = []
+    p.forced_factory, p.benchmark_factory = FakeForced(), fake_benchmark(seen=seen)
+    p.remote_check = lambda: True
+    assert p.benchmark_game(ask_settings=False, confirmed=True) is True
+    p.worker.wait(10000)
+    qapp.processEvents()
+    assert "Remote Desktop session" in str(p.last_summary) and seen == [] and p.forced_factory.log == []

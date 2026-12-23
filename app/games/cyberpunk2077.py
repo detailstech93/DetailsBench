@@ -354,14 +354,18 @@ def plan(
     # Borderless takes the desktop's resolution: a chosen one needs exclusive full screen (2, read with the owner
     # 2026-10-29), put back after. FSR's frame generation has no full screen (the game's own note): left as it is.
     mode = find_option(data, *SETTINGS["window_mode"]) or {}
-    if ("resolution" in desired and "resolution" not in refused and "window_mode" not in desired
-            and mode.get("value") not in (None, "Fullscreen")):
-        if desired.get("frame_gen") == "FSR x2":
+    if "resolution" in desired and "window_mode" not in desired and mode.get("value") not in (None, "Fullscreen"):
+        if desired.get("frame_gen") == "FSR x2":        # also when the size's position in the game's list is unknown
             refused["resolution"] = "FSR frame generation has no full screen: the game runs at the desktop's resolution"
             changes = [c for c in changes if c.key != "resolution"]
-        else:
+        elif "resolution" not in refused:
             changes.append(Change("window_mode", mode.get("value"), "Fullscreen", 2))
     return changes, refused
+
+
+def desktop_only(upscaler: str, frame_gen: str) -> bool:
+    """FSR's frame generation has no full screen (see plan): only the desktop's resolution can be chosen with it."""
+    return upscaler == "fsr" and frame_gen == "x2"
 
 
 # full screen draws at the screen's own mode, so that mode during the benchmark must be the chosen resolution, or no

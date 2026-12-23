@@ -521,3 +521,14 @@ def test_a_test_that_says_it_cannot_run_here_is_not_tried_again(db, tmp_path):
     wl = Scripted("blender_gpu", [none, none, none, none])
     AutomationRunner(database, sid, [PlanItem(wl, 3, 1)], tmp_path / "o").run()
     assert len(database.get_runs(sid)) == 1 and len(wl.results) == 3
+
+
+@pytest.mark.parametrize("why", ["settings not set: resolution: x", "settings not written as asked: resolution",
+                                 "Remote Desktop session: the game was not started"])
+def test_a_game_that_cannot_start_as_asked_is_tried_once(db, tmp_path, why):
+    """Olares One 2026-12-23: a warm-up, 3 runs and 3 retries all said the same."""
+    database, sid = db
+    wl, after = Scripted("game", [bad(why)] * 7), Scripted("tool_b", [ok(2.0)])
+    AutomationRunner(database, sid, [PlanItem(wl, repetitions=3, warmup_runs=1, retries=1),
+                                     PlanItem(after, repetitions=1, warmup_runs=0)], tmp_path / "o").run()
+    assert len(wl.contexts) == 1 and len(after.contexts) == 1

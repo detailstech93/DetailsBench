@@ -496,6 +496,14 @@ class ForcedSettings:
             pending.pop(self.app_id)
             _write_pending(self.data_dir, pending)
 
+    at_desktop = False      # the game takes its resolution from the desktop, which has the chosen one
+
+    def _accepted(self) -> Dict[str, object]:
+        """The asked values its settings file must hold: not a refused one, nor a resolution taken from the desktop
+        (the file keeps its own: Olares One 2026-12-23, "not written as asked: resolution")."""
+        return {k: v for k, v in self.requested.items()
+                if k not in self.record.refused and not (k == "resolution" and self.at_desktop)}
+
     def _plan(self, mod, data, known):
         """The adapter's plan, plus a resolution the screens do not offer now refused (app/games/screen_modes.py)."""
         changes, refused = mod.plan(data, self.requested, known)
@@ -504,8 +512,12 @@ class ForcedSettings:
         # the one chosen (BC-250 2026-12-15: 1440p chosen on a 1440p desktop, every run refused)
         if str(refused.get("resolution", "")).startswith("FSR frame generation"):
             from app.games import screen_modes
-            if screen_modes.desktop_resolution() == str(self.requested.get("resolution")):
+            desktop = screen_modes.desktop_resolution()
+            self.at_desktop = desktop == str(self.requested.get("resolution"))
+            if self.at_desktop:
                 refused.pop("resolution")
+            elif desktop:
+                refused["resolution"] += f" ({desktop} now). Choose {desktop}, or another frame generation"
         if "resolution" in self.requested and "resolution" not in refused:
             from app.games import screen_modes
             why = screen_modes.refusal(self.requested["resolution"], screen_modes.resolutions())
@@ -536,7 +548,7 @@ class ForcedSettings:
             self._written = True            # a write that fails half way is still put back by finish()
             self._mark_pending()
             self.store.write(mod.apply(data, changes))
-        accepted = {k: v for k, v in self.requested.items() if k not in refused}
+        accepted = self._accepted()
         self.record.mismatch_before_launch = _mismatches(mod.verify(self.store.read(), accepted))
         return self._kept()
 
@@ -547,7 +559,7 @@ class ForcedSettings:
         if self._launch or not self.backup.is_file():
             return "", None
         mod = self.adapter.module
-        accepted = {k: v for k, v in self.requested.items() if k not in self.record.refused}
+        accepted = self._accepted()
         try:
             data = self.store.read()
             found = mod.verify(data, accepted)
@@ -572,7 +584,7 @@ class ForcedSettings:
         """After each run (the game closed): why that run's settings were not the ones asked, or None."""
         if self._launch or not self.backup.is_file():
             return None
-        accepted = {k: v for k, v in self.requested.items() if k not in self.record.refused}
+        accepted = self._accepted()
         try:
             found = self.adapter.module.verify(self.store.read(), accepted)
         except (OSError, ValueError) as e:
@@ -599,7 +611,7 @@ class ForcedSettings:
         return self._kept()
 
     def _finish_launch(self, mod) -> None:
-        accepted = {k: v for k, v in self.requested.items() if k not in self.record.refused}
+        accepted = self._accepted()
         try:
             data = self.store.read() if self.store.exists() else mod.parse({})
         except (OSError, ValueError) as e:
@@ -630,7 +642,7 @@ class ForcedSettings:
                                      "could not be checked")
             self.record.mismatch_after_run = None
             return
-        accepted = {k: v for k, v in self.requested.items() if k not in self.record.refused}
+        accepted = self._accepted()
         if self.record.mismatch_after_run is not None:
             self.record.mismatch_after_run.update(_mismatches(mod.report_mismatches(report, accepted)))
 
@@ -645,7 +657,7 @@ class ForcedSettings:
         elif self.backup.is_file():
             try:
                 data = left = self.store.read()
-                accepted = {k: v for k, v in self.requested.items() if k not in self.record.refused}
+                accepted = self._accepted()
                 self.record.mismatch_after_run = _mismatches(mod.verify(data, accepted))
                 learn_indices(self.data_dir, self.app_id, self.adapter, data)
             except (OSError, ValueError) as e:

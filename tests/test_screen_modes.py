@@ -152,3 +152,28 @@ def test_a_size_the_screen_announces_beyond_its_own_is_not_offered_but_a_dsr_siz
     assert not screen_modes.beyond_screen("2560x1440", plain)
     assert not screen_modes.beyond_screen("2560x1440", None)     # unknown screen: nothing hidden
     assert not screen_modes.beyond_screen("2560x1440", dict(kvm, sizes=None))
+
+
+def test_fsr_frame_generation_takes_the_desktops_resolution_not_the_files(env, monkeypatch):
+    """Olares One 2026-12-23: the desktop had the chosen 1440p, the game's file its own 1080p: "settings not written
+    as asked: resolution", 7 runs. On another desktop the reason names the one to choose."""
+    e, path, data_dir, run_dir = env
+    dyn = {"type": "string_list", "is_dynamic": True}
+    path.write_text(json.dumps({"version": 140, "data": [
+        {"group_name": "/graphics/presets", "options": [
+            dict(dyn, name="FrameGeneration", value="Off", index=0),
+            {"name": "DLSSFrameGen", "type": "bool", "value": False},
+            {"name": "FSR3_FrameGeneration", "type": "bool", "value": False}]},
+        {"group_name": "/video/display", "options": [
+            dict(dyn, name="WindowMode", value="BorderlessWindowed", index=1),
+            dict(dyn, name="Resolution", value="1920x1080", index=13)]}]}), encoding="utf-8")
+    asked = {"resolution": "2560x1440", "frame_gen": "FSR x2"}
+    monkeypatch.setattr(screen_modes, "resolutions", lambda: SCREEN | {(2560, 1440)})
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "2560x1440")
+    forced = ForcedSettings(APP, asked, run_dir, data_dir, env=e)
+    assert settings_problem(forced.apply()) is None
+    assert option(path, "FrameGeneration")["value"] == "FSR3" and option(path, "Resolution")["value"] == "1920x1080"
+    assert forced.check() is None and not forced.finish().mismatch_after_run
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
+    why = settings_problem(ForcedSettings(APP, asked, run_dir, data_dir, env=e).apply())
+    assert why.startswith("settings not set: resolution: FSR frame generation") and "Choose 1920x1080" in why

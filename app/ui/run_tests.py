@@ -130,6 +130,7 @@ class PresetBox(QGroupBox):
         from app.games import screen_modes
         self.screens = screen_modes.resolutions()    # None: unknown, every resolution offered
         self.main_screen = screen_modes.main_screen()    # its own size and the sizes it announces
+        self.desktop = screen_modes.desktop_resolution()
         hint = screen_modes.bigger_hint(self.screens, screen_modes.native_size(), screen_modes.screen_adapter())
         self.per_game: Dict[str, presets.GamePreset] = {app_id: initial for app_id, _ in games}
         self.all_preset = initial
@@ -308,6 +309,10 @@ class PresetBox(QGroupBox):
         # owner 2026-12-21: not a size the screen announces beyond its own (a KVM showed black at 1440p)
         res = [r for r in res if not screen_modes.beyond_screen(r, self.main_screen)]
         res = self._allowed("resolution", res[1:])
+        ids = [a for a, _ in self.games] if self._one() else [self.which.currentData()]
+        if len(ids) == 1 and self.desktop in (res or []) and mode == "upscaling_fg" and presets.desktop_only(
+                ids[0], self.combos["upscaler"].currentData(), self.combos["frame_gen"].currentData()):
+            res = [self.desktop]        # Olares One 2026-12-23: 1440p chosen on a 1080p desktop, every run refused
         if self.page and res:       # owner 2026-12-15: only the well-known sizes on the Games screen
             res = [r for r in res if r in self.COMMON] or res
         self._fill("resolution", [(r, presets.LABELS.get(r, r)) for r in res or []] + keep, p.resolution)

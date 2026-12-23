@@ -1469,3 +1469,20 @@ def test_closing_during_a_game_run_waits_until_the_files_are_back(qapp, tmp_path
         qapp.processEvents()
         time.sleep(0.02)
     assert not w.isVisible() and run.files_back and not w._closing_box.isVisible()       # closed by itself, after the run
+
+
+def test_fsr_frame_generation_offers_the_desktops_resolution_only(qapp, monkeypatch):
+    """Olares One 2026-12-23: 1440p was offered with it on a 1080p desktop, and every run was refused."""
+    from app.games import screen_modes
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import PresetBox
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
+    offered = {"1091500": ({"resolution": ["1920x1080", "2560x1440"], "preset": ["Ultra"], "frame_gen": ["Off", "FSR x2", "DLSS x2"],
+                            "upscaler": ["Off", "DLSS Quality", "FSR Quality"]}, None)}
+    box = PresetBox([("1091500", "Cyberpunk 2077")], offered,
+                    GamePreset("2560x1440", "dlss", "off", "ultra", frame_gen="x2"), "NVIDIA GeForce RTX 5090", page=True)
+    sizes = box.combos["resolution"]
+    assert sizes.count() > 1 and box.preset().resolution == "2560x1440"
+    box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("fsr"))
+    assert [sizes.itemData(i) for i in range(sizes.count())] == ["1920x1080"]
+    assert box.preset().resolution == "1920x1080"

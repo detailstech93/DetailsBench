@@ -54,6 +54,9 @@ ROUTE_POLL_SECONDS = 0.05         # a route's held keys and mouse moves need fin
 REMOTE_TEXT = ("captured in a Remote Desktop session: the game drew to the remote screen (32 Hz on the owner's "
                "RDP on 2026-10-19, with a stall of about 8 s every 30 s), so its FPS is not this PC's")
 
+REMOTE_STOP = ("Remote Desktop session: the game would draw to the remote screen, so its FPS would not be this PC's. "
+               "The game was not started. Disconnect Remote Desktop, then run it at the PC itself")
+
 
 MARK_SETTLE_SECONDS = 5           # after the benchmark's own start is seen, only its first seconds are skipped
 MIN_WINDOW_SECONDS = 20

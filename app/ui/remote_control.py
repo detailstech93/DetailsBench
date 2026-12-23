@@ -241,9 +241,15 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
         return False, KDE_NOT_ALLOWED
     preset, per_game = None, None
     if games:
-        from app.games import presets
+        from app.games import presets, screen_modes
         chosen = {run_tests.game_of(e)[0]: presets.GamePreset.from_dict((game_presets or {}).get(e.id))
                   for e in entries if run_tests.game_of(e) and e.id in (game_presets or {})}
+        desktop = screen_modes.desktop_resolution()
+        for app_id, p in chosen.items():
+            if (desktop and p.resolution not in (presets.KEEP, desktop)
+                    and presets.desktop_only(app_id, p.upscaler, p.frame_gen)):
+                return False, (f"{dict(games)[app_id]}: FSR frame generation runs only at the desktop's resolution, "
+                               f"{desktop} now. Choose {desktop}, or another frame generation.")
         preset = next(iter(chosen.values()), None) or run_tests.last_preset(data_dir)
         per_game = chosen or None
         run_tests.save_preset(data_dir, games, preset, run_tests.read_offered(games, data_dir), per_game)

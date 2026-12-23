@@ -63,6 +63,9 @@ CV_LIMIT_PERCENT = 3.0          # coefficient of variation above which the score
 RETRY_STATUSES = ("failed", "timed_out")
 # the memory does not grow by trying again, nor does a model get an MTP head (app/ai/llama_benchy.NO_MTP_HEAD_ERROR)
 NO_RETRY_ERRORS = ("could not start", "not enough memory", "The model has no MTP head")
+# the test's other runs would say the same, the warm-up's too (Olares One 2026-12-23: Cyberpunk 2077 was tried 7 times
+# with a resolution it cannot have, and in a Remote Desktop session)
+SAME_EVERY_RUN = ("not enough memory", "settings not set", "settings not written", "Remote Desktop session")
 
 
 # errors that say the program crashed although it ended normally (LM Studio's engine dies, its server answers)
@@ -660,7 +663,7 @@ class AutomationRunner:
                 # it said why it cannot run here (Blender found no GPU): its other runs would say the same
                 self._drop_rest(schedule, position, item, skip=False)
                 continue
-            if crashed(result) or str(result.error or "").startswith("not enough memory"):
+            if crashed(result) or str(result.error or "").startswith(SAME_EVERY_RUN):
                 # the warm-up too: a program that crashes, or a model that does not fit (GEEKOM, 2026-11-17: Phi-4
                 # mini ran out of graphics memory in its warm-up, then its runs went on 30 min each), is not started again
                 if self._drop_rest(schedule, position, item, skip=False):

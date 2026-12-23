@@ -292,6 +292,7 @@ class GameBenchmarkWorker(QThread):
         self.benchmark_factory = benchmark_factory
         self.session_id: Optional[int] = None
         self.capture_message = ""
+        self.refuse: Optional[str] = None       # why the game must not be started at all
 
     def stop(self):
         self.stop_event.set()
@@ -308,6 +309,9 @@ class GameBenchmarkWorker(QThread):
     def run(self):
         from app.automation.runner import AutomationRunner
         from app.frames.game_benchmark import GameBenchmark, plan_for
+        if self.refuse:
+            self.finished_plan.emit(f"failed: {self.refuse}")
+            return
         try:
             if self.cool is not None:
                 try:
@@ -1187,6 +1191,9 @@ class FrameCapturePanel(QGroupBox):
                                           telemetry_sources.new_sampler if self.telemetry_box.isChecked() else None,
                                           self.benchmark_factory, forced, saves,
                                           cool=lambda stop, say: pc_now.cool_down(stop, say, into=now))
+        if confirmed and self.remote_check():       # in a line nobody reads the warning above
+            from app.frames.game_benchmark import REMOTE_STOP
+            self.worker.refuse = REMOTE_STOP
         self.last_session_id, self.last_summary = None, None
         self.worker.progress.connect(self._on_progress)
         self.worker.finished_plan.connect(self._on_finished)

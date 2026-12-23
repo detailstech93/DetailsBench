@@ -606,4 +606,4 @@ def test_fsr_frame_generation_runs_when_the_desktop_has_the_chosen_resolution(mo
     monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "2560x1440")
     assert settings_file.ForcedSettings._plan(holder, mod, {}, {}) == ([], {})
     monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
-    assert settings_file.ForcedSettings._plan(holder, mod, {}, {})[1] == {"resolution": why}
+    assert settings_file.ForcedSettings._plan(holder, mod, {}, {})[1]["resolution"].startswith(why)

@@ -167,6 +167,10 @@ class SimulationWorkload(Workload):
             from app.simulation.x11_desktop import X11Desktop
             return WorkloadResult("skipped", error="simulation scripts: " + (problem or X11Desktop.why
                                                                                or "Windows only"))
+        if self.script.get("steam_app") is not None:
+            from app.frames import game_benchmark
+            if game_benchmark.is_remote_session():
+                return WorkloadResult("failed", error=game_benchmark.REMOTE_STOP)
         forced = self._forced(ctx)
         if forced is not None:
             try:

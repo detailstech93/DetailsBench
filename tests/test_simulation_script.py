@@ -470,3 +470,11 @@ def test_x11_lists_only_the_windows_of_our_processes():
     props = {(1, "_NET_CLIENT_LIST"): [10, 11], (10, "_NET_WM_PID"): [500], (11, "_NET_WM_PID"): [600]}
     desk._cardinals = lambda w, name, most: props.get((w, name), [])
     assert [(w.hwnd, w.pid) for w in desk.windows({600})] == [(11, 600)]
+
+
+def test_a_game_is_not_started_in_a_remote_desktop_session(tmp_path, monkeypatch):
+    from app.frames import game_benchmark
+    monkeypatch.setattr(game_benchmark, "is_remote_session", lambda: True)
+    steam = FakeSteam(json.dumps(SUMMARY))
+    _, result, _ = run_game(tmp_path, monkeypatch, steam)
+    assert result.status == "failed" and result.error.startswith("Remote Desktop session") and steam.launched is None

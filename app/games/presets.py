@@ -543,6 +543,14 @@ def page_choices(gpu: str) -> dict:
             "ray_tracing": [["off", "Off"], ["on", "On"], [KEEP, "Keep the game's own"]]}
 
 
+def desktop_only(app_id, upscaler: str, frame_gen: str) -> bool:
+    """True when this game runs these choices at the desktop's resolution only."""
+    from app.games.settings_file import adapter_for
+    adapter = adapter_for(app_id)
+    rule = getattr(adapter.module, "desktop_only", None) if adapter else None
+    return bool(rule and rule(upscaler, frame_gen))
+
+
 def page_game_lists(app_id, offered: Optional[Dict[str, list]], screens=None) -> dict:
     """One game's own lists for the remote page, as the run dialog shows them (owner, 2026-10-29): [value, text]
     pairs, [] where the game has no such setting; resolutions only the screens show (screens None: unknown)."""
