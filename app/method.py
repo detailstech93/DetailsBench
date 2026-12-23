@@ -85,6 +85,9 @@ def rows_of(t) -> List[Row]:
             rows.append(("Game settings", "kept with every run, " + ("the same in all" if len(set(used)) == 1 else
                                                                   "NOT the same in all") if n > 1 else
                          "kept with the run"))
+    if t.playable:
+        from app import playable
+        rows += playable.rows()
     return rows + _judged() + [_changes([t.kind])]
 
 

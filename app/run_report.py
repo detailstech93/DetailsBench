@@ -96,6 +96,9 @@ def _card(t: _Test, file: Optional[str]) -> str:
                + (f" · steadiness {t.mean:.0f}%" if t.unit == "%" and t.mean is not None else "") + "</p>")
     else:
         why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{_word(t)[1]}: {esc(_reason(t))}</p>'
+    if t.playable:
+        word, colour, said = t.playable
+        why += f'<p class="line {colour}t"><b>{word}</b>: {esc(said)}</p>'
     result = str(t.outcome.get("result") or "")
     tiles = run_tiles(t) or ("" if _reason(t) in result else f'<p class="line sub">{esc(result)}</p>')
     took = f'took {t.outcome.get("time")}' if t.outcome.get("seconds") else ""

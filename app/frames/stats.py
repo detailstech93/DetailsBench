@@ -5,6 +5,7 @@ Definitions (fixed so results stay comparable):
   low_1pct_fps   = average FPS of the slowest 1% of frames (k = ceil(n * 0.01), at least 1)
   low_01pct_fps  = the same for the slowest 0.1%
   p99_fps        = 1000 / 99th percentile frame time (linear interpolation)
+  floor_95_fps   = 1000 / 95th percentile frame time: 95% of the frames are this fast or faster (app/playable.py)
   stutters       = times the picture held: a frame STUTTER_FACTOR times the middle of the frames around it, and
                    STUTTER_MIN_MS longer or more; frames in a row are one. Against the frames around it, not the whole
                    run: a slower scene is not stutter (RDR2 2026-12: 460 against the run's middle, 13 this way).
@@ -37,6 +38,7 @@ class FrameStats:
     low_01pct_fps: Optional[float] = None
     p99_frametime_ms: Optional[float] = None
     p99_fps: Optional[float] = None
+    floor_95_fps: Optional[float] = None
     median_frametime_ms: Optional[float] = None
     min_frametime_ms: Optional[float] = None
     max_frametime_ms: Optional[float] = None
@@ -182,6 +184,7 @@ def compute_frame_stats(frametimes_ms: list, min_frames: int = 100) -> FrameStat
         low_01pct_fps=low_01pct_fps,
         p99_frametime_ms=p99_frametime_ms,
         p99_fps=p99_fps,
+        floor_95_fps=1000.0 / percentile(valid, 95),
         median_frametime_ms=median_frametime_ms,
         min_frametime_ms=min_frametime_ms,
         max_frametime_ms=max_frametime_ms,
@@ -207,6 +210,7 @@ def stats_to_metrics(stats: FrameStats) -> dict:
     add("low_1pct_fps", stats.low_1pct_fps, "FPS")
     add("low_01pct_fps", stats.low_01pct_fps, "FPS")
     add("p99_fps", stats.p99_fps, "FPS")
+    add("floor_95_fps", stats.floor_95_fps, "FPS")
     add("p99_frametime_ms", stats.p99_frametime_ms, "ms")
     add("median_frametime_ms", stats.median_frametime_ms, "ms")
     add("min_frametime_ms", stats.min_frametime_ms, "ms")

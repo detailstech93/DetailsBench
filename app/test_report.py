@@ -200,6 +200,7 @@ class _Test:
         self.verdict = verdict(export, self.name)
         self.earlier = next((e for e in export.get("earlier") or [] if isinstance(e, Mapping)
                              and e.get("benchmark") == self.name), None)
+        self.playable = _playable(self)
 
     def series(self, keys) -> list:
         """[(run index, [(t, value)])] of the first stored series of keys, for every measured run with readings."""
@@ -882,7 +883,7 @@ padding:18px;box-shadow:0 0 0 100vmax rgba(15,17,20,.9)}
 main:has(.tchart:focus,.shot:focus) :is(a,summary,.tchart,.shot):not(:focus){pointer-events:none}
 .charts:focus-within .tchart:not(:focus),.shots:focus-within .shot:not(:focus){pointer-events:none}
 .tchart.wide{grid-column:1/-1}.tchart.wide:not(:focus) .ax{font-size:5px}.tchart.wide:not(:focus) .tp{transform:scale(.6)}
-.sub.game{color:var(--p);font-size:14px;margin-top:4px}.tiles.game{margin-top:14px}
+.play{margin-top:14px;font-size:14px}.sub.game{color:var(--p);font-size:14px;margin-top:4px}.tiles.game{margin-top:14px}
 .shots{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
 .shot{aspect-ratio:16/9;background-size:cover;background-position:center;border:1px solid var(--l);border-radius:8px;
 cursor:zoom-in;position:relative;outline:none}
@@ -923,6 +924,11 @@ def _game_settings_list(t: _Test) -> list:
             if sep and k]
 
 
+def _playable(t: _Test):
+    from app.playable import verdict
+    return verdict(t.done, _game_settings_list(t)) if t.kind == "game" else None
+
+
 def _metric_avg(t: _Test, key: str):
     vals = [r["metrics"][key]["value"] for r in t.done
             if isinstance((r.get("metrics") or {}).get(key), Mapping) and _num(r["metrics"][key].get("value"))]
@@ -956,6 +962,10 @@ def _game_header(t: _Test) -> str:
     if line:
         end = head.index("</p>", head.index('<p class="title">')) + 4
         head = head[:end] + f'<p class="sub game">{esc(line)}</p>' + head[end:]
+    if t.playable:
+        word, colour, why = t.playable
+        tiles_at = len(head) - len("</div>")
+        head = head[:tiles_at] + f'<p class="play {colour}"><b>{word}</b>: {esc(why)}</p>' + head[tiles_at:]
     if tiles:
         five = " five" if len(tiles) == 5 else ""
         head = head[:-len("</div>")] + f'<div class="tiles runs game{five}">{"".join(tiles)}</div></div>'

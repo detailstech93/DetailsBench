@@ -1,0 +1,75 @@
+"""Is a game playable at the tested settings, from its frame times (vault "Plan - playable verdict in game reports").
+
+Every limit is from a study with players, none from us:
+  30 FPS average    under it players rate the game under 3 of 5 (44 people, 7 to 500 FPS: Tokey, NOSSDAV 2025), and it
+                    is Valve's own line for a playable game on Steam Deck and Steam Machine
+  60 FPS average    rated about 4 of 5 (same study; Xu and Claypool, MMSys 2024, 11 games)
+  the slow parts    the speed 95% of the frames reach or beat: from 50 FPS always acceptable, from 25 almost always
+                    (Liu, Claypool, Kuwahara, Scovell, CHI 2023, 33 people)
+  the unevenness    the standard deviation of the frame times: 10.7 ms is rated 4 of 5, 28.6 ms 3 of 5 (MMSys 2024)
+The 1% low is not used: of the floors tried in CHI 2023 the 99% one says the least about how a game feels.
+"""
+
+from typing import Mapping, Optional
+
+PLAYABLE_FPS, SMOOTH_FPS = 30.0, 60.0
+PLAYABLE_FLOOR, SMOOTH_FLOOR = 25.0, 50.0
+PLAYABLE_SD, SMOOTH_SD = 28.6, 10.7
+
+SMOOTH, PLAYABLE, UNEVEN, NOT = "Smooth", "Playable", "Playable, not steady", "Not playable"
+COLOUR = {SMOOTH: "ok", PLAYABLE: "ok", UNEVEN: "care", NOT: "bad"}
+
+
+def level(fps: float, floor: float, sd: float) -> str:
+    if fps < PLAYABLE_FPS:
+        return NOT
+    if floor < PLAYABLE_FLOOR or sd > PLAYABLE_SD:
+        return UNEVEN
+    return SMOOTH if fps >= SMOOTH_FPS and floor >= SMOOTH_FLOOR and sd <= SMOOTH_SD else PLAYABLE
+
+
+def _numbers(run: Mapping) -> Optional[dict]:
+    """The run's numbers, of the frames the game itself makes: a generated frame does not answer the player's hand."""
+    m = {k: v.get("value") for k, v in (run.get("metrics") or {}).items() if isinstance(v, Mapping)}
+    out = {"fps": m.get("rendered_fps") or m.get("avg_fps") or run.get("score"), "floor": m.get("floor_95_fps"),
+           "sd": m.get("stdev_frametime_ms")}
+    if any(v is None for v in out.values()):
+        return None                    # a run from before 2026-12-23
+    return {**out, "long": m.get("stutters_long") or 0, "made": "rendered_fps" in m}
+
+
+def verdict(runs, settings=()) -> Optional[tuple]:
+    """(word, colour, why) of a game's counted runs, or None when it can't be said. settings: (name, value) pairs."""
+    each = [_numbers(r) for r in runs]
+    if not each or None in each:
+        return None
+    made = all(n["made"] for n in each)
+    if not made and any("frame gen" in k.lower() and v.strip().lower() not in ("off", "0", "no", "false", "")
+                        for k, v in settings):
+        return None                    # generated frames were counted, and how many the game made is not known
+    fps, floor, sd, long = (sum(n[k] for n in each) / len(each) for k in ("fps", "floor", "sd", "long"))
+    word = level(fps, floor, sd)
+    why = [f"{fps:.0f} FPS" + (" before frame generation" if made else " on average"),
+           f"95% of frames at {floor:.0f} FPS or faster"]
+    if sd > (SMOOTH_SD if word == PLAYABLE else PLAYABLE_SD):
+        why.append(f"frame times uneven ({sd:.0f} ms)")
+    if long:
+        why.append(f"{long:.1f} long stutters per run")
+    own = [level(n["fps"], n["floor"], n["sd"]) for n in each]
+    other = [(r.get("run_index"), w) for r, w in zip(runs, own) if w != word]
+    if len(other) == 1:
+        why.append(f"run {other[0][0]} alone: {other[0][1].lower()}")
+    elif other:
+        why.append("the runs differ: " + "; ".join(f"{own.count(w)} {w.lower()}" for w in COLOUR if w in own))
+    return word, COLOUR[word], ", ".join(why)
+
+
+def rows() -> list:
+    """For "How it was measured"."""
+    return [("Playable means", f"{PLAYABLE_FPS:.0f} FPS or more on average"),
+            ("Smooth means", f"{SMOOTH_FPS:.0f} FPS or more, 95% of frames at {SMOOTH_FLOOR:.0f} FPS or faster, "
+                             f"frame times within {SMOOTH_SD:g} ms (standard deviation)"),
+            ("Not steady means", f"95% of frames do not reach {PLAYABLE_FLOOR:.0f} FPS, or frame times differ over "
+                                 f"{PLAYABLE_SD:g} ms"),
+            ("These limits", "from studies with players (WPI 2023 to 2025) and Valve's 30 FPS; they hold for the tested "
+                             "scene, other places in the game can differ")]

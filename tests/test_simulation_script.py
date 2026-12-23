@@ -299,6 +299,7 @@ def test_game_frames_and_settings_used(tmp_path, monkeypatch):
     assert result.metrics["low_01pct_fps"] == (25.0, "FPS")
     assert result.metrics["stutters"] == (1, "per run")             # ten 40 ms frames in a row are one
     assert result.metrics["stutters_long"] == (0, "per run")
+    assert result.metrics["floor_95_fps"] == (100.0, "FPS") and 2.9 < result.metrics["stdev_frametime_ms"][0] < 3.1
     assert "rendered_fps" not in result.metrics                     # frame generation off: one kind of frame
     assert result.note == ("Game's own result: Average 76.4, Minimum 65.5, Maximum 104.4 FPS; "
                            "Settings used: Resolution: 2560x1440, Preset: Ultra, Upscaler: DLSS, Frame generation: Off, "
@@ -314,6 +315,7 @@ def test_frame_generation_on_takes_the_frames_shown_on_screen(tmp_path, monkeypa
     _, result, out = run_game(tmp_path, monkeypatch, FakeSteam(json.dumps(summary), frames_text=frames))
     assert result.metrics["low_1pct_fps"] == (50.0, "FPS")          # shown frames: 20 ms, not the rendered 40 ms
     assert abs(result.metrics["rendered_fps"][0] - 1000 * 1000 / (10 * 40 + 990 * 10)) < 1e-9
+    assert result.metrics["floor_95_fps"] == (100.0, "FPS")         # of the frames the game makes, not the 200 shown
     assert "Frame generation: DLSS 2x" in result.note                 # no multi frame count: plain 2x
     summary["Data"].update(DLSSMultiFrameGenEnabled=True, DLSSMultiFrameGenFrameToGenerate=3)
     _, four, _ = run_game(tmp_path / "x4", monkeypatch, FakeSteam(json.dumps(summary), frames_text=frames))

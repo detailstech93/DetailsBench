@@ -9,6 +9,12 @@ def test_low_fps_single_slowest_frame():
     assert low_fps([10.0, 10.0, 10.0, 40.0], 0.01) == 25.0
 
 
+def test_the_floor_is_the_speed_95_percent_of_frames_reach():
+    stats = compute_frame_stats([10.0] * 960 + [40.0] * 40)
+    assert stats.floor_95_fps == 100.0 and stats_to_metrics(stats)["floor_95_fps"] == (100.0, "FPS")
+    assert compute_frame_stats([10.0] * 900 + [40.0] * 100).floor_95_fps == 25.0
+
+
 def test_low_fps_two_slowest_frames():
     values = [10.0] * 198 + [50.0, 30.0]
     assert low_fps(values, 0.01) == 25.0
@@ -174,7 +180,7 @@ def test_stats_to_metrics_constant_capture():
     assert metrics["duration_seconds"] == (1.0, "s")
     assert metrics["frames"] == (100.0, "frames")
     assert metrics["invalid_frames"] == (0.0, "frames")
-    assert len(metrics) == 14
+    assert len(metrics) == 15
 
 
 def test_stats_to_metrics_single_frame_omits_stdev():

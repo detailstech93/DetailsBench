@@ -39,6 +39,7 @@ import json
 import os
 import re
 import shutil
+import statistics
 import sys
 import time
 from pathlib import Path
@@ -508,11 +509,12 @@ class ScriptRun:
             copy = self.out / f"frames_{source.parent.name}_{source.name}"
             shutil.copyfile(source, copy)
             text = copy.read_text(encoding="utf-8-sig", errors="replace")
-            times = None
+            times = made = None
             for shown, flag in (s.get("shown") or {}).items():
                 if _at(self.parsed.get(s["file"]), flag) is True:
                     rendered = frame_times(text, s["column"])
                     if rendered:
+                        made = rendered
                         self.values["rendered_fps"] = (1000.0 * len(rendered) / sum(rendered), "FPS")
                     times = shown_frames(text, s["column"], shown)
                     self.note(f"frame generation on: {len(times)} frames shown on screen ({shown!r}) from "
@@ -523,11 +525,14 @@ class ScriptRun:
             if len(times) < 100:
                 self.note(f"{source.name}: only {len(times)} frame times: 1% low not measured")
                 return
-            from app.frames.stats import count_stutters, low_fps
+            from app.frames.stats import count_stutters, low_fps, percentile
             self.values["low_1pct_fps"] = (low_fps(times, 0.01), "FPS")
             self.values["low_01pct_fps"] = (low_fps(times, 0.001), "FPS")
             stutters, long_ones = count_stutters(times)
             self.values["stutters"], self.values["stutters_long"] = (stutters, "per run"), (long_ones, "per run")
+            made = made or times        # what the player's hand feels: the frames the game itself makes (app/playable.py)
+            self.values["floor_95_fps"] = (1000.0 / percentile(made, 95), "FPS")
+            self.values["stdev_frametime_ms"] = (statistics.stdev(made), "ms")
             self.note(f"{source.name}: {len(times)} frames, 1% low {self.values['low_1pct_fps'][0]:.1f} FPS, "
                       f"0.1% low {self.values['low_01pct_fps'][0]:.1f} FPS")
         elif kind == "wait_window":
