@@ -10,7 +10,7 @@ the worst first, with at most three short reasons.
 - Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
 - No result: no measured run completed.
 A power limit is information only (SPEC asks to disclose power management, it does not make a result invalid; the
-sustained limit is set by the PC's cooling). A stress test keeps its own verdict (stable at 97 %, as UL's 3DMark).
+sustained limit is set by the PC's cooling). A stress test keeps its own verdict (steady at 97 %, as UL's 3DMark; NOT stable: a wrong answer).
 """
 
 import statistics
@@ -97,10 +97,11 @@ def verdict(export: Mapping, name: str) -> dict:
     if not done:
         why = skipped_note(runs) or "no measured run completed"
         return {"level": NONE, "text": f"No result: {why}", "reasons": [why]}
-    if kind == "stress":                    # judged by its own work: stable / NOT stable
+    if kind == "stress":                    # judged by its own work: stable / speed not steady / NOT stable
+        from app.stress.workload import STABLE, run_state
         note = str(done[-1].get("note") or "")
-        level = CARE if "NOT stable" in note or "too short" in note else TRUSTED
-        word = "NOT stable" if "NOT stable" in note else "too short to judge" if "too short" in note else "stable"
+        word = run_state({k: _value(done[-1], k) for k in done[-1].get("metrics") or {}}, note)
+        level = TRUSTED if word == STABLE else CARE
         return {"level": level, "text": word[0].upper() + word[1:], "reasons": [] if level == TRUSTED else [word]}
     busy = busy_runs(export, name)
     reasons: List[str] = [f"other programs were using {busy_what(busy)}"] if busy else []

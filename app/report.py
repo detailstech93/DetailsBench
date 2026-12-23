@@ -499,6 +499,7 @@ def _stress_section(export: Mapping) -> str:
             by_test[str(m.get("benchmark_name") or "-")].append(m)
     if not by_test:
         return ""
+    from app.stress.workload import NOT_STABLE, NOT_STEADY, said, state
     metrics = _mapping(export.get("metric_summaries")) or {}
     blocks = []
     for name, runs in sorted(by_test.items()):
@@ -528,7 +529,7 @@ def _stress_section(export: Mapping) -> str:
             blocks.append(_drive_stress_block(title, last, value, _mapping(last.get("series")) or {},
                                               _mapping(metrics.get(name)) or {}))
             continue
-        tiles, unstable = [], False
+        tiles, unstable, unsteady = [], False, False
         minutes = value("stress_minutes")
         judged = minutes is None or minutes >= 3      # a shorter run is mostly the warm-up
         for part in ("cpu", "gpu", "memory"):
@@ -543,15 +544,17 @@ def _stress_section(export: Mapping) -> str:
                 continue
             if score is None and errors is None:
                 continue
-            bad = bool(errors) or (judged and score is not None and round(score) < 97)
-            unstable = unstable or bad
+            word = state(score, errors, judged)
+            bad = word == NOT_STABLE
+            unstable, unsteady = unstable or bad, unsteady or word == NOT_STEADY
             label = "Memory" if part == "memory" else part.upper()
             tiles.append((f"{label} stability", f"{_whole(score)} <span>%</span>" if _whole(score) is not None
                           else "<span>not measured</span>", bad))
             tiles.append((f"{label} wrong answers", f"{_whole(errors) or 0}", bool(errors)))
         verdict = ('<div class="tile {}"><div class="label">Result</div><div class="value">{}</div></div>'
-                   .format("bad" if unstable else "good" if judged else "",
-                           "NOT stable" if unstable else "Stable" if judged else "Too short to judge"))
+                   .format("bad" if unstable else "" if unsteady or not judged else "good",
+                           "NOT stable" if unstable else "Too short to judge" if not judged
+                           else "Speed not steady" if unsteady else "Stable"))
         tile_html = verdict + "".join(
             f'<div class="tile{" bad" if bad else ""}"><div class="label">{label}</div>'
             f'<div class="value">{text}</div></div>' for label, text, bad in tiles)
@@ -574,12 +577,12 @@ def _stress_section(export: Mapping) -> str:
         parts = [p for p in ("cpu", "gpu") if value(f"{p}_stability") is not None or value(f"{p}_errors") is not None]
         blocks.append(
             f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
-            f'<p class="muted">{_text(last.get("note"))}. Stable means: no wrong answer and the slowest 30 seconds '
+            f'<p class="muted">{_text(said(last.get("note")))}. NOT stable means a wrong answer. Stable means: no wrong answer and the slowest 30 seconds '
             "did at least 97 % of the work of the fastest 30 seconds before them (no throttling); a slow start that "
             "speeds up later is not a fall, and the warm-up at the start (the first minute of a run of 3 minutes or "
             "more) is left out."
-            + (" With both together a laptop shares one power limit between them: when the GPU takes more power "
-               "the CPU slows down, and that shows here as lower CPU stability."
+            + (" Together the parts share the processor and the RAM, and on a laptop one power limit: one can slow "
+               "the other, and that shows here as a lower stability."
                if name in ("stress_cpu_gpu", "stress_system") else "")
             + (" In the whole system test half the processor's spare cores check the RAM (as in the memory test, "
                "PASS means no wrong word) while the rest run the CPU stress and one feeds the graphics card."

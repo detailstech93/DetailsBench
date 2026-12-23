@@ -92,7 +92,7 @@ def _card(t: _Test, file: Optional[str]) -> str:
     text, mark = against_this_pc(t)
     if t.kind == "stress":
         ok = level == "trusted"
-        why = (f'<p class="line {"okt" if ok else "caret"}">{"Stable" if ok else "NOT stable"}'
+        why = (f'<p class="line {"okt" if ok else "caret"}">{esc(t.verdict["text"])}'
                + (f" · steadiness {t.mean:.0f}%" if t.unit == "%" and t.mean is not None else "") + "</p>")
     else:
         why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{_word(t)[1]}: {esc(_reason(t))}</p>'

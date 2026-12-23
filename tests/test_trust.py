@@ -41,7 +41,12 @@ def test_power_limit_is_information_and_cinebench_runs_once():
 def test_no_result_stress_and_run_again():
     assert verdict(export([run(1, status="failed")]), "t")["level"] == NONE
     stress = [run(1, kind="stress", note="Stress: 10 min; CPU NOT stable: stability 85 %, 0 wrong answers")]
-    assert verdict(export(stress), "t") == {"level": CARE, "text": "NOT stable", "reasons": ["NOT stable"]}
+    # a run from before 2026-12-23: its note said NOT stable for a fall too, and no answer was wrong
+    assert verdict(export(stress), "t") == {"level": CARE, "text": "Speed not steady", "reasons": ["speed not steady"]}
+    for note in ("Stress: 10 min; CPU NOT stable: stability 99 %, 10 wrong answers",
+                 "Stress: 10 min; CPU stable: stability 99 %, 0 wrong answers; 5.0 GB of RAM checked; MEMORY FAIL: 20 "
+                 "wrong words, 9.0 GB/s", "Stress: 1 min; CPU NOT stable: stability 90 %, 3 wrong answers"):
+        assert verdict(export([run(1, kind="stress", note=note)]), "t")["text"] == "NOT stable"
     ok = [run(1, kind="stress", note="Stress: 10 min; GPU stable: stability 99 %, 0 wrong answers")]
     assert verdict(export(ok), "t")["text"] == "Stable"
     busy = [dict(r, metrics={"tel_cpu_driver_avg": {"value": 3.0}, "tel_cpu_driver_core_avg": {"value": 2.0}})

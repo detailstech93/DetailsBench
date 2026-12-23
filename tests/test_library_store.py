@@ -265,8 +265,8 @@ def test_stress_text_reads_the_load_numbers():
                                   "tel_cpu_temperature_hottest_max": {"mean": 102.0},
                                   "gpu_stability": {"mean": 99.5}, "gpu_errors": {"mean": 2},
                                   "tel_gpu0_temperature_max": {"mean": 80.0}}}}
-    assert view.stress_text(pkg) == ("5 min: CPU 98.8% stable, 63 W avg / 149 W max, 102 C max; "
-                                     "GPU 99.5% stable, 2 errors, 80 C max")
+    assert view.stress_text(pkg) == ("5 min: CPU steadiness 98.8%, 63 W avg / 149 W max, 102 C max; "
+                                     "GPU steadiness 99.5%, 2 errors, 80 C max")
 
 
 def test_add_earlier_only_sessions_with_the_parts(tmp_path, monkeypatch):

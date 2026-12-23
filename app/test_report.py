@@ -798,8 +798,9 @@ def _experts(t: _Test) -> str:
 def _notes(t: _Test) -> list:
     """What the program said about its last run ("Test: Pi, 1 billion digits; Tuning profile: ..."), as rows."""
     last = (t.done or t.measured or [{}])[-1]
+    from app.stress.workload import said
     out = []
-    for part in str(last.get("note") or "").split("; "):
+    for part in said(last.get("note")).split("; "):
         key, sep, value = part.partition(": ")
         if sep and key and value and len(key) <= 40:
             out.append((key, value))

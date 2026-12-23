@@ -3,11 +3,12 @@ minutes (settings.json "stress_minutes", chosen in the run dialog).
 
 Every second the work done is recorded (CPU answers, GPU passes). The score is the stability: the slowest
 30-second stretch as a percentage of the fastest one before it (like 3DMark's stress tests, but a slow start that
-rises later is not counted; 97 % or more is stable).
-A wrong answer from the self-check is an error: the run still completes (its charts and numbers are kept) but it
-is marked NOT stable. Power, temperatures and clocks come from the run's telemetry like every other test.
+rises later is not counted). Two findings, kept apart (2026-12-23): a wrong answer from the self-check is an error,
+NOT stable (as OCCT and MemTest86: a fault); a stretch under 97 % with every answer right is "speed not steady" (UL's
+limit, which it reads as performance not kept up, not as a fault). The run completes either way. Power, temperatures and clocks come from the run's telemetry like every other test.
 """
 
+import re
 import time
 from typing import Callable, Dict, List, Optional, Tuple
 
@@ -18,6 +19,7 @@ DEFAULT_MINUTES = 10
 MINUTE_CHOICES = (1, 5, 10, 20, 30, 60)
 WINDOW_SECONDS = 30                                 # like 3DMark's loops: short power swings even out
 STABLE_PERCENT = 97.0
+STABLE, NOT_STEADY, NOT_STABLE, TOO_SHORT = "stable", "speed not steady", "NOT stable", "too short to judge"
 JUDGE_MINUTES = 3                                   # shorter runs are mostly warm-up: no stable / NOT stable
 MODES = {
     "cpu": ("stress_cpu", "Stress test: CPU"),
@@ -42,6 +44,31 @@ def warm_up_seconds(total: int) -> int:
     """Seconds left out of the stability at the start: the parts speed up and (on a laptop) share out the power
     over the first half minute, so a run of 3 minutes or more skips its first minute, a shorter one 10 s."""
     return 60 if total >= 180 else 10
+
+
+def state(score: Optional[float], errors, judged: bool = True) -> str:
+    """The one word for a part, wherever it is shown. A Raspberry Pi 5 read NOT stable at 94 % with no wrong answer,
+    its clock at 2400 MHz all along and each part alone at 99 % (owner's, 2026-12-23)."""
+    if errors:
+        return NOT_STABLE
+    if not judged:
+        return TOO_SHORT
+    return NOT_STEADY if score is not None and round(score) < STABLE_PERCENT else STABLE    # as shown
+
+
+def run_state(metrics, note: str) -> str:
+    """The word for a whole stored run, runs from before 2026-12-23 too (their note says NOT stable for both)."""
+    if any(metrics.get(f"{part}_errors") for part in ("cpu", "gpu", "memory", "drive")) \
+            or re.search(r"[1-9]\d* (wrong|blocks read back wrong)|\bFAIL\b", note):
+        return NOT_STABLE
+    if "too short" in note:
+        return TOO_SHORT
+    return NOT_STEADY if NOT_STABLE in note or NOT_STEADY in note else STABLE
+
+
+def said(note) -> str:
+    """A stored note in today's words."""
+    return re.sub(r"NOT stable(: stability \d+ %, 0 wrong)", NOT_STEADY + r"\1", str(note or ""))
 
 
 def stability(per_second: List[float], window: int = WINDOW_SECONDS, skip: Optional[int] = None) -> Optional[float]:
@@ -199,8 +226,9 @@ class StressWorkload(Workload):
             best = max(work) if work else 0
             series[f"{name}_work"] = ("% of best second", [(t, 100.0 * w / best if best else 0.0)
                                                          for t, w in zip(times, work)])
-            unstable = bool(errors) or (score is not None and round(score) < STABLE_PERCENT)   # as shown
-            verdict = ("NOT stable" if unstable else "stable") if judged or errors else                 f"too short to judge (run {JUDGE_MINUTES} min or more)"
+            verdict = state(score, errors, judged)
+            if verdict == TOO_SHORT:
+                verdict += f" (run {JUDGE_MINUTES} min or more)"
             notes.append(f"{name.upper()} {verdict}: stability {score:.0f} %, {errors} wrong answers"
                          if score is not None else f"{name.upper()}: too short to judge, {errors} wrong answers")
         if not scores:

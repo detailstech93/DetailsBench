@@ -85,13 +85,13 @@ def test_steady_cpu_is_stable_with_charts(tmp_path):
     assert "CPU stable" in result.note and parts["cpu"].stopped
 
 
-def test_throttling_and_wrong_answers_are_not_stable(tmp_path):
+def test_a_wrong_answer_is_not_stable_and_a_fall_is_speed_not_steady(tmp_path):
     rates = [100] * 90 + [80] * 100                              # 20 % slower once hot
     result, _ = run("both", tmp_path, cpu=lambda c: FakePart(c, [100] * 190, errors=3, workers=7),
                     gpu=lambda c: FakePart(c, rates), minutes=3)
     assert result.status == "completed" and round(result.score) == 80
     assert result.metrics["cpu_errors"] == (3.0, "count") and result.metrics["gpu_errors"] == (0.0, "count")
-    assert "CPU NOT stable" in result.note and "GPU NOT stable" in result.note
+    assert "CPU NOT stable" in result.note and "GPU speed not steady" in result.note
 
 
 def test_a_part_that_dies_fails_the_run_and_everything_stops(tmp_path):
@@ -157,6 +157,8 @@ def test_report_stress_verdict_numbers_and_charts():
         assert bad not in page
     unstable = render_session_report(_stress_export({"cpu_stability": (99.0, "%"), "cpu_errors": (2, "count")}, {}))
     assert ">NOT stable</div>" in unstable and "No readings over time" in unstable
+    slow = render_session_report(_stress_export({"cpu_stability": (94.0, "%"), "cpu_errors": (0, "count")}, {}))
+    assert ">Speed not steady</div>" in slow and ">NOT stable</div>" not in slow
     failed = render_session_report(_stress_export({}, {}, status="failed"))
     assert "did not finish" in failed
 

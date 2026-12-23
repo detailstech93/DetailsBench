@@ -179,8 +179,19 @@ def test_a_stress_test_says_its_verdict_and_charts_its_steadiness_as_the_app_jud
     line, worst = steadiness(work)
     assert round(worst[2], 6) == round(stability(work), 6) and min(v for _, v in line) == worst[2]
     page = render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
-    assert "NOT stable" in page and "CPU steadiness" in page and "CPU work" in page and "RAM" in page
-    assert "Stable needs 97 %" in page and "not measured in this run (no smart plug set)" in page
+    assert '<p class="verdict care">Speed not steady</p>' in page and "this is not a fault" in page
+    assert "CPU steadiness" in page and "CPU work" in page and "RAM" in page
+    assert "why it slowed is not known" in page                 # no clock was read
+    # owner's Raspberry Pi 5, 2026-12-23: its one clock held at 2400 MHz through the fall
+    run["series"].pop("tel_cpu_core_clock_avg", None)
+    for low, words in ((2400.0, "its clock did not fall (2.40 and 2.40 GHz)"), (1500.0, "its clock fell with it, 2.40 to")):
+        run["series"]["tel_cpu_clock_avg"] = {"unit": "MHz", "points": [
+            [float(i), low if 90 <= i < 130 else 2400.0] for i in range(0, 600, 3)]}
+        held = render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
+        assert words in held and ">Clock</span>" in held
+    run["metrics"]["cpu_errors"]["value"] = 1.0
+    assert '<p class="verdict bad">NOT stable</p>' in render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
+    assert "steady needs 97 %" in page and "not measured in this run (no smart plug set)" in page
     assert "10 minutes · High performance" in page      # the plan at the top, as other reports (2026-12-14)
     for bad in ("<script", "http://", "https://", "src="):
         assert bad not in page

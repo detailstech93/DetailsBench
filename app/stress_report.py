@@ -7,7 +7,8 @@ from collections.abc import Mapping
 from typing import List, Optional
 
 from app.report import esc
-from app.stress.workload import JUDGE_MINUTES, STABLE_PERCENT, WINDOW_SECONDS, warm_up_seconds
+from app.stress.workload import (JUDGE_MINUTES, NOT_STABLE, NOT_STEADY, STABLE, STABLE_PERCENT, WINDOW_SECONDS, state,
+                                 warm_up_seconds)
 from app.test_report import _Test, _all_readings, _before, _day, _earlier_means, _experts, _num, _pc
 
 AMBER, STEEL, PAPER, RED = "#FFA51F", "#7FA7C9", "#F2F0EB", "#E5484D"
@@ -164,26 +165,25 @@ def _header(t: _Test, run: Mapping) -> str:
             if score is None and errors is None:
                 continue
             wrong += int(errors or 0)
-            fell = judged and score is not None and round(score) < STABLE_PERCENT
-            if fell:
+            word = state(score, errors, judged)
+            if word == NOT_STEADY:
                 falls.append((score, part))
-            state = "NOT stable" if fell or errors else "stable" if judged else "not judged"
             parts.append(PART_WORD[part])
-            tiles.append(_tile(PART_WORD[part], f"{score:.0f}" if score is not None else "-", state,
-                               "badb" if fell or errors else "okb" if judged else ""))
+            tiles.append(_tile(PART_WORD[part], f"{score:.0f}" if score is not None else "-", word,
+                               {NOT_STABLE: "badb", NOT_STEADY: "careb", STABLE: "okb"}.get(word, "")))
         ram_errors = _metric(run, "memory_errors")
         if ram_errors is not None:          # the whole system test checks the RAM too
             tiles.append(_tile("RAM", "FAIL" if ram_errors else "PASS", f"{ram_errors:.0f} wrong words",
                                "badb" if ram_errors else "okb"))
         tiles.append(_tile("Wrong answers", f"{wrong}", " and ".join(parts), "badb" if wrong else "okb"))
-        bad = bool(falls or wrong or ram_errors)
-        verdict = "NOT stable" if bad else "Stable" if judged else "Too short to judge"
+        bad = bool(wrong or ram_errors)
+        verdict = "NOT stable" if bad else "Too short to judge" if not judged else "Speed not steady" if falls else "Stable"
         if wrong or ram_errors:
             why = "A wrong answer: the parts gave back something else than they should."
         elif falls:
             score, part = min(falls)
             why = (f"The {PART_WORD[part] if part == 'cpu' else 'graphics card'} fell to {score:.0f} % of its best "
-                   f"for 30 seconds. Stable needs {STABLE_PERCENT:.0f} %.")
+                   f"for 30 seconds; steady needs {STABLE_PERCENT:.0f} %. No wrong answer: this is not a fault.")
         elif judged:
             why = f"Every 30 seconds stayed at {STABLE_PERCENT:.0f} % or more of its best, no wrong answer."
         else:
@@ -200,9 +200,41 @@ def _header(t: _Test, run: Mapping) -> str:
     return (f'<div class="card"><p class="title">{esc(t.title)}'
             + (f' <span class="dn">{esc(t.detail)}</span>' if t.detail else "") + "</p>"
             f'<p class="sub">{when} · Session #{esc(session.get("id"))}</p>'
-            f'<p class="verdict {"bad" if bad else "ok"}">{esc(verdict)}</p><p class="line">{esc(why)}</p>'
+            f'<p class="verdict {"bad" if bad else "care" if verdict == "Speed not steady" else "ok"}">{esc(verdict)}</p><p class="line">{esc(why)}</p>'
             f'<div class="tiles runs">{"".join(tiles)}</div>'
             + (f'<p class="line sub">{esc(sub)}</p>' if sub else "") + before + "</div>")
+
+
+CLOCKS = {"cpu": ("tel_cpu_core_clock_avg", "tel_cpu_clock_avg"), "gpu": ("tel_gpu0_sm_clock",)}
+
+
+def _clock_in_the_fall(run: Mapping) -> str:
+    """For a part whose speed was not steady: its clock in the slowest 30 seconds beside the fastest before them."""
+    out = []
+    for part, keys in CLOCKS.items():
+        work = _points(run, f"{part}_work")
+        _, worst = steadiness([v for _, v in work])
+        if state(_metric(run, f"{part}_stability"), 0, (_metric(run, "stress_minutes") or JUDGE_MINUTES)
+                 >= JUDGE_MINUTES) != NOT_STEADY or not worst:
+            continue
+        skip = warm_up_seconds(len(work))
+        first = skip if len(work) >= skip + 2 * WINDOW_SECONDS else 0
+        best = max((i for i, _ in windows([v for _, v in work]) if first + WINDOW_SECONDS - 1 <= i <= worst[1]),
+                   key=lambda i: sum(v for _, v in work[i - WINDOW_SECONDS + 1:i + 1]))
+        clock = next((p for p in (_points(run, k, .001) for k in keys) if p), [])
+
+        def mean(last):
+            seen = [v for s, v in clock if work[last - WINDOW_SECONDS + 1][0] <= s <= work[last][0]]
+            return sum(seen) / len(seen) if seen else None
+        slow, fast = mean(worst[1]), mean(best)
+        if not slow or not fast:
+            text = "its clock is not readable here, so why it slowed is not known."
+        elif slow < 0.99 * fast:
+            text = f"its clock fell with it, {fast:.2f} to {slow:.2f} GHz."
+        else:
+            text = f"its clock did not fall ({fast:.2f} and {slow:.2f} GHz), so heat or a power limit is unlikely."
+        out.append(f'<p class="held warn"><b>{PART_WORD[part]} in its slowest 30 seconds:</b> {text}</p>')
+    return "".join(out)
 
 
 def _held(t: _Test, run: Mapping) -> str:
@@ -211,8 +243,9 @@ def _held(t: _Test, run: Mapping) -> str:
         p for p in ("cpu", "gpu") if _metric(run, f"{p}_stability") is not None or _metric(run, f"{p}_errors") is not None]
     held = _held_back((t.export.get("metric_summaries") or {}).get(t.name) or {}, parts)
     held = held.replace("<h4>What held it back</h4>", "")
-    shared = ('<p class="line sub">A laptop shares one power limit: when the graphics card takes more, the CPU '
-              "slows down.</p>") if t.name in ("stress_cpu_gpu", "stress_system") else ""
+    held += _clock_in_the_fall(run)
+    shared = ('<p class="line sub">Together the parts share the processor and the RAM, and on a laptop one power '
+              "limit: one can slow the other.</p>") if t.name in ("stress_cpu_gpu", "stress_system") else ""
     return f'<h2>What held it back</h2><div class="card">{held}{shared}</div>' if held else ""
 
 
@@ -237,7 +270,7 @@ def _charts(t: _Test, run: Mapping) -> str:
             out.append(chart(f"{name} steadiness", "%", [(name, colour, [(at[i], v) for i, v in line])], end, warm,
                              STABLE_PERCENT, band,
                              f"Each 30 seconds against the fastest 30 seconds before them. Above the dashed "
-                             f"{STABLE_PERCENT:.0f} % line = Stable. Red: its lowest"
+                             f"{STABLE_PERCENT:.0f} % line = steady. Red: its lowest"
                              + (f", minute {band[0] / 60:.1f} to {band[1] / 60:.1f}" if band else "")
                              + ". Grey: the warm-up, not counted."))
         avg = windows(per_second)
@@ -253,7 +286,9 @@ def _charts(t: _Test, run: Mapping) -> str:
             unit = ((run.get("series") or {}).get(key) or {}).get("unit") or ""
             out.append(chart(title, unit, [(title.split()[0], AMBER, work)], end))
     for title, unit, lines in READING_CHARTS:
-        chosen = [(label, colour, _points(run, key, scale)) for label, colour, part, key, scale in lines
+        # a processor without per-core clocks (Raspberry Pi) has the one clock
+        chosen = [(label, colour, _points(run, key, scale) or (_points(run, "tel_cpu_clock_avg", scale)
+                                                               if key == "tel_cpu_core_clock_avg" else [])) for label, colour, part, key, scale in lines
                   if not part or part in parts]
         has_plug = any(label.startswith("Whole PC") and p for label, _, p in chosen)
         out.append(chart(title, unit, chosen, end,
@@ -276,8 +311,8 @@ def render_body(t: _Test) -> Optional[str]:
 
 
 CSS = """
-.verdict{font-size:30px;font-weight:600;margin:14px 0 4px}.verdict.bad{color:var(--r)}.verdict.ok{color:var(--s)}
-.dn{color:var(--m);font-weight:400}.badb .k:last-child{color:var(--r)}.okb .k:last-child{color:var(--s)}
+.verdict{font-size:30px;font-weight:600;margin:14px 0 4px}.verdict.bad{color:var(--r)}.verdict.ok{color:var(--s)}.verdict.care{color:var(--a)}
+.dn{color:var(--m);font-weight:400}.badb .k:last-child{color:var(--r)}.okb .k:last-child{color:var(--s)}.careb .k:last-child{color:var(--a)}
 .held{border-left:3px solid var(--l);padding:2px 10px;margin:8px 0;line-height:1.55}
 .held.good{border-color:var(--s)}.held.warn{border-color:var(--a)}.held.bad{border-color:var(--r)}
 .sc{background:var(--c);border:1px solid var(--l);border-radius:10px;padding:14px 16px 10px;margin-bottom:12px;cursor:zoom-in}

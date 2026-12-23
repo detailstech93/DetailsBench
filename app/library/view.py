@@ -192,7 +192,7 @@ def stress_text(pkg: Mapping) -> str:
                               ("gpu", "tel_gpu0_power", "tel_gpu0_temperature")):
         if kind not in (side, "system") or mean(f"{side}_stability") is None:
             continue
-        bits = [f"{mean(f'{side}_stability'):.1f}% stable"]
+        bits = [f"steadiness {mean(f'{side}_stability'):.1f}%"]
         errors = mean(f"{side}_errors")
         if errors:
             bits.append(f"{errors:.0f} errors")

@@ -176,7 +176,7 @@ def test_part_results_show_the_whole_device_power():
     pkg = {"attribution": {"part": "system"}, "test": {},
            "result": {"metrics": {"cpu_stability": {"mean": 99.0}, "tel_plug_power_avg": {"mean": 310.2},
                                   "tel_plug_power_max": {"mean": 355.0}}}}
-    assert view.stress_text(pkg) == "CPU 99.0% stable; whole device 310 W avg / 355 W max"
+    assert view.stress_text(pkg) == "CPU steadiness 99.0%; whole device 310 W avg / 355 W max"
 
 
 def test_report_table_has_the_plug_row_only_when_read():
