@@ -133,6 +133,10 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     assert "No result of this kind: B" in texts(2) and not any("ran on the same system" in t for t in texts(2))
     page.kind_pills[0].click()
     assert "Blender" in texts(2) and not any("No result" in t for t in texts(2))
+    assert not any("not the same test" in t for t in texts(2))
+    other["test"], app_run["test"] = dict(other["test"], version="9.9"), dict(app_run["test"], version="9.8")
+    page.fill_compare()
+    assert "another benchmark version: not the same test" in texts(2)
 
 
 def _game(key, mean, rt="Off", up="Off", fg="Off", when="2026-12-01T10:00:00"):
@@ -223,3 +227,26 @@ def test_windows_against_linux_only_on_one_device(monkeypatch):
     page.show_view(2)
     said = [w.text() for w in page.stack.widget(2).widget().findChildren(QLabel)]
     assert said.count("Windows") == said.count("Linux") == 1 and any("<b>33% faster</b>" in t for t in said)
+
+
+def test_two_devices_compare_on_everything_they_ran():
+    """Owner 2026-12-23: Olares One against GEEKOM A5 showed four stress readings, not their processors' and cards'
+    tests, which are kept under those parts."""
+    def ran(device, part, test_id, mean):
+        p = _game(f"{part}:{device}", mean)
+        p["test"].update(id=test_id, name=test_id, group="cpu")
+        p["test"]["settings"].pop("game")
+        p["attribution"].update(part=part, test_id=test_id)
+        p["pc"].update(system_key=f"system:{device}", unit_id=device)
+        p["package_id"] = f"{device}{part}{test_id}"
+        return p
+    results = [ran("one", "cpu", "blender", 100), ran("one", "gpu", "gravity", 50),
+               ran("two", "cpu", "blender", 80), ran("two", "gpu", "gravity", 60), ran("two", "cpu", "zip", 9)]
+    results.append(dict(results[1], attribution=dict(results[1]["attribution"], part="cpu", paired="GPU"),
+                        result=dict(results[1]["result"], mean=1)))         # a copy under the CPU is not counted
+    found = compare.compare(results, ["system:one", "system:two"], {"system:one": "One", "system:two": "Two"})
+    assert [p["name"] for p in found["parts"]] == ["One", "Two"]
+    assert [(r["test"], [c["mean"] for c in r["cells"]]) for r in found["rows"] if r["all"]] == [
+        ("blender", [100, 80]), ("gravity", [50, 60])]
+    # one part alone still holds only its own
+    assert [r["test"] for r in compare.compare(results, ["cpu:one", "cpu:two"])["rows"] if r["all"]] == ["blender"]

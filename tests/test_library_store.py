@@ -697,3 +697,24 @@ def test_the_library_is_checked_from_the_advanced_page(qapp, tmp_path):
     page.buttons["Check the library"].click()
     later.pop()()
     assert "2 checked, 1 not taken" in tab.status.text() and "changed or cut" in tab.status.text()
+
+
+def test_memory_is_named_as_ram_and_unread_modules_stay_with_their_device(tmp_path):
+    """Owner 2026-12-23: "15 GB" in the list of devices said nothing, and stood for the RAM of two different PCs."""
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    store.open_library(lib, create=True)
+    two = [{"size_gb": 8.0, "configured_mts": 3200}] * 2
+    for n, (model, unit, modules) in enumerate((("One", "u1", []), ("Two", "u2", []), ("Three", "u3", two),
+                                                ("Four", "u4", two))):
+        hw = dict(HW, unit_id=unit, device=dict(HW["device"], model=model),
+                  ram={"total_gb": 16.0 if modules else 15.4, "modules": modules})
+        pkgs = pk.build_packages(dict(export(hw=hw, runs=[run("passmark_memory", "cpu", 100.0 + n)])))[0]
+        store.to_outbox(tmp_path / "o", pkgs)
+    store.send(tmp_path / "o", lib)
+    index = LibraryIndex(tmp_path / "i.db")
+    index.refresh(lib)
+    from app.library import view
+    names = [p["name"] for p in view.parts(index.results(), {})["memory"]]
+    assert names == ["RAM 15 GB usable (Dell Inc. One)", "RAM 15 GB usable (Dell Inc. Two)",
+                     "RAM 16 GB 3200 MT/s (2 x 8 GB)"]          # the same modules in two PCs are one part

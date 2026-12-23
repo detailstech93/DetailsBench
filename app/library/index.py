@@ -61,6 +61,18 @@ def one_build(key: Optional[str]) -> Optional[str]:
     return m.group(1) if m else key
 
 
+def name_memory(pkg: dict, names: Dict[str, str]) -> None:
+    """Say it is RAM ("15 GB" alone in a list said nothing, owner 2026-12-23). Where the modules could not be read
+    (Linux) the size is what the system can use, and it is no part to know again: the StarLite's and the BC-250's
+    were listed as one, so there it is that device's RAM."""
+    a, device = pkg["attribution"], pkg["pc"].get("system_key") or pkg["pc"].get("unit_id")
+    size = a.get("part_name") or ""
+    if (a.get("part_key") or "").endswith(":?:?"):
+        a["part_key"] += f":{device}"
+        size = f"{size} usable ({names.get(device) or device_name(pkg['pc'])})"
+    a["part_name"] = f"RAM {size}"
+
+
 def same_devices(systems) -> Dict[str, str]:
     """{imported device's key: the measured device's key} when an imported device has the name of exactly one measured
     device, so both are one device in the library (owner, 2026-11-15: the K10 was listed twice, once with the video
@@ -210,7 +222,7 @@ class LibraryIndex:
         return {k: v for k, v in out.items() if v}
 
     def results(self, include_deleted: bool = False, part: Optional[str] = None) -> List[dict]:
-        gone, used = self.deleted(), self.used()
+        gone, used, names = self.deleted(), self.used(), self.names()
         query, args = "SELECT json FROM packages", []
         if part:
             query, args = query + " WHERE part = ?", [part]
@@ -238,6 +250,8 @@ class LibraryIndex:
                 if key:
                     pkg["attribution"]["joined_from"] = pkg["attribution"].get("part_key")    # its name stays
                     pkg["attribution"]["part_key"] = pkg["pc"]["system_key"] = key
+                if pkg["attribution"].get("part") == "memory":
+                    name_memory(pkg, names)
                 pkg["deleted"] = gone.get(pkg["package_id"])
                 pkg["used"] = used.get(pkg["package_id"])
                 pkg["test"]["unit"] = canonical(pkg["test"].get("unit"))     # "pts" written before 2026-10-25

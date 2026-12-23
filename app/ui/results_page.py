@@ -764,6 +764,9 @@ class ResultsPage(QWidget):
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             value.setMinimumWidth(90)
             grid.addWidget(value, n, 2)
+        other = [n for n in row["notes"] if n.endswith("not the same test")]     # another version or settings
+        if other:
+            grid.addWidget(_label("; ".join(other), "sub"), grid.rowCount(), 0, 1, 3)
         return card
 
     def _fill_one(self, col, key: str):
@@ -867,7 +870,7 @@ class ResultsPage(QWidget):
         both = [r for r in result["rows"] if r["all"]]
         one = [r for r in result["rows"] if not r["all"]]
         col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
-                             f"Bars: % of the faster one.", "sub"))
+                             f"Bars: % of the faster one.\nWindows against Linux: leave one device alone.", "sub"))
         colors = [BAR_COLORS[self.chosen.index(k)] for k in left]       # as on the chips above
         for row in both:
             col.addWidget(self._compare_card(row, names, colors))

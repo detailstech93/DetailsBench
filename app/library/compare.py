@@ -15,6 +15,7 @@ from datetime import datetime
 from typing import Dict, List, Mapping, Optional
 
 from app.library import games, view
+from app.library.index import device_name
 from app.library.package import fingerprint_of
 from app.stats import CLOSE, MIN_RUNS, REAL, SMALLEST_PERCENT, difference, difference_text, interval_text
 
@@ -193,13 +194,18 @@ def compare(results: List[Mapping], part_keys: List[str], names: Optional[Mappin
     part has none), the % difference to the first part, the best part, and notes. Tests all parts have come first."""
     names = names or {}
     results = power(results)
-    parts, chosen = [], {}
+    parts, chosen, devices = [], {}, view._device_keys(results)
     for key in part_keys:
-        mine = [p for p in results if p["attribution"]["part_key"] == key]
+        own = [p for p in results if p["attribution"]["part_key"] == key]
+        # a whole device: what its processor, card, RAM and drive measured too (owner 2026-12-23: two PCs lined up on
+        # their stress tests only), a game once, not again under its CPU
+        mine = own + [p for p in results if p["attribution"]["part_key"] != key and not p["attribution"].get("paired")
+                      and (p["pc"].get("system_key") or devices.get(p["pc"]["unit_id"])) == key]
         if not mine:
             continue
-        parts.append({"key": key, "name": view.part_name(mine, names)})
-        chosen[key] = _chosen(_scores(results, key))
+        parts.append({"key": key, "name": view.part_name(own, names) if own
+                      else names.get(key) or device_name(mine[0]["pc"])})
+        chosen[key] = _chosen([p for p in mine if _scorable(p)])
     return {"mode": "parts", "title": " vs ".join(p["name"] for p in parts), "parts": parts,
             "rows": _rows(parts, chosen)}
 
