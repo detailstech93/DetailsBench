@@ -165,7 +165,7 @@ class LibraryIndex:
             db.execute("INSERT OR REPLACE INTO info VALUES ('library', ?)", (str(library),))
             db.execute("INSERT OR REPLACE INTO info VALUES ('refreshed_at', ?)",
                        (datetime.now().isoformat(timespec="seconds"),))
-        return {"added": added, "events": events, "skipped": [f"{p}: {why}" for p, why in sorted(trouble.items())]}
+        return {"added": added, "events": events, "checked": sum(p.startswith("packages/") for p in there), "skipped": [f"{p}: {why}" for p, why in sorted(trouble.items())]}
 
     def trouble(self) -> List[str]:
         """The library's files that are not as they were written, one line each."""

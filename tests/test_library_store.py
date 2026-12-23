@@ -677,3 +677,23 @@ def test_the_library_screen_lists_files_not_as_written(qapp, tmp_path):
     _edited(next(lib.glob("packages/*/*/blender_benchmark.json")), same_time=True)
     tab.reload.click()
     assert "Not taken from the library (1):" in tab.status.text() and "changed or cut" in tab.status.text()
+
+
+def test_the_library_is_checked_from_the_advanced_page(qapp, tmp_path):
+    """Owner 2026-12-23: "no Refresh" (that button's block is hidden in the app; its rows are on Advanced)."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QTabWidget
+    from app.ui.advanced_page import AdvancedPage
+    from app.ui.library_tab import LibraryTab
+    data, lib = _library(tmp_path)
+    later = []
+    tab = LibraryTab(lambda: data, in_background=later.append)
+    page = AdvancedPage(SimpleNamespace(choose_reports_folder=None), QTabWidget(), tab)
+    page.buttons["Check the library"].click()
+    assert "Reading the results library" in tab.status.text()
+    later.pop()()
+    assert "2 checked, all as they were written" in tab.status.text()
+    _edited(next(lib.glob("packages/*/*/blender_benchmark.json")), same_time=True)
+    page.buttons["Check the library"].click()
+    later.pop()()
+    assert "2 checked, 1 not taken" in tab.status.text() and "changed or cut" in tab.status.text()

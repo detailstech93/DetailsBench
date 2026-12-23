@@ -69,6 +69,9 @@ def send_waiting(data_dir: Path, library: Optional[Path] = None, every: bool = F
     for p in problems + got["skipped"]:
         logger.warning("Results library: %s", p)
     text = f"{sent} result(s) added to the library"
+    if every:
+        text += f"; {got['checked']} checked, " + (f"{len(got['skipped'])} not taken" if got["skipped"]
+                                                    else "all as they were written")
     still = len(store.waiting(outbox))
     if still:
         text += f"; {still} still wait on this PC"

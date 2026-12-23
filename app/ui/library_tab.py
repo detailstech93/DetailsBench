@@ -252,6 +252,7 @@ class LibraryTab(QWidget):
         return LibraryIndex(self._data() / sync.INDEX)
 
     def refresh(self, text: str = "") -> None:
+        text = text or ("Reading the results library..." if self._reading else "")
         data = self._data()
         folder = sync.folder_setting(data)
         self.folder_label.setText(f"Library folder: {folder}" if folder else "Library folder: none chosen yet")

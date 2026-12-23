@@ -90,6 +90,7 @@ class AdvancedPage(QScrollArea):
                 ("After each run", None, library.auto),
                 ("Waiting on this PC", library.send, "Send now"),
                 ("Earlier sessions", library.add_earlier, "Add..."),
+                ("Check the library", lambda: library.send(every=True), "Check now"),
                 ("Deleted results", self.open_library, "Show and restore..."),
                 ("Devices", self.open_library, "Name..."))
         self.buttons = {}
@@ -209,9 +210,10 @@ class AdvancedPage(QScrollArea):
         self.values["Waiting on this PC"].setText(f"{waiting} results not sent yet" if waiting else
                                                   "Nothing waiting")
         self.values["Earlier sessions"].setText("Add this PC's older sessions")
+        self.values["Check the library"].setText("Is each result still as it was written?")
         self.values["Deleted results"].setText("Hidden, never erased")
         self.values["Devices"].setText("Give a device a name")
-        for name in ("Waiting on this PC", "Earlier sessions"):
+        for name in ("Waiting on this PC", "Earlier sessions", "Check the library"):
             self.buttons[name].setEnabled(folder is not None)
         self._fill_opencl(data)
         try:
