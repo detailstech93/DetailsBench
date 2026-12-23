@@ -309,6 +309,19 @@ def test_not_enough_memory_is_not_tried_again(db, tmp_path):
     assert len(wl.contexts) == 1
 
 
+@pytest.mark.parametrize("kind, runs", [("ai", 1), ("game", 3)])
+def test_an_ai_warm_up_that_reaches_its_time_limit_is_not_repeated(db, tmp_path, kind, runs):
+    """GEEKOM 2026-12-23: Llama 3.1 8B needs over its hour; each other run would have taken an hour to fail too.
+    A game goes on: its first start may only have built its shaders."""
+    database, sid = db
+    wl = Scripted("slow", [WorkloadResult(status="timed_out", error="timeout after 3600 s"), ok(1.0), ok(1.0)])
+    wl.benchmark_type = kind
+    after = Scripted("tool_b", [ok(2.0)])
+    AutomationRunner(database, sid, [PlanItem(wl, repetitions=2, warmup_runs=1, retries=1),
+                                     PlanItem(after, repetitions=1, warmup_runs=0)], tmp_path / "o").run()
+    assert len(wl.contexts) == runs and len(after.contexts) == 1
+
+
 def test_a_test_queued_during_the_run_runs_after_the_planned_ones(db, tmp_path):
     """Queue next (owner, 2026-10-23): added while a test runs, it runs last in the same session; a test already in
     the run is not added twice; after the run nothing is queued."""

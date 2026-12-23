@@ -665,6 +665,14 @@ class AutomationRunner:
                                      f"({result.error}); its other runs are not started")
                     self.on_step(position + 1, len(schedule), f"{wl.display_name}: stopped, not run again")
                 continue
+            if is_warmup and result.status == "timed_out" and wl.benchmark_type == "ai":
+                # its other runs do the same work, so each would reach the limit too (a game's may not: its first
+                # start builds the shaders)
+                if self._drop_rest(schedule, position, item, skip=False):
+                    self.on_progress(f"{wl.display_name}: too slow on this PC ({result.error}); its other runs are "
+                                     "not started")
+                    self.on_step(position + 1, len(schedule), f"{wl.display_name}: stopped, too slow on this PC")
+                continue
             if self._too_long(summary, schedule, position, item, result):
                 continue
             if result.status == "cancelled":

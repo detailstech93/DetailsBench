@@ -126,7 +126,7 @@ def test_each_scenario_picks_the_config_of_this_pcs_graphics_card(tmp_path):
     # hidden like another OS's test: no config for this graphics card (owner, 2026-11-17)
     assert reason.system_blocks(host=Host("windows", "x64")) == why and w.system_blocks(host=Host("windows", "x64")) is None
     assert mlperf_client.MlperfClientWorkload(exe=None, test_id="mlperf_client_phi4reason", gpus=both).system_blocks(host=Host("windows", "x64")) is None
-    assert reason.timeout_seconds == 7200
+    assert reason.timeout_seconds == amd.timeout_seconds == 7200
     none = mlperf_client.MlperfClientWorkload(exe=exe, test_id="mlperf_client_qwen3", gpus=lambda: [])
     assert none.availability() == (False, "no NVIDIA, AMD or Intel graphics card found")
     first = mlperf_client.MlperfClientWorkload(exe=exe, gpus=both)

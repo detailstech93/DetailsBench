@@ -174,8 +174,10 @@ class MlperfClientWorkload(Workload):
         self.exe = exe if exe is not None else mlperf_path()
         self.data_dir = data_dir or (self.exe.parent / "data" if self.exe else None)
         self.display_name = f"MLPerf Client ({self.title})"
-        if test_id == "mlperf_client_phi4reason":
-            self.timeout_seconds = 2 * 3600      # a reasoning model writes long answers
+        if test_id != "mlperf_client":
+            # a reasoning model writes long answers; Llama 3.1 8B needs over an hour on a Vega 8 (GEEKOM, 2026-12-23:
+            # four of its five parts in 53 min, so the hour ended its warm-up before the "too long" question)
+            self.timeout_seconds = 2 * 3600
 
     def system_blocks(self, host=None) -> Optional[str]:
         """Windows ARM (owner, 2026-10-22: hide it there): MLPerf Client's ARM64 build has Qualcomm NPU configs only
