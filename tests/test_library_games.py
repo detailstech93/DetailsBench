@@ -104,6 +104,12 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     page.rt_filter.setCurrentIndex(page.rt_filter.findData(""))
     page.rank_by(compare._test_key(app_run))    # an app's Rank link shows the apps
     assert page.games is False and page.rank_rows and page.rank_key == compare._test_key(app_run)
+    assert not any("usually differ" in t for t in texts(3))                     # one result: too little to say
+    library.results += [dict(app_run, package_id=f"s{n}", pc=dict(app_run["pc"], unit_id=f"pc{n % 3}"),
+                             result=dict(app_run["result"], runs=3, scores=[98, 100, 102])) for n in range(6)]
+    page.fill_rank()
+    assert "· runs usually differ 2.0%, a noisy test" in texts(3)
+    del library.results[4:]
     page.rank_by(compare._test_key(native))
     sets = [page.set_box.itemText(n) for n in range(page.set_box.count())]      # one set of options at a time
     assert page.rank_rows[0][1].startswith("144") and len(sets) == 2 and sets[0].endswith("native")

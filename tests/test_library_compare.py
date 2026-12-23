@@ -41,6 +41,40 @@ def test_newest_driver_difference_and_best():
     assert row["best"] == 1 and row["os"] == "Windows" and not row["notes"]
 
 
+def _spread_pkg(pc, scores, **more):
+    p = pkg("cpu" + pc, "bench", 100)
+    p["pc"] = {"unit_id": pc, "os": {"name": "Windows 11"}}
+    p["result"].update({"scores": scores, "runs": len(scores)}, **more)
+    return p
+
+
+def test_usual_spread_is_the_middle_of_the_pcs():
+    """Lab step 3 item 5: runs 100 +- x differ x% (standard deviation of 3); one PC measured often or one bad day
+    does not decide."""
+    def runs(x):
+        return [100 - x, 100, 100 + x]
+    good = [_spread_pkg("a", runs(1)) for _ in range(6)] + [_spread_pkg("a", runs(30)),
+                                                          _spread_pkg("b", runs(2)), _spread_pkg("c", runs(3))]
+    found = compare.usual_spread(good, "bench")
+    assert found["percent"] == pytest.approx(2) and (found["low"], found["high"]) == pytest.approx((1, 3))
+    assert (found["results"], found["pcs"]) == (9, 3)
+    assert found["noisy"]                       # 1.5, 2 and 2.5 without one of the PCs
+    calm = good[:7] + [_spread_pkg("b", runs(1.2)), _spread_pkg("c", runs(0.2))]
+    assert compare.usual_spread(calm, "bench")["percent"] == pytest.approx(1) and \
+        not compare.usual_spread(calm, "bench")["noisy"]
+    # a game's key names its settings; the test is the same one. Watts and efficiency have no runs of their own
+    assert compare.usual_spread(good, "bench@abc#gpu") == found and compare.usual_spread(good, "bench:energy, CPU") is None
+    # too little to say: another test, two PCs, four results
+    assert compare.usual_spread(good, "other") is None and compare.usual_spread(good[:8], "bench") is None
+    assert compare.usual_spread(good[5:], "bench") is None
+    # not the test's own spread
+    for bad in (_spread_pkg("d", runs(50), trust="Run again: other programs were using the CPU"),
+                _spread_pkg("d", runs(50), power="mixed"), _spread_pkg("d", [90, 110]),
+                _spread_pkg("d", runs(0), trust="Use with care: a frame limit held it at 60 FPS"),
+                dict(_spread_pkg("d", runs(50)), deleted={"reason": "x"}), dict(_spread_pkg("d", runs(50)), old_session=True)):
+        assert compare.usual_spread(good + [bad], "bench") == found
+
+
 def test_rows_of_one_name_keep_their_order_at_every_start():
     """glmark2's scenes share one name; their rows changed places from one start of the app to the next, as Python
     orders a set anew each time (2026-12-22)."""

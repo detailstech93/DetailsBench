@@ -10,18 +10,20 @@ the screen and the HTML report show the same thing.
 
 import html
 import re
+import statistics
 from datetime import datetime
 from typing import Dict, List, Mapping, Optional
 
 from app.library import games, view
 from app.library.package import fingerprint_of
-from app.stats import CLOSE, REAL, difference, difference_text, interval_text
+from app.stats import CLOSE, MIN_RUNS, REAL, SMALLEST_PERCENT, difference, difference_text, interval_text
 
 LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
 NO_WORD_KINDS = ("power", "efficiency")          # one number made from the runs: no run scores of its own
 SKIP_KINDS = {"info", "stress"}                                          # text and load checks: no score to line up
 SET_ASIDE = ("WSL", "virtual machine", "emulated")        # never in a ranking (owner, 2026-10-21)
 CHARGER = "charger"
+USUAL_RESULTS, USUAL_PCS = 5, 3          # fewer say too little about a test's usual spread
 
 
 def condition(p: Mapping) -> Optional[str]:
@@ -127,6 +129,36 @@ def _difference(a: Mapping, b: Mapping) -> Optional[dict]:
     if a["attribution"].get("kind") in NO_WORD_KINDS:
         return None
     return difference(a["result"].get("scores") or [], b["result"].get("scores") or [])
+
+
+def usual_spread(results: List[Mapping], test_id: str) -> Optional[dict]:
+    """How much the runs of a test usually differ (lab step 3 item 5, vault "Plan - typical spread per test
+    (2026-12-23)"): the standard deviation of each result's runs in % of their average, the middle one of each PC,
+    then the middle one of the PCs, so a PC measured often does not decide alone and one bad day does not count much.
+    A PC on Windows and on Linux counts as two. Every version and setting of the test together. None under 5 results or 3 PCs, and for a number made from
+    the runs. "noisy": over the smallest difference the app calls real, whichever PC is left out."""
+    if ":" in test_id:                          # watts, efficiency: no run scores of its own
+        return None
+    test_id = test_id.split("@")[0]             # a game's key names its settings too
+    by_pc: Dict[str, List[float]] = {}
+    for p in results:
+        a, r = p["attribution"], p["result"]
+        if (a.get("test_id") or p["test"]["id"]) != test_id or not _scorable(p) or p.get("old_session") \
+                or a.get("kind") or (p["test"].get("group") == "battery"):
+            continue
+        trust, scores = r.get("trust") or "", r.get("scores") or []
+        # runs disturbed, on changing power, or held at one frame rate: not the test's own spread
+        if len(scores) < MIN_RUNS or min(scores) <= 0 or condition(p) is None \
+                or trust.startswith("Run again") or "a frame limit held it" in trust:
+            continue
+        by_pc.setdefault(p["pc"]["unit_id"], []).append(100 * statistics.stdev(scores) / statistics.mean(scores))
+    count = sum(map(len, by_pc.values()))
+    if count < USUAL_RESULTS or len(by_pc) < USUAL_PCS:
+        return None
+    each = [statistics.median(v) for v in by_pc.values()]
+    noisy = all(statistics.median(each[:n] + each[n + 1:]) > SMALLEST_PERCENT for n in range(len(each)))
+    return {"percent": statistics.median(each), "low": min(each), "high": max(each), "results": count,
+            "pcs": len(each), "noisy": noisy}
 
 
 def with_word(text: str, found: Optional[Mapping]) -> str:

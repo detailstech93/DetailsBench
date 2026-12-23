@@ -715,6 +715,18 @@ class ResultsPage(QWidget):
         parts = self._parts()
         return [p for kind, _ in view.KINDS for p in parts.get(kind, [])]
 
+    def _usual(self, row: dict) -> QLabel:
+        """How much this test's runs usually differ, in the whole library; empty while too few results say it."""
+        from app.library.compare import usual_spread
+        found = usual_spread(self._results(), row["key"][0])
+        if not found:
+            return _label("", "sub")
+        label = _label(f"· runs usually differ {found['percent']:.1f}%" + (", a noisy test" if found["noisy"] else ""),
+                       "sub")
+        label.setToolTip(f"{found['low']:.1f}% to {found['high']:.1f}% from one PC to another (its Windows and Linux count apart)\n"
+                         f"{found['results']} results from {found['pcs']} of them (standard deviation of the runs)")
+        return label
+
     def _compare_card(self, row: dict, names: List[str], colors: List[str]) -> QFrame:
         """One test, a bar for each of the names."""
         from app.library import games
@@ -728,6 +740,7 @@ class ResultsPage(QWidget):
         head.addWidget(title)
         head.addWidget(_label((games.set_name(row["options"]) + " · " if row["options"] else "")
                               + f"{row['os'] or 'OS not recorded'} · {row['unit']}", "sub"))
+        head.addWidget(self._usual(row))
         head.addStretch(1)
         said = _label(faster_text(row, names), "sub")
         between = interval_text(row["lead"])
@@ -983,6 +996,7 @@ class ResultsPage(QWidget):
                                   f"{row['unit']} · " + ("lower is faster" if row["lower_is_better"] else
                                                          "higher is faster") + " · % of the best"
                                   + (f" · {aside} set aside (VM, emulated or on battery)" if aside else ""), "sub"))
+            head.addWidget(self._usual(row))
         head.addStretch(1)
         grid.addLayout(head, 0, 0, 1, 5)
         self.rank_rows = []
