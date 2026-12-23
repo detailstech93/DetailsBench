@@ -26,6 +26,8 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional
 
+from app.system_info import soc_gpu
+
 logger = logging.getLogger(__name__)
 
 SCHEMA = 1
@@ -369,6 +371,9 @@ def linux_capture(data_path: Path, root: Path = Path("/"), run: Callable = subpr
                      "vram_mb": vram // 2 ** 20 if vram else None, "power_limit_w": None, "power_default_w": None, "power_max_w": None,
                      "source": "/sys/class/drm"})
         gpus[-1]["name"] = lspci_name(gpus[-1]["vendor_id"], gpus[-1]["device_id"], run)
+        built_in = soc_gpu(uevent)
+        if built_in:                            # 14e4: Broadcom's number, as its Vulkan driver gives it
+            gpus[-1].update(name=built_in[0], vendor_id="14e4", device_id=built_in[1])
     disk = _block_of(data_path, root)
     drives = []
     for blk in sorted((root / "sys/block").glob("*")):

@@ -2,8 +2,10 @@
 
 import subprocess
 import platform
+import re
 import logging
 import sys
+from pathlib import Path
 from typing import List, Optional, Tuple
 
 # Configure basic logging for hardware detection issues
@@ -330,7 +332,24 @@ def parse_lspci_gpus(text: str) -> List[str]:
     return out
 
 
-def _linux_gpus(run=subprocess.run) -> List[str]:
+# The Broadcom chips' graphics are no PCI device: the device tree names them (OF_COMPATIBLE in the card's uevent).
+# Read on a Raspberry Pi 5 (2026-12-23: glmark2 "no gpu found" for the library); the others from the kernel's bindings
+SOC_GPUS = {"brcm,2712-v3d": "Broadcom VideoCore VII", "brcm,2711-v3d": "Broadcom VideoCore VI",
+            "brcm,bcm2835-vc4": "Broadcom VideoCore IV"}
+
+
+def soc_gpu(uevent: str) -> Optional[Tuple[str, str]]:
+    """(name, device id) of a graphics core built into the chip, or None (also for a display output alone)."""
+    found = next((c for c in re.findall(r"^OF_COMPATIBLE_\d+=(\S+)", uevent or "", re.M) if c in SOC_GPUS), None)
+    return (SOC_GPUS[found], found.split(",")[1]) if found else None
+
+
+def _soc_gpus(drm=Path("/sys/class/drm")) -> List[str]:
+    cards = [c for c in sorted(drm.glob("card[0-9]*")) if "-" not in c.name]
+    return [g[0] for g in (soc_gpu(_read(c / "device/uevent")) for c in cards) if g]
+
+
+def _linux_gpus(run=subprocess.run, soc=_soc_gpus) -> List[str]:
     """nvidia-smi names first (exact model), then lspci; WSL has no PCI list, only the NVIDIA tool."""
     names: List[str] = []
     for command, parse in ((["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"],
@@ -344,7 +363,7 @@ def _linux_gpus(run=subprocess.run) -> List[str]:
             for name in parse(res.stdout or ""):
                 if name not in names and not any(name in n or n in name for n in names):
                     names.append(name)
-    return names
+    return names or soc()
 
 
 def linux_summary(read=_read, run=subprocess.run) -> dict:

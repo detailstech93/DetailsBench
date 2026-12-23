@@ -6,6 +6,7 @@ changed files. A package of a newer format, or one whose hash does not match, is
 """
 
 import json
+import re
 import sqlite3
 from contextlib import contextmanager
 from datetime import datetime
@@ -46,6 +47,13 @@ def device_name(pc: dict) -> str:
 def _plain(name: Optional[str]) -> str:
     """Letters and digits only: the sheets' "AMD Bc -250" is the BC-250's "AMD BC-250"."""
     return "".join(ch for ch in (name or "").lower() if ch.isalnum())
+
+
+def one_build(key: Optional[str]) -> Optional[str]:
+    """A build's key without its card's memory size: the BC-250's is a BIOS setting (512 MB, then 6 GB), and the same
+    board was listed as two devices (owner, 2026-12-23). The unit and the card itself stay in the key."""
+    m = re.match(r"(system:build:.+:gpu:[^:]+:[^:]+:[^:]+):[^:]+$", key or "")
+    return m.group(1) if m else key
 
 
 def same_devices(systems) -> Dict[str, str]:
@@ -166,7 +174,7 @@ class LibraryIndex:
         out = {}
         with self._db() as db:
             for key, name in db.execute("SELECT part_key, name FROM names ORDER BY path"):
-                out[key] = name
+                out[one_build(key)] = name
         return {k: v for k, v in out.items() if v}
 
     def results(self, include_deleted: bool = False, part: Optional[str] = None) -> List[dict]:
@@ -176,19 +184,24 @@ class LibraryIndex:
             query, args = query + " WHERE part = ?", [part]
         out = []
         with self._db() as db:
-            systems = list(db.execute("SELECT DISTINCT part_key, part_name FROM packages WHERE part = 'system'"))
+            systems = [(one_build(key), name) for key, name in
+                       db.execute("SELECT DISTINCT part_key, part_name FROM packages WHERE part = 'system'")]
             # a device with only processor or card results (the BC-250, 2026-12-15) is still the device its
             # imported results name: matched by its firmware name
             for (text,) in db.execute("SELECT json FROM packages WHERE part != 'system'"):
                 pc = json.loads(text).get("pc") or {}
                 if pc.get("system_key"):
-                    systems.append((pc["system_key"], device_name(pc)))
+                    systems.append((one_build(pc["system_key"]), device_name(pc)))
             same = same_devices(systems)
             for key, same_as in db.execute("SELECT part_key, same_as FROM same ORDER BY path"):
-                same[key] = same_as         # a record in the library wins over the name; empty takes it back
+                same[one_build(key)] = one_build(same_as)         # a record in the library wins over the name; empty takes it back
             same = {k: v for k, v in same.items() if v}
             for (text,) in db.execute(query + " ORDER BY created_at", args):
                 pkg = json.loads(text)
+                if pkg["pc"].get("system_key"):
+                    pkg["pc"]["system_key"] = one_build(pkg["pc"]["system_key"])
+                if pkg["attribution"].get("part") == "system":
+                    pkg["attribution"]["part_key"] = one_build(pkg["attribution"].get("part_key"))
                 key = same.get(pkg["attribution"].get("part_key"))
                 if key:
                     pkg["attribution"]["joined_from"] = pkg["attribution"].get("part_key")    # its name stays

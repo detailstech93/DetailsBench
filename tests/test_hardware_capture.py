@@ -173,3 +173,21 @@ def test_a_btrfs_folder_finds_its_disk_through_the_mount(tmp_path, monkeypatch):
         "sys/class/block/nvme0n1p3"                     # the longest mount wins, not /
     assert hardware._block_from_mount("/homework", tmp_path) == "sys/class/block/nvme0n1p2"
     assert hardware._block_from_mount("/mnt/games_data/Database", tmp_path) is None     # a share is no drive
+
+
+def test_the_graphics_of_a_raspberry_pi_have_a_name(tmp_path, no_nvidia):
+    """Owner's Raspberry Pi 5, 2026-12-23: "glmark2 not added: no gpu found". Its uevents as read there."""
+    from app.library.attribution import attribute
+    from app.system_info import _linux_gpus, _soc_gpus
+    _tree(tmp_path, {"sys/class/drm/card0/device/uevent": "DRIVER=v3d\nOF_COMPATIBLE_0=brcm,2712-v3d\n",
+                     "sys/class/drm/card1/device/uevent": "DRIVER=vc4-drm\nOF_COMPATIBLE_0=brcm,bcm2712-vc6\n",
+                     "proc/cpuinfo": "processor\t: 0\nModel\t\t: Raspberry Pi 5 Model B Rev 1.1\n"})
+
+    def none(*a, **k):
+        raise FileNotFoundError("lspci")
+    hw = hardware.capture(tmp_path, platform_name="linux", linux_root=tmp_path, run=none)
+    assert [g["name"] for g in hw["gpus"]] == ["Broadcom VideoCore VII", None]          # card1 only drives the screen
+    filed = attribute("glmark2", "gpu", hw)
+    assert filed["library"] and filed["part_name"] == "Broadcom VideoCore VII"
+    assert filed["part_key"] == "gpu:14e4:2712-v3d:?:?"
+    assert _linux_gpus(none, lambda: _soc_gpus(tmp_path / "sys/class/drm")) == ["Broadcom VideoCore VII"]

@@ -580,3 +580,36 @@ def test_adding_by_itself_off_adds_nothing_even_with_no_folder_picked(tmp_path, 
     monkeypatch.setattr(threading, "Thread", lambda *a, **kw: (_ for _ in ()).throw(AssertionError("added")))
     sync.after_run(SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path), db=None,
                                    automation_panel=SimpleNamespace(output_root=None)), 196)
+
+
+def test_one_board_with_another_graphics_memory_setting_is_one_device(tmp_path):
+    """Owner 2026-12-23: the BC-250 was listed three times: 512 MB and 6 GB of graphics memory (a BIOS setting), and
+    its imported results, which joined neither while there were two."""
+    from app.library import view
+    from app.library.index import one_build
+    key = "system:build:f84e:cpu:amd-bc-250:8c16t:gpu:1002:13fe:00001022"
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    store.open_library(lib, create=True)
+    pkgs = []
+    for n, (part, part_key, system) in enumerate((
+            ("cpu", "cpu:bc250", key + ":?"), ("system", key + ":6gb", key + ":6gb"),
+            ("system", "system:imported:amd-bc-250", "system:imported:amd-bc-250"))):
+        p = json.loads(json.dumps(pk.build_packages(export())[0][0]))
+        p["package_id"], p["test"]["id"] = f"p{n}", f"t{n}"
+        p["attribution"].update(part=part, part_key=part_key, part_name="AMD Bc -250" if n == 2 else "x")
+        p["pc"].update(system_key=system, device={"maker": "Default string", "model": "AMD BC-250"})
+        pkgs.append(p)
+    index = LibraryIndex(tmp_path / "i.db")
+    index.refresh(lib)
+    with index._db() as db:
+        for p in pkgs:
+            db.execute("INSERT INTO packages (package_id, path, part, part_key, part_name, created_at, json) VALUES "
+                       "(?, ?, ?, ?, ?, ?, ?)", (p["package_id"], p["package_id"], p["attribution"]["part"],
+                                                 p["attribution"]["part_key"], p["attribution"]["part_name"],
+                                                 "2026", json.dumps(p)))
+    cards = view.parts(index.results(), {"system:imported:amd-bc-250": "AMD BC-250"})["system"]
+    assert [(c["key"], c["name"], c["results"]) for c in cards] == [(key, "AMD BC-250", 3)]
+    other = key.replace("13fe", "744c")
+    assert one_build(other + ":24gb") != one_build(key + ":6gb")            # another card is another build
+    assert one_build("system:geekom:a5") == "system:geekom:a5" and one_build(None) is None
