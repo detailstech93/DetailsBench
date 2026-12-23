@@ -121,6 +121,9 @@ def test_results_screen_filters_games_and_shows_their_options(monkeypatch):
     page.chosen = [native["attribution"]["part_key"]]
     page.show_view(2)
     assert any(t.startswith("+198% vs ") for t in texts(2)) and any("upscaler DLSS Quality" in t for t in texts(2))
+    page.kind_pills[0].click()                  # its apps ran on one system: said why nothing is compared
+    assert results_page.ONE_DEVICE_APPS in texts(2)
+    page.kind_pills[1].click()
     # Compare: a device with nothing of the chosen kind is said, not compared as if the other were alone
     other = dict(app_run, package_id="other", attribution=dict(app_run["attribution"], part_key="gpu:b", part_name="B"))
     library.results.append(other)

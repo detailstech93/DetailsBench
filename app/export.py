@@ -21,8 +21,10 @@ EXPORT_FORMAT = "pc-benchmark-manager.session"
 EXPORT_FORMAT_VERSION = 1
 
 
-def build_session_export(db, session_id: int, now: Optional[str] = None) -> dict:
-    session = next((s for s in db.search_sessions(include_test=True) if s["id"] == session_id), None)
+def build_session_export(db, session_id: int, now: Optional[str] = None, listed: Optional[dict] = None) -> dict:
+    """listed: the session's row, when many are read for a list (Results > My runs). It shows scores and trust only,
+    so the earlier sessions, the curves and the readings' summaries are left out: they took 5 s for 50 sessions."""
+    session = listed or next((s for s in db.search_sessions(include_test=True) if s["id"] == session_id), None)
     if session is None:
         raise KeyError(f"session {session_id} not found")
     runs = typed_only(db.get_runs(session_id, include_test=True))
@@ -34,11 +36,12 @@ def build_session_export(db, session_id: int, now: Optional[str] = None) -> dict
     manifest = db.get_session_manifest(session_id)
     from app.metrics_summary import metrics_dict, summarize_metrics
     run_metrics = {r["id"]: db.get_result_metrics(r["id"]) for r in runs}
-    run_series = {r["id"]: db.get_result_series(r["id"]) for r in runs} if hasattr(db, "get_result_series") else {}
-    metric_summaries = summarize_metrics(runs, lambda r: run_metrics.get(r["id"]), include_test=bool(session["is_test"]))
+    run_series = {r["id"]: db.get_result_series(r["id"]) for r in runs} if not listed and hasattr(db, "get_result_series") else {}
+    metric_summaries = {} if listed else summarize_metrics(runs, lambda r: run_metrics.get(r["id"]),
+                                                           include_test=bool(session["is_test"]))
     try:
         from app.history import earlier_comparisons
-        earlier = earlier_comparisons(db, session, manifest, runs)
+        earlier = [] if listed else earlier_comparisons(db, session, manifest, runs)
     except Exception:               # the comparison never stops a report
         import logging
         logging.getLogger(__name__).exception("Could not compare with earlier runs")

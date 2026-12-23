@@ -250,3 +250,17 @@ def test_an_earlier_session_carries_its_rooms_temperature(tmp_path):
         db.save_result_metrics(run["id"], {"tel_room_temperature_avg": (room, "°C")})
     rows = earlier_comparisons(db, db.get_session(now), manifest(), db.get_runs(now))
     assert {e["session_id"]: e["room"] for e in rows[0]["earlier"]} == {first: 22.0, without: None}
+
+
+def test_my_runs_does_not_compare_with_earlier_sessions(tmp_path, monkeypatch):
+    """Owner 2026-12-23: Results held the app about 5 s with 50 sessions; the list shows no earlier sessions."""
+    from app.ui.results_page import my_runs
+    db = Database(str(tmp_path / "h.db"))
+    first, second = session(db, [100.0, 102.0, 101.0]), session(db, [110.0, 111.0, 112.0])
+    asked = []
+    monkeypatch.setattr("app.history.earlier_comparisons", lambda *a: asked.append(a) or [])
+    runs = my_runs(db)
+    assert [r["id"] for r in runs] == [second, first] and asked == []
+    assert runs[0]["tests"][0]["scores"] == [110.0, 111.0, 112.0]
+    build_session_export(db, second)            # a report still compares
+    assert len(asked) == 1

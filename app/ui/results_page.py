@@ -30,6 +30,8 @@ VIEWS = (("My runs", "This PC's runs, newest first"), ("Devices", "Every PC in t
 BAR_COLORS = ("#FFA51F", "#7FA7C9", "#C9C4B8", "#6E7681")     # amber, steel, then two greys (brand tokens)
 MUTED, PAPER = "#9BA1A9", "#F2F0EB"
 ONE_DEVICE = "Add two to four devices (or parts) to see them side by side."
+ONE_DEVICE_APPS = ("Apps have no options like games, so one device alone is compared only when it ran the same app on both "
+                   "Windows and Linux.\nIts app scores are under Devices. Add a device to compare with.")
 NO_LIBRARY = "The library has no results yet: choose its folder under Advanced."
 
 
@@ -57,12 +59,13 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
         cur.execute("SELECT s.id FROM sessions s JOIN results r ON r.session_id = s.id "
                     "WHERE COALESCE(s.is_test, 0) = 0 GROUP BY s.id ORDER BY s.id DESC LIMIT ?", (limit,))
         ids = [row[0] for row in cur.fetchall()]
+        rows = {s["id"]: s for s in db.search_sessions(include_test=True)}
     except Exception:                               # no database (or not one of ours): no runs shown
         return []
     out = []
     for sid in ids:
         try:
-            export = build_session_export(db, sid)
+            export = build_session_export(db, sid, listed=rows[sid])
             tests, kinds = [], []
             for name in tested_names(export):
                 t = _Test(one_test(export, name))
@@ -778,7 +781,7 @@ class ResultsPage(QWidget):
         cards = compare.options_compare(mine, self._names()) if game else []
         if not systems and not cards:
             return self._empty(col, "No game here on different options, or on both Windows and Linux. "
-                                    "Add a device to compare with." if game else ONE_DEVICE)
+                                    "Add a device to compare with." if game else ONE_DEVICE_APPS)
         if systems:
             col.addWidget(_label("Windows against Linux on this device, the same test and options.", "sub"))
         for row in systems:
