@@ -14,6 +14,7 @@ its .sha512, into ~/.lmstudio as the user; LMS_NO_MODIFY_PATH=1 leaves PATH alon
 
 import os
 import subprocess
+import tempfile
 import urllib.request
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -84,8 +85,11 @@ def install(opener: Callable = urllib.request.urlopen, run: Callable = subproces
                         str(path)], capture_output=True, text=True, timeout=TIMEOUT,
                        env=dict(os.environ, LMS_NO_MODIFY_PATH="1"))
         else:
-            done = run(["sh", str(path), "--no-modify-path"], capture_output=True, text=True, timeout=TIMEOUT,
-                       env=dict(os.environ))
+            # it unpacks about 4 GB in TMPDIR and leaves them there when it fails; /tmp is often half the RAM
+            # (owner 2026-12-23, Raspberry Pi 5: /tmp full, and Chrome's install after it failed too)
+            with tempfile.TemporaryDirectory(prefix="lmstudio-", dir=folder, ignore_cleanup_errors=True) as unpack:
+                done = run(["sh", str(path), "--no-modify-path"], capture_output=True, text=True, timeout=TIMEOUT,
+                           env=dict(os.environ, TMPDIR=unpack))
     except subprocess.TimeoutExpired:
         return winget.Outcome(False, f"LM Studio was not installed: its installer took more than {TIMEOUT // 60} minutes.")
     except OSError as e:

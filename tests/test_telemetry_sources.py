@@ -218,7 +218,7 @@ def test_psutil_linux_temperature_and_clock():
 def test_default_sources_per_platform():
     assert [s.name for s in default_sources("win32")] == ["psutil", "LibreHardwareMonitor", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs"]
-    assert [s.name for s in default_sources("linux")] == ["thermal zones", "psutil", "Intel graphics", "amdgpu", "nvidia-smi",
+    assert [s.name for s in default_sources("linux")] == ["thermal zones", "Raspberry Pi", "psutil", "Intel graphics", "amdgpu", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs", "RAPL",
                                                           "NVMe drives"]
 

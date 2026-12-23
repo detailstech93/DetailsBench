@@ -4,7 +4,8 @@
    distribution's package manager on Linux, the vendor's pinned file for Blender and V-Ray) is checked in the background: winget says what it would download
    (URL, size, SHA256; a URL off the vendor's host is refused), Linux gets its exact commands.
 2. One question lists them all: Install them, then run everything / Run only what is installed / Cancel.
-3. Install: one after the other in the background (each installer may show UAC, pkexec its password prompt);
+3. Install: one after the other in the background (each installer may show UAC; Linux asks for one password at the
+   start, app/install/one_password.py);
    one that fails is reported and the others go on. Then the app scans again and, once the scan is done, starts
    the tests that can run (the usual run dialog: repetitions, game preset, stress minutes).
 Missing Steam games are not downloaded here (Steam's own dialog, often tens of GB): the question names them.
@@ -170,9 +171,10 @@ def root_packages(items: List[Item], family: Optional[str], ncurses_present=None
     """The system packages the line would install one by one, each with its own password prompt: distribution
     packages (glmark2, vkmark, Chromium), LM Studio's libatomic, PassMark's ncurses 5 and flatpak for HandBrake's file
     (owner, 2026-11-19: four prompts nobody answered waited 15 minutes each and failed). Chrome's own file is not a
-    package name: it still asks on its own."""
+    package name: it is installed on its own, with the same password (root_commands)."""
     import shutil
     from app.pro import geekbench, handbrake, passmark
+    from data.installers import HANDBRAKE_CLI
     present = ncurses_present or passmark.ncurses5_present
     opencl_present = opencl_present or geekbench.opencl_ready
     which = which or shutil.which
@@ -185,12 +187,41 @@ def root_packages(items: List[Item], family: Optional[str], ncurses_present=None
             found.append((item, LIBATOMIC[family]))
         elif kind == "zip" and item.plan.get("then") == "handbrake_cli" and not which("flatpak")                 and handbrake.user_flathub() and handbrake.cli_path() is None:
             found.append((item, "flatpak"))         # HandBrake's Flatpak needs flatpak (owner, 2026-11-19)
+        elif kind == "zip" and item.plan.get("then") == "handbrake_cli" and HANDBRAKE_CLI["linux"].get(family or "") \
+                and not handbrake.user_flathub() and handbrake.cli_path() is None:
+            found.append((item, HANDBRAKE_CLI["linux"][family]))    # ARM (owner 2026-12-23: it asked on its own)
         elif kind == "zip" and item.plan.get("then") == "ncurses5" and passmark.NCURSES5_PACKAGES.get(family or "")                 and not present():
             found.append((item, passmark.NCURSES5_PACKAGES[family]))
         elif kind == "zip" and item.plan.get("then") == "opencl" and geekbench.OPENCL_PACKAGES.get(family or "") \
                 and not opencl_present():
             found.append((item, geekbench.OPENCL_PACKAGES[family]))     # Geekbench's OpenCL test (2026-11-19)
     return found
+
+
+def line_family(items: List[Item]) -> Optional[str]:
+    return next((i.plan["family"] for i in items if i.plan.get("family")), None) or plans.this_host().family
+
+
+def root_commands(items: List[Item], linux_commands=plans.linux_commands) -> Tuple[List[List[str]], dict]:
+    """(every command these installs run as root, {file: SHA-256} of Chrome's): what the one password at the start is
+    asked for (app/install/one_password.py)."""
+    from app.install import chrome_linux
+    from app.install.linux_admin import as_root
+    from app.pro import handbrake
+    family = line_family(items)
+    if not family:                                      # not Linux
+        return [], {}
+    names = sorted({package for _, package in root_packages(items, family)})
+    commands = list(linux_commands(family, names)[0]) if names else []
+    files = {}
+    for item in items:
+        if item.plan.get("fetch") == "chrome" and any(as_root(c) is not None for c in item.commands):
+            commands += item.commands
+            files.update(chrome_linux.checksums(item.plan))
+        elif item.plan.get("then") == "handbrake_cli" and not names and not handbrake.user_flathub() \
+                and handbrake.cli_path() is None:
+            commands += handbrake.flatpak_commands()[0]         # no package here (Fedora on ARM): Flathub's
+    return commands, files
 
 
 def libatomic_commands(family, linux_commands, missing=None) -> Tuple[List[List[str]], Optional[str]]:
@@ -222,7 +253,7 @@ def question(items: List[Item], steam_missing: List[str], install_only: bool) ->
         text += "\n\nNot downloaded here (install them from Steam if you want them): " + ", ".join(steam_missing)
     if good:
         text += ("\n\nInstall them: one after the other; each comes from the address shown; Windows may ask for "
-                 "administrator rights (UAC) or Linux for your password. By installing you accept each "
+                 "administrator rights (UAC); Linux asks for your password once, at the start. By installing you accept each "
                  "program's license.")
         text += ("" if install_only else " Then all tests run.\nRun only installed tests: nothing is downloaded.")
     return text
@@ -337,6 +368,8 @@ class RunAllFlow(QObject):
         with self.line_lock:
             self.pending.append(item)
         self._mark()
+        if not remote and plan["kind"] == "zip":        # its password now, not at its turn
+            self.start_thread(lambda: self._ask_password([item]))
         return True, f"{entry.name} is in line ({len(self.pending) - self.position - 1}): it downloads after the " \
                      "ones before it."
 
@@ -396,7 +429,21 @@ class RunAllFlow(QObject):
         self._mark()
         self.start_thread(lambda: self.installed.emit(self._install(self.pending)))
 
+    def _ask_password(self, items: List[Item]):
+        from app.install import one_password
+        commands, files = root_commands(items, getattr(self, "linux_commands", plans.linux_commands))
+        one_password.begin(commands, files)
+
     def _install(self, items: List[Item]) -> List[str]:
+        """One password at the start for everything the line installs as root (owner 2026-12-23), then the line."""
+        from app.install import one_password
+        try:
+            self._ask_password(items)
+            return self._install_line(items)
+        finally:
+            one_password.end()
+
+    def _install_line(self, items: List[Item]) -> List[str]:
         """`items` is self.pending: Install pressed meanwhile adds to it (enqueue), so its length is read each time."""
         lines = self._root_packages_first(items)
         done = set()            # one program for several tests is installed once (Windows ARM, 2026-10-22: PassMark
@@ -442,9 +489,11 @@ class RunAllFlow(QObject):
                     ok = out.ok
                     lines.append(out.message)
                 else:
-                    from app.install import chrome_linux
+                    from app.install import chrome_linux, one_password
                     what = item.plan.get("label") or item.plan["package"]
-                    why = item.root_result or chrome_linux.prepare(item.plan)     # the line's one call failed
+                    # the line's one call failed, or its password was not given: nothing is downloaded for it
+                    why = item.root_result or (one_password.DECLINED if one_password.declined() and item.commands
+                                               else chrome_linux.prepare(item.plan))
                     result = self.run_commands(item.commands) if why is None else why
                     chrome_linux.cleanup(item.plan)
                     ok = result == "done"
@@ -461,18 +510,18 @@ class RunAllFlow(QObject):
     def _root_packages_first(self, items: List[Item]) -> List[str]:
         """Linux: every system package of the line in one call before the downloads, so the password is asked once
         at the start (owner, 2026-11-19). Each item then reads the result instead of asking again."""
-        family = next((i.plan["family"] for i in items if i.plan.get("family")), None) or plans.this_host().family
+        family = line_family(items)
         found = root_packages(items, family)
         if not found or self.stop_event.is_set():
             return []
         names = sorted({package for _, package in found})
         commands, problem = self.linux_commands(family, names)
-        from app.telemetry import rapl_helper
-        asks = ("no password needed: Remote mode" if rapl_helper.no_password(commands) else
-                "enter your password once in the system prompt")
-        self.state = RunState(True, 0, len(items), f"Installing the system packages first: {', '.join(names)} "
-                                                   f"({asks})...")
+        from app.install import one_password
+        self.state = RunState(True, 0, len(items), f"Installing the system packages first: {', '.join(names)}...")
         result = problem or self.run_commands(commands)
+        if result != "done" and one_password.helping():     # one name failed them all: each on its own, no new prompt
+            logger.info("Install line: together: %s", result)
+            return []
         for item, _ in found:
             if result == "done":
                 item.commands = []

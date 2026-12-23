@@ -77,7 +77,7 @@ def question(deb: Path) -> str:
             f"The newest stable package from Google's own server ({RPM_SERVER if rpm else SERVER}): its size and "
             f"SHA-256 are read from Google's package list there and the file is kept only if both match. Then {tool} "
             f"installs it:\n{tool} install -y {deb}\n\n"
-            f"The system asks for your password. Chrome's package also adds Google's {source} source, so your system "
+            f"The system asks for your password once. Chrome's package also adds Google's {source} source, so your system "
             f"updates Chrome later. By installing it you accept Google Chrome's terms: {TERMS_URL}")
 
 
@@ -152,24 +152,38 @@ def _rpm_entry(folder: str, opener: Callable) -> Tuple[Optional[dict], str]:
     return parse_primary(text), ""
 
 
-def fetch(deb: Path, opener: Callable = urllib.request.urlopen,
-          progress: Callable[[int, int], None] = lambda d, t: None) -> Optional[str]:
-    """Download the current stable .deb or .rpm to `deb`, checked against Google's list. None, or why not."""
-    from app.frames.provision import download_verified
+def _listed(deb: Path, opener: Callable) -> Tuple[Optional[dict], str, str]:
+    """(the current stable package in Google's list, the server folder it is in, "") or (None, "", why not)."""
     kind, where = _source(deb)
     try:
         if kind == "rpm":
             entry, why = _rpm_entry(where, opener)
             if why:
-                return why
-            server = where
+                return None, "", why
         else:
             entry = parse_index(_read(where, opener, MAX_INDEX_BYTES).decode("utf-8", errors="replace"))
-            server = SERVER
+            where = SERVER
     except Exception as e:
-        return f"Google's package list could not be read ({e})"
+        return None, "", f"Google's package list could not be read ({e})"
     if entry is None:
-        return f"no {PACKAGE} in Google's package list"
+        return None, "", f"no {PACKAGE} in Google's package list"
+    return entry, where, ""
+
+
+def checksums(plan: dict, opener: Callable = urllib.request.urlopen) -> dict:
+    """{the file `plan` installs: its SHA-256 in Google's list} for the one password of the install line
+    (app/install/one_password.py), read before the download; {} when the list cannot be read (it then asks itself)."""
+    entry, _, _ = _listed(Path(plan["package"]), opener)
+    return {str(plan["package"]): entry["sha256"]} if entry else {}
+
+
+def fetch(deb: Path, opener: Callable = urllib.request.urlopen,
+          progress: Callable[[int, int], None] = lambda d, t: None) -> Optional[str]:
+    """Download the current stable .deb or .rpm to `deb`, checked against Google's list. None, or why not."""
+    from app.frames.provision import download_verified
+    entry, server, why = _listed(deb, opener)
+    if entry is None:
+        return why
     if entry["size"] > MAX_DEB_BYTES:
         return f"Google's list gives {entry['size']} bytes, more than expected"
     deb.parent.mkdir(parents=True, exist_ok=True)

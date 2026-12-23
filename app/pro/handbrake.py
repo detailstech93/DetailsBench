@@ -189,10 +189,10 @@ def cli_install_text() -> str:
     package = HANDBRAKE_CLI["linux"].get(this_host().family or "")
     if package:
         return (f"Then the {package} package with your distribution's package manager; the system asks for your "
-                "password (pkexec).")
+                "password once.")
     if shutil.which("flatpak"):
         return (f"Then HandBrake's own Flatpak from Flathub ({FLATPAK_ID}, about 45 MB, it carries HandBrakeCLI): "
-                "the system asks for your password (pkexec).")
+                "the system asks for your password once.")
     return ("HandBrakeCLI is not in this distribution's own repositories: install it yourself (HandBrake's site "
             "lists the ways), then press 'I installed something: check again'.")
 
@@ -216,7 +216,7 @@ def _install_flatpak(progress, run, which):
         return winget.Outcome(False, "The test clip was downloaded, but HandBrakeCLI is not in this distribution's "
                                      f"own repositories and HandBrake's Flatpak could not be installed ({problem}): "
                                      "install it yourself.")
-    progress("Installing HandBrake's Flatpak from Flathub (enter your password in the system prompt)...")
+    progress("Installing HandBrake's Flatpak from Flathub...")
     text = run(argv)
     if text != "done":
         return winget.Outcome(False, f"The test clip was downloaded; HandBrake's Flatpak was not installed: {text}")
@@ -255,7 +255,7 @@ def install_cli(clip, progress=lambda text: None, commands=None, run=None, famil
     argv, problem = commands(family, package)
     if problem:
         return winget.Outcome(False, f"The test clip was downloaded; {package} was not installed: {problem}")
-    progress(f"Installing {package} (enter your password in the system prompt)...")
+    progress(f"Installing {package}...")
     text = run(argv)
     if text != "done":
         return winget.Outcome(False, f"The test clip was downloaded; {package} was not installed: {text}")

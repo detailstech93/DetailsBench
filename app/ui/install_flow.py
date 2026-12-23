@@ -129,7 +129,7 @@ def queueable(entry: TestEntry, host=None) -> bool:
     except Exception:
         return False
 WINGET_NOTE = "\n\nWindows may show an administrator prompt on the PC during the install: someone must press Yes there."
-LINUX_NOTE = ("\n\nThe PC asks for your password during the install, in the system's own prompt: someone must type "
+LINUX_NOTE = ("\n\nThe PC asks for your password once, as the install starts, in the system's own prompt: someone must type "
               "it at the PC. This page never asks for it or sends it.")
 # owner 2026-12-13: the password given as Remote mode was switched on covers the app's own packages
 REMOTE_NOTE = "\n\nNo password at the PC: Remote mode's helper installs it (the password given when Remote was switched on)."
@@ -138,7 +138,7 @@ REMOTE_NOTE = "\n\nNo password at the PC: Remote mode's helper installs it (the 
 def password_text(commands) -> str:
     from app.telemetry import rapl_helper
     return ("no password: Remote mode's helper installs it" if rapl_helper.no_password(commands) else
-            "the system asks for your password (pkexec)")
+            "the system asks for your password once")
 
 
 def linux_question(name: str, plan: dict, commands) -> str:
@@ -285,10 +285,13 @@ class InstallFlow(QObject):
                    f"Installing {what} ({'no password needed: Remote mode' if 'Remote' in password_text(commands) else 'enter your password in the system prompt'})...")
 
         def work():
-            from app.install import chrome_linux
-            if plan.get("fetch"):
-                self._progress(f"Downloading {what}...")
-            why = chrome_linux.prepare(plan)
+            from app.install import chrome_linux, one_password
+            self._ask_password(entry, plan, commands)
+            why = one_password.DECLINED if one_password.declined() else None
+            if why is None:
+                if plan.get("fetch"):
+                    self._progress(f"Downloading {what}...")
+                why = chrome_linux.prepare(plan)
             text = self.run_commands(commands) if why is None else why
             chrome_linux.cleanup(plan)
             ok = text == "done"
@@ -322,6 +325,7 @@ class InstallFlow(QObject):
                                       share=min(1.0, done / total))
 
         def work():
+            self._ask_password(entry, plan)
             outcome = self.direct.install(entry.name, plan, progress=downloaded)
             if outcome.ok and then:
                 exe = self.direct.target_folder(plan) / plan["exe"]
@@ -333,6 +337,14 @@ class InstallFlow(QObject):
             return outcome
         self.start_thread(lambda: self.finished.emit(self._safe(work, failed)))
         return True
+
+    def _ask_password(self, entry: TestEntry, plan: dict, commands=()):
+        """Linux: the one password for everything this install runs as root, before its download (in a worker)."""
+        from app.install import one_password
+        from app.ui import run_all
+        item = run_all.Item(entry, plan)
+        item.commands = list(commands)
+        one_password.begin(*run_all.root_commands([item], self.linux_commands))
 
     def _lmstudio(self, entry: TestEntry, plan: dict) -> bool:
         from app.ai import model_set
@@ -441,6 +453,9 @@ class InstallFlow(QObject):
             return False, f"{entry.name} is already in line."
         self.queue.append((entry, remote))
         self._mark()
+        plan = install_plan(entry, self.window.tests_page.host)
+        if not remote and plan is not None and plan["kind"] == "zip":      # its password now, not at its turn
+            self.start_thread(lambda: self._safe(lambda: self._ask_password(entry, plan), winget.Outcome(False, "")))
         return True, f"{entry.name} is in line ({len(self.queue)}): it downloads after the one going on."
 
     def dequeue(self, test_id: str) -> Tuple[bool, str]:
@@ -513,6 +528,8 @@ class InstallFlow(QObject):
             if self.start(entry, confirmed=remote, queued=True):
                 return
             self.lines.append(f"{entry.name} did not start.")
+        from app.install import one_password
+        one_password.end()
         text = " ".join(self.lines)
         self._mark()
         self._end(text + (" Checking the installed tests again..." if self.any_ok else ""))

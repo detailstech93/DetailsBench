@@ -15,6 +15,9 @@ Remote mode (owner 2026-12-13): started once as Remote is switched on, the same 
 installs from the phone, no prompt at the PC. Only the system's package manager (root-owned, in /usr/bin or
 /usr/sbin: dnf, apt-get, zypper, pacman), only the app's install forms, only package names from the app's own list
 fixed on its command line at start (allowed_packages). Anything else is refused and asks with pkexec as before.
+A line of installs at the PC uses one of its own (owner 2026-12-23, app/install/one_password.py): also HandBrake's
+Flatpak from Flathub, and Google Chrome's downloaded package, only when the helper's own copy of it has the SHA-256
+fixed on its command line.
 Running the whole app as root was ruled out (Wayland refuses root GUI clients; vault Log 2026-12-13).
 """
 
@@ -28,12 +31,14 @@ from typing import Optional
 
 PYTHON = "/usr/bin/python3"
 CODE = r'''
-import json, os, re, stat, subprocess, sys
+import hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile
 ok = re.compile(r"^/sys/class/powercap/intel-rapl:\d+(:\d+)?/(name|energy_uj|max_energy_range_uj|constraint_0_power_limit_uw)$")
 allow = set(json.loads(sys.argv[1])) if len(sys.argv) > 1 else set()
+files = json.loads(sys.argv[2]) if len(sys.argv) > 2 else {}
 name_ok = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
 FORMS = {"dnf": [["install", "-y"]], "apt-get": [["update"], ["install", "-y"]],
-         "pacman": [["-S", "--noconfirm", "--needed"]], "zypper": [["--non-interactive", "install"]]}
+         "pacman": [["-S", "--noconfirm", "--needed"]], "zypper": [["--non-interactive", "install"]],
+         "flatpak": [["install", "-y", "--noninteractive", "flathub"]]}
 
 def install_ok(argv):
     if not argv or not os.path.isabs(argv[0]):
@@ -53,8 +58,21 @@ def install_ok(argv):
         names = rest[len(form):]
         if form == ["update"]:
             return not names
-        return bool(names) and all(name_ok.match(n) and n in allow for n in names)
+        return bool(names) and all((name_ok.match(n) and n in allow) or n in files for n in names)
     return False
+
+def own_copy(path, folder):
+    # read once into a folder only root writes, so what is checked is what is installed
+    source = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(source, "rb") as f:
+        if not stat.S_ISREG(os.fstat(f.fileno()).st_mode):
+            return None
+        copy, digest = os.path.join(folder, os.path.basename(path)), hashlib.sha256()
+        with open(copy, "wb") as out:
+            for block in iter(lambda: f.read(1 << 20), b""):
+                digest.update(block)
+                out.write(block)
+    return copy if digest.hexdigest() == files[path] else None
 
 print(json.dumps({"ready": True}), flush=True)
 for line in sys.stdin:
@@ -63,12 +81,23 @@ for line in sys.stdin:
         if not install_ok(argv):
             print(json.dumps({"error": "refused"}), flush=True)
             continue
+        folder = None
         try:
+            if any(a in files for a in argv):
+                folder = tempfile.mkdtemp(prefix="detailsbench-", dir="/var/tmp")
+                os.chmod(folder, 0o755)             # apt reads the file as its own user
+                argv = [own_copy(a, folder) if a in files else a for a in argv]
+                if None in argv:
+                    print(json.dumps({"error": "refused"}), flush=True)
+                    continue
             done = subprocess.run(argv, capture_output=True, text=True, timeout=1800)
             print(json.dumps({"code": done.returncode, "out": done.stdout[-4000:], "err": done.stderr[-4000:]}),
                   flush=True)
         except (OSError, subprocess.TimeoutExpired) as e:
             print(json.dumps({"error": str(e)}), flush=True)
+        finally:
+            if folder:
+                shutil.rmtree(folder, ignore_errors=True)
         continue
     path = line.strip()
     real = os.path.realpath(path)
@@ -83,30 +112,49 @@ for line in sys.stdin:
 '''
 
 
+NOT_GIVEN = "the password was not given"
+
+
 class RaplHelper:
-    def __init__(self, popen=subprocess.Popen, which=shutil.which, allow=()):
+    def __init__(self, popen=subprocess.Popen, which=shutil.which, allow=(), files=None):
         self.popen, self.which = popen, which
-        self.allow = sorted(allow)              # package names it may install (Remote mode); none for a run
+        self.allow = sorted(allow)              # package names it may install (Remote mode, a line of installs); none for a run
+        self.files = dict(files or {})          # {path: SHA-256} of downloaded packages it may install
         self.proc = None
         self.lock = threading.Lock()
 
     def start(self) -> Optional[str]:
         """None when the reader runs, else why not."""
         pkexec = self.which("pkexec")
+        prefix = [pkexec]
         if not pkexec:
-            return "pkexec is not installed"
+            if not self.allow:
+                return "pkexec is not installed"
+            from app.install.linux_admin import admin_prefix    # installs: sudo with the app's password window
+            prefix, why = admin_prefix(self.which)
+            if why:
+                return why
         if not os.path.exists(PYTHON):
             return f"{PYTHON} is not there"
         try:
-            self.proc = self.popen([pkexec, PYTHON, "-I", "-c", CODE, json.dumps(self.allow)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            self.proc = self.popen([*prefix, PYTHON, "-I", "-c", CODE, json.dumps(self.allow), json.dumps(self.files)],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, bufsize=1)
             first = self.proc.stdout.readline()     # waits for the password window
         except OSError as e:
             return str(e)
         if not first or not json.loads(first).get("ready"):
             self.stop()
-            return "the password was not given"
+            return NOT_GIVEN
         return None
+
+    def give_up(self):
+        """Nobody answered the password window: close it (start() then says it was not given)."""
+        try:
+            if self.proc is not None:
+                self.proc.kill()
+        except OSError:
+            pass
 
     def read_text(self, path: str) -> str:
         with self.lock:
@@ -155,13 +203,14 @@ _kept = False
 def allowed_packages() -> set:
     """Every package name the app itself installs on Linux (any distribution): the only names the Remote helper may
     install (owner 2026-12-13, vault "Plan - Remote root helper for installs")."""
-    from data.installers import INSTALLERS
+    from data.installers import HANDBRAKE_CLI, INSTALLERS
+    from app.pro.handbrake import FLATPAK_ID
     from app.pro.passmark import NCURSES5_PACKAGES
     from app.pro.geekbench import OPENCL_PACKAGES
     from app.pro.linux_gl import WAYLAND_BUILDS
     from app.ui.run_all import LIBATOMIC
     names = {"mangohud", *NCURSES5_PACKAGES.values(), *OPENCL_PACKAGES.values(), *WAYLAND_BUILDS.values(),
-             *LIBATOMIC.values()}
+             *LIBATOMIC.values(), *HANDBRAKE_CLI["linux"].values(), FLATPAK_ID, "flatpak"}
     for entry in INSTALLERS.values():
         linux = entry.get("linux") if isinstance(entry, dict) else None
         if isinstance(linux, dict):
@@ -175,14 +224,14 @@ def no_password(commands) -> bool:
     helper = _session
     if helper is None or not helper.allow or not commands:
         return False
-    for argv in commands:
-        if len(argv) < 3 or not argv[0].endswith("pkexec") or os.path.basename(argv[1]) not in (
-                "dnf", "apt-get", "zypper", "pacman"):
-            return False
-        names = [a for a in argv[2:] if not a.startswith("-") and a not in ("install", "update")]
-        if not set(names) <= set(helper.allow):
-            return False
-    return True
+    return all(argv[0].endswith("pkexec") and only_packages(argv[1:], helper.allow) for argv in commands)
+
+
+def only_packages(rest, allow) -> bool:
+    """`rest` (a command without its pkexec or sudo): the package manager with names from `allow` only?"""
+    if len(rest) < 2 or os.path.basename(rest[0]) not in ("dnf", "apt-get", "zypper", "pacman"):
+        return False
+    return {a for a in rest[1:] if not a.startswith("-") and a not in ("install", "update")} <= set(allow)
 
 
 def wanted(platform: str = sys.platform) -> bool:
@@ -223,9 +272,8 @@ def responsive(fn):
         from PySide6.QtCore import QCoreApplication, QEventLoop
     except ImportError:
         return fn()
-    if QCoreApplication.instance() is None:
-        return fn()
-    import threading
+    if QCoreApplication.instance() is None or threading.current_thread() is not threading.main_thread():
+        return fn()                         # a worker: no window waits for it
     out = {}
 
     def call():

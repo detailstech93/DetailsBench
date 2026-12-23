@@ -24,6 +24,7 @@ import base64
 import json
 import errno
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -968,6 +969,76 @@ def _plug_sources() -> list:
     return [PlugSource(url, token, entity)] if url and token and entity else []
 
 
+class RaspberryPiSource:
+    """Raspberry Pi, no root (owner 2026-12-23, read on a Raspberry Pi 5 with Debian 13):
+    - GPU load from the v3d driver's gpu_stats: each queue's busy time so far (runtime, ns) at a time (timestamp, ns).
+      The queues work side by side, so the busiest one is the load, as Intel's busiest engine.
+    - Raspberry Pi 5: the current and voltage of the chip's core supply (VDD_CORE) from its power chip, through
+      Raspberry Pi's vcgencmd. The chip has no separate CPU and GPU reading, so it is the CPU package power, as an
+      AMD APU's. A moment each second, not the energy in between; the RAM and the rest of the board are not in it."""
+    name = "Raspberry Pi"
+    POWER = re.compile(r"VDD_CORE_([AV])\s+\w+\(\d+\)=([\d.]+)")
+
+    def __init__(self, root: str = DRM_ROOT, listdir: Callable[[str], list] = os.listdir,
+                 read_text: Optional[Callable[[str], str]] = None, run: Callable = subprocess.run,
+                 which: Callable[[str], Optional[str]] = shutil.which):
+        self.root, self.listdir, self.run, self.which = root, listdir, run, which
+        self.read_text = read_text or _read_text
+        self._stats: Optional[str] = None
+        self._tool: Optional[str] = None
+        self._last: dict = {}
+
+    def _queues(self) -> dict:
+        """{queue: (timestamp ns, busy ns)}"""
+        lines = self.read_text(self._stats).splitlines()
+        if not lines or lines[0].split() != ["queue", "timestamp", "jobs", "runtime"]:
+            raise ValueError("gpu_stats has another layout")
+        return {f[0]: (int(f[1]), int(f[3])) for f in map(str.split, lines[1:]) if len(f) == 4}
+
+    def _watts(self) -> Optional[float]:
+        done = self.run([self._tool, "pmic_read_adc", "VDD_CORE_A", "VDD_CORE_V"], capture_output=True, text=True,
+                        timeout=5)
+        found = {k: float(v) for k, v in self.POWER.findall(done.stdout or "")}
+        return found["A"] * found["V"] if len(found) == 2 else None
+
+    def available(self) -> Tuple[bool, str]:
+        self._stats = self._tool = None
+        try:
+            cards = sorted(n for n in self.listdir(self.root) if n.startswith("card") and n[4:].isdigit())
+        except OSError:
+            cards = []
+        for card in cards:
+            self._stats = f"{self.root}/{card}/device/gpu_stats"
+            try:
+                self._queues()
+                break
+            except (OSError, ValueError):
+                self._stats = None
+        self._tool = self.which("vcgencmd")
+        if self._tool:
+            try:
+                if self._watts() is None:               # before the Raspberry Pi 5: no such power chip
+                    self._tool = None
+            except (OSError, ValueError, subprocess.SubprocessError):
+                self._tool = None
+        what = ["GPU load"] * bool(self._stats) + ["the whole chip's power as CPU package power"] * bool(self._tool)
+        return (True, ", ".join(what)) if what else (False, "no Raspberry Pi graphics or power chip")
+
+    def read(self) -> Reading:
+        out: Reading = {}
+        if self._stats:
+            now, last = self._queues(), self._last
+            self._last = now
+            shares = [(busy - last[q][1]) / (at - last[q][0]) for q, (at, busy) in now.items()
+                      if q in last and at > last[q][0]]
+            if shares:
+                out["gpu0_load"] = (round(100 * min(1.0, max(0.0, *shares)), 1), "%")
+        watts = self._watts() if self._tool else None
+        if watts is not None:
+            out["cpu_package_power"] = (watts, "W")
+        return out
+
+
 def default_sources(platform_name: str = sys.platform) -> list:
     sources = [PsutilSource(platform_name=platform_name), NvidiaSmiSource(), GpuMemorySource(platform_name)]
     sources += _plug_sources()
@@ -983,6 +1054,7 @@ def default_sources(platform_name: str = sys.platform) -> list:
         sources.insert(1, AmdGpuSource())           # after psutil, before nvidia-smi
         sources.insert(1, IntelGpuSource())         # before amdgpu: a graphics card wins gpu0
         sources.insert(0, ThermalZoneSource())
+        sources.insert(1, RaspberryPiSource())
         sources.append(RaplSource())
         sources.append(NvmeDriveSource())
     return sources

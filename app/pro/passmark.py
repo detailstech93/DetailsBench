@@ -152,7 +152,7 @@ def ncurses_install_text(present=ncurses5_present, family=_family) -> str:
     if package:
         return (f"It needs the ncurses 5 library: after the zip the app installs {package} (the package PassMark's "
                 "FAQ names) with your distribution's package manager, and the system asks for your password "
-                f"(pkexec). Ubuntu 24.04 and newer have no such package; PassMark's FAQ ({FAQ_URL}) shows the "
+                f"once. Ubuntu 24.04 and newer have no such package; PassMark's FAQ ({FAQ_URL}) shows the "
                 "files to install there by hand.")
     return (f"It needs the ncurses 5 library, which the app cannot install on this distribution: see PassMark's "
             f"FAQ ({FAQ_URL}).")
@@ -176,7 +176,7 @@ def install_ncurses5(progress=lambda text: None, present=ncurses5_present, famil
     if problem:
         return winget.Outcome(False, f"PassMark PerformanceTest for Linux was unpacked; {package} was not "
                                      f"installed: {problem}")
-    progress(f"Installing {package} (enter your password in the system prompt)...")
+    progress(f"Installing {package}...")
     text = run(argv)
     if text != "done":
         return winget.Outcome(False, f"PassMark PerformanceTest for Linux was unpacked; {package} was not "

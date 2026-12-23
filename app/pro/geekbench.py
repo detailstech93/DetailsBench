@@ -210,7 +210,7 @@ def opencl_install_text(present=opencl_ready, family=_family, boxed=_boxed) -> s
                 "(no password, nothing changed on the system) and runs the OpenCL test there.")
     if package:
         return (f"Its OpenCL test needs an OpenCL driver: the app installs {package} (Mesa's OpenCL) with your "
-                "distribution's package manager, and the system asks for your password.")
+                "distribution's package manager, and the system asks for your password once.")
     return "Its OpenCL test needs an OpenCL driver, which the app cannot install on this distribution."
 
 
@@ -231,7 +231,7 @@ def install_opencl(progress=lambda text: None, present=opencl_ready, family=_fam
     argv, problem = commands(family(), package)
     if problem:
         return winget.Outcome(False, f"Geekbench was unpacked; {package} was not installed: {problem}")
-    progress(f"Installing {package} (enter your password in the system prompt)...")
+    progress(f"Installing {package}...")
     text = run(argv)
     if text != "done":
         return winget.Outcome(False, f"Geekbench was unpacked; {package} was not installed: {text}")

@@ -67,6 +67,16 @@ def is_sudo(argv: List[str]) -> bool:
     return any(os.path.basename(a) == "sudo" for a in argv[:3])
 
 
+def as_root(argv: List[str]) -> Optional[List[str]]:
+    """The command itself when argv runs it as root (admin_prefix's pkexec or sudo -A), else None."""
+    if argv and os.path.basename(argv[0]) == "pkexec":
+        return argv[1:]
+    if is_sudo(argv):
+        rest = argv[[os.path.basename(a) for a in argv].index("sudo") + 1:]
+        return rest[1:] if rest[:1] == ["-A"] else rest
+    return None
+
+
 def askpass_main(args: List[str]) -> int:
     """The password window sudo starts (its prompt is args[0]); prints the password, exit 1 when cancelled."""
     from PySide6.QtWidgets import QApplication, QInputDialog, QLineEdit

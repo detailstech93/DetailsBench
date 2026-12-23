@@ -83,22 +83,44 @@ def read_os_release(path: str = "/etc/os-release") -> dict:
     return data
 
 
-def run_commands(commands: List[List[str]], runner: Callable = subprocess.run) -> str:
+def run_commands(commands: List[List[str]], runner: Optional[Callable] = None) -> str:
     """Run each argv in order (no shell); stop at the first failure. pkexec 126/127 = prompt declined; sudo -A
-    (app/install/linux_admin.py) says so on its error output."""
-    from app.install.linux_admin import is_sudo
+    (app/install/linux_admin.py) says so on its error output. Several commands as root ask for one password together
+    (app/install/one_password.py), unless a line of installs asked already."""
+    from app.install import one_password
+    from app.install.linux_admin import as_root
+    from app.telemetry.rapl_helper import allowed_packages, only_packages
+    roots = [rest for rest in map(as_root, commands) if rest is not None]
+    if (runner is None and len(roots) > 1 and not one_password.helping() and not one_password.declined()
+            and all(only_packages(rest, allowed_packages()) for rest in roots)):
+        one_password.begin(commands)
+        try:
+            return _run_each(commands, subprocess.run)
+        finally:
+            one_password.end()
+    return _run_each(commands, runner or subprocess.run)
+
+
+def _run_each(commands: List[List[str]], runner: Callable) -> str:
+    from app.install import one_password
+    from app.install.linux_admin import as_root, is_sudo
     from app.telemetry import rapl_helper
     for argv in commands:
         # owner 2026-12-13: with Remote mode on, the helper its password started runs the app's own installs (no
         # prompt at the PC); anything it refuses asks as before
         helper = rapl_helper.current() if argv and argv[0].endswith("pkexec") else None
-        res = helper.run_root(argv[1:]) if helper is not None else None
+        rest = as_root(argv)
+        if rest is not None and one_password.declined():
+            return one_password.DECLINED
+        res = one_password.run(rest) if rest is not None else None
+        if res is None and helper is not None:
+            res = helper.run_root(argv[1:])
         try:
             res = res or runner(argv, capture_output=True, text=True, timeout=900)
         except Exception as e:
             return f"failed: {e}"
         if res.returncode in (126, 127) and argv and argv[0].endswith("pkexec"):
-            return "cancelled (password prompt declined)"
+            return one_password.DECLINED
         said = (res.stderr or "").lower()
         if res.returncode != 0 and is_sudo(argv) and ("no password was provided" in said
                                                          or "a password is required" in said):

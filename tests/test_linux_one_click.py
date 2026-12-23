@@ -168,6 +168,7 @@ def test_libatomic_is_found_in_the_linker_cache():
 
 
 def test_lmstudio_runs_its_own_install_script_without_changing_the_shell_profile(tmp_path):
+    unpack = []             # where the script unpacks: the app's folder on the drive, not /tmp (Pi, 2026-12-23)
     script = b"#!/bin/sh\nARTIFACT_DOWNLOAD_URL=\"llmster.lmstudio.ai/download\"\n"
     opener = lambda req, timeout: Response(script, lmstudio_linux.SCRIPT_URL)
     ran = []
@@ -175,12 +176,15 @@ def test_lmstudio_runs_its_own_install_script_without_changing_the_shell_profile
     def run(command, **kw):
         ran.append(command)
         assert Path(command[1]).read_bytes() == script and kw["timeout"] == lmstudio_linux.TIMEOUT
+        unpack.append(Path(kw["env"]["TMPDIR"]))
+        (unpack[-1] / "input.tar.gz").write_bytes(b"left behind")
         return subprocess.CompletedProcess(command, 0, "Installing llmster...\n", "")
     out = lmstudio_linux.install(opener=opener, run=run, data_dir=tmp_path, lms=lambda: Path("/home/o/.lmstudio/bin/lms"),
                                  windows=False)
     assert out.ok and "/home/o/.lmstudio/bin/lms" in out.message.replace("\\", "/")
     assert ran[0][0] == "sh" and ran[0][2] == "--no-modify-path"
     assert not Path(ran[0][1]).exists()                     # the script is not kept
+    assert tmp_path in unpack[0].parents and not unpack[0].exists()
     bad = lmstudio_linux.install(windows=False, opener=lambda req, timeout: Response(b"<html>", lmstudio_linux.SCRIPT_URL),
                                  run=run, data_dir=tmp_path, lms=lambda: None)
     assert not bad.ok and "not LM Studio's install script" in bad.message

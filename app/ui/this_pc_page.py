@@ -176,6 +176,9 @@ LIVE = (("CPU load", ("cpu_load",), "%", None), ("CPU temperature", ("cpu_temper
 LHM_TILES = ("CPU temperature", "CPU clock", "CPU power", "Drive temperature")   # Windows: from LibreHardwareMonitor
 
 
+WHOLE_CHIP = "whole chip, with the GPU"
+
+
 def missing_notes(result) -> Dict[str, str]:
     """Why a tile has no value, from the sampler's sources: {label: note}."""
     notes = {}
@@ -183,6 +186,13 @@ def missing_notes(result) -> Dict[str, str]:
         notes.update({label: "sensors off" for label in LHM_TILES})
     if not any("smart plug" in name for name in (*result.available, *result.unavailable)):
         notes["Whole PC"] = "no smart plug set up"
+    if "NVMe drives" in result.unavailable:
+        notes["Drive temperature"] = "this drive reports none"
+    pi = result.available.get("Raspberry Pi")           # one chip, one sensor, no memory of its own (2026-12-23)
+    if pi:
+        notes.update({"GPU temperature": "same chip as the CPU", "VRAM in use": "uses the RAM"})
+        if "power" in pi:
+            notes.update({"CPU power": WHOLE_CHIP, "GPU power": "in the CPU power"})
     return notes
 
 
@@ -204,6 +214,8 @@ def live_texts(reading: dict, missing: Optional[Dict[str, str]] = None) -> List[
             note = f"of {reading[total][0]:.1f} {unit}"
         elif extra and not extra.startswith(("gpu0", "ram")):
             note = extra
+        if (missing or {}).get(label) == WHOLE_CHIP:
+            note = WHOLE_CHIP
         out.append((label, f"{value:.{digits}f} {unit}", note))
     return out
 

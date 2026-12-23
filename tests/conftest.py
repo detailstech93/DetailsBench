@@ -106,6 +106,17 @@ def _no_real_admin_prompt(monkeypatch, request):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_password_prompt(monkeypatch):
+    """Installs on Linux ask for one password at their start (app/install/one_password.py) and read Google's list
+    for Chrome. Tests never show that prompt nor use the network; tests of them pass their own fakes."""
+    from types import SimpleNamespace
+    from app.install import chrome_linux, one_password
+    monkeypatch.setattr(one_password, "new_helper", lambda files=None: SimpleNamespace(
+        start=lambda: "not in tests", give_up=lambda: None, stop=lambda: None))
+    monkeypatch.setattr(chrome_linux, "checksums", lambda plan: {})
+
+
+@pytest.fixture(autouse=True)
 def _no_real_plan_files(monkeypatch, tmp_path):
     """Every run from the Tests screen saves its plan file (app/experiment.py) in the data folder: in tests it goes
     to the test's own temporary folder, never this PC's data."""
