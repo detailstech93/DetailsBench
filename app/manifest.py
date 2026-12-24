@@ -10,7 +10,10 @@ import platform
 import subprocess
 import sys
 from datetime import datetime
+from pathlib import Path
 from typing import Iterable, List, Mapping, Optional
+
+from app.update.zip_copy import read_info
 
 MANIFEST_SCHEMA_VERSION = 1
 _PROJECT_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -31,6 +34,9 @@ def git_commit(root: str = _PROJECT_ROOT, frozen_dir: Optional[str] = None) -> O
         except (OSError, ValueError, AttributeError):
             return None
         return commit if isinstance(commit, str) and len(commit) == 40 else None
+    info = read_info(Path(root))                # a copy from the release's zip has no git
+    if info:
+        return info.get("commit")
     try:
         res = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"],
                              capture_output=True, text=True, timeout=5)

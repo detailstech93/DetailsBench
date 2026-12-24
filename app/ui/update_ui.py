@@ -181,7 +181,7 @@ class UpdateFlow(QObject):
         if self.busy():
             self.tab.status.setText("Tests are running: update when they end.")
             return False
-        if not updater.git_copy():
+        if not updater.can_update(release):
             self.open_url(release.url)
             self.tab.status.setText(f"This copy cannot update itself: version {release.version} is on its page "
                                     "(opened in the browser).")

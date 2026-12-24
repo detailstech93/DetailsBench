@@ -16,6 +16,8 @@ import threading
 from pathlib import Path
 from typing import Optional
 
+from app.windows_block import import_problem
+
 BLOCK = 64 * 1024 * 1024
 READS_PER_WRITE = 10      # owner 2026-12-02: the drive stays busy and hot with far less wear (writes ~1/11)
 THREADS = 4         # owner 2026-12-02: one thread left the drive idle while it made and checked a block (19 % busy)
@@ -215,8 +217,8 @@ class DriveStress:
 def available(folder: Optional[str] = None) -> tuple:
     try:
         import numpy  # noqa: F401
-    except ImportError:
-        return False, "numpy is not installed"
+    except ImportError as e:
+        return False, import_problem("numpy", e)
     import shutil
     if folder is None:
         from app.paths import get_data_dir

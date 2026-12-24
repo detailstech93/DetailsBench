@@ -18,6 +18,7 @@ from app.automation.parsers import parse_output
 from app.automation.process import run_process
 from app.automation.tool_spec import ToolSpec, build_command, resolve_executable, validate_spec
 from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
+from app.windows_block import exit_text
 
 TOOLS_DIR = Path(__file__).resolve().parent.parent.parent / "data" / "tools"
 
@@ -67,7 +68,7 @@ class CliWorkload(Workload):
         if ended:
             return ended
         if outcome.exit_code not in self.spec.success_exit_codes:
-            return WorkloadResult(status="failed", error=f"exit code {outcome.exit_code}", **common)
+            return WorkloadResult(status="failed", error=exit_text(outcome.exit_code), **common)
         parsed = parse_output(self.spec.parser,
                               out.read_text(encoding="utf-8", errors="replace"),
                               err.read_text(encoding="utf-8", errors="replace"))

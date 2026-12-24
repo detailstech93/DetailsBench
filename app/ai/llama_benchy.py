@@ -37,6 +37,7 @@ from typing import Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 from app.ai import lmstudio
 from app.automation.process import run_process
 from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
+from app.windows_block import exit_text, import_problem, smart_app_control_on
 
 VERSION = "0.4.0"
 RESULT_FILE = "llama_benchy.json"
@@ -336,6 +337,11 @@ class LlamaBenchyWorkload(Workload):
     def availability(self) -> Tuple[bool, str]:
         if not self.exe:
             return False, "llama-benchy not installed in the app's Python (or set PCBM_LLAMA_BENCHY)"
+        if smart_app_control_on():              # it runs in the app's own Python and needs numpy
+            try:
+                import numpy  # noqa: F401
+            except ImportError as e:
+                return False, import_problem("numpy", e)
         missing = book_missing()
         return (False, missing) if missing else (True, str(self.exe))
 
@@ -453,7 +459,7 @@ class LlamaBenchyWorkload(Workload):
         if outcome.exit_code != 0:
             log = "".join(p.read_text(encoding="utf-8", errors="replace") for p in (out, err) if p.is_file())
             why = server_error(log, self.model)
-            return WorkloadResult(status="failed", error=why or f"exit code {outcome.exit_code}", **common)
+            return WorkloadResult(status="failed", error=why or exit_text(outcome.exit_code), **common)
         log = "".join(p.read_text(encoding="utf-8", errors="replace") for p in (out, err))
         if "context_length" not in record:           # loaded by the run itself: read it again
             after = self._model_record()

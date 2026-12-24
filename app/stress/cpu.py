@@ -10,6 +10,8 @@ import os
 import time
 from typing import List, Optional
 
+from app.windows_block import import_problem
+
 SIZE = 256                  # 256 x 256 float64: fits in the caches, keeps the FPU busy
 SEED = 20261018
 
@@ -84,8 +86,8 @@ def _worker(index: int, expected: bytes, stop, counts, errors):
 def available() -> tuple:
     try:
         import numpy  # noqa: F401
-    except ImportError:
-        return False, "numpy is not installed"
+    except ImportError as e:
+        return False, import_problem("numpy", e)
     return True, f"{os.cpu_count() or 1} logical CPUs"
 
 

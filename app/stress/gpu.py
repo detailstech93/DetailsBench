@@ -9,6 +9,8 @@ import threading
 import time
 from typing import Optional
 
+from app.windows_block import import_problem
+
 ITEMS = 1 << 22                 # 4M floats (16 MB)
 WORKGROUP = 256
 DISPATCHES = 4                  # dispatches per pass; the answer is read back and checked once per pass
@@ -67,8 +69,12 @@ def pass_loops(one_pass, target: float, clock=time.perf_counter, start: int = 64
 def available() -> tuple:
     try:
         import wgpu
-    except ImportError:
-        return False, "wgpu is not installed"
+    except ImportError as e:
+        return False, import_problem("wgpu", e)
+    try:
+        import numpy  # noqa: F401
+    except ImportError as e:
+        return False, import_problem("numpy", e)
     try:
         adapter = wgpu.gpu.request_adapter_sync(power_preference="high-performance")
     except Exception as e:

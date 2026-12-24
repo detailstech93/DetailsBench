@@ -6,9 +6,11 @@
 #   powershell -ExecutionPolicy Bypass -File install.ps1
 #
 # What it does (nothing else):
-#   1. installs Git and Python 3.12 when they are missing, with winget (Windows' own package manager; it takes
-#      them from their official installers). It asks once first; Git's installer may show a UAC prompt.
-#   2. downloads the app into %USERPROFILE%\DetailsBench (PCBM_DIR=... for another folder), or updates it there.
+#   1. installs Python 3.12 when it is missing, with winget (Windows' own package manager; it takes it from its
+#      official installer). It asks once first.
+#   2. downloads the newest release's zip from the project's GitHub, checks its size and SHA-256 against GitHub's,
+#      and puts it in %USERPROFILE%\DetailsBench (PCBM_DIR=... for another folder), or updates it there. What it
+#      replaces is kept in .previous there. Git is used only for a copy made with git, or when a release has no zip.
 #   3. makes its own Python environment (.venv in that folder) and installs the Python libraries in it.
 #   4. adds DetailsBench to the Start menu and the desktop, then starts it (PCBM_NO_START=1: do not start it).
 # It changes no system setting. Remove everything: delete the folder and the two DetailsBench shortcuts.
@@ -44,8 +46,28 @@ function Install-DetailsBench {
         return $null
     }
 
-    # ---- 1. Git and Python --------------------------------------------------------------------------------------
-    $needGit = -not (Get-Command git -ErrorAction SilentlyContinue)
+    function Find-ReleaseZip {     # the newest release's own zip, with GitHub's size and SHA-256; $null when it has none
+        try {
+            [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor 3072   # TLS 1.2
+            $all = Invoke-RestMethod "https://api.github.com/repos/detailstech93/DetailsBench/releases?per_page=5" -UseBasicParsing
+            $newest = @($all | Where-Object { -not $_.draft })[0]
+            return $newest.assets | Where-Object {
+                $_.name -eq ("DetailsBench-" + $newest.tag_name.TrimStart("v") + ".zip") -and
+                $_.digest -like "sha256:*" -and
+                $_.browser_download_url -like "https://github.com/detailstech93/DetailsBench/releases/download/*"
+            } | Select-Object -First 1
+        } catch { return $null }
+    }
+    function Test-GitRuns {     # Smart App Control can block Git's libraries: then it is there and does not run
+        if (-not (Get-Command git -ErrorAction SilentlyContinue)) { return $false }
+        try { & git --version *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+    }
+
+    # ---- 1. Python, and Git only when it is needed --------------------------------------------------------------
+    $gitRuns = Test-GitRuns
+    $gitCopy = Test-Path (Join-Path $dir ".git")
+    $zip = if ($gitCopy -and $gitRuns) { $null } else { Find-ReleaseZip }
+    $needGit = -not $zip -and -not $gitRuns
     $python = Find-Python
     if ($needGit -or -not $python) {
         $names = @(); if ($needGit) { $names += "Git" }; if (-not $python) { $names += "Python 3.12" }
@@ -72,12 +94,34 @@ function Install-DetailsBench {
     }
 
     # ---- 2. the app ---------------------------------------------------------------------------------------------
-    if (Test-Path (Join-Path $dir ".git")) {
+    $ours = $gitCopy -or (Test-Path (Join-Path $dir "build_info.json"))
+    if (-not $ours -and (Test-Path $dir) -and (Get-ChildItem $dir -Force | Select-Object -First 1)) {
+        Fail "$dir exists and is not this app: set PCBM_DIR to another folder."
+    }
+    if ($zip) {
+        Say "Downloading $($zip.name) into $dir"
+        $tmp = Join-Path ([IO.Path]::GetTempPath()) ("detailsbench-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory $tmp | Out-Null
+        try {
+            $file = Join-Path $tmp "app.zip"
+            $ProgressPreference = "SilentlyContinue"
+            Invoke-WebRequest $zip.browser_download_url -OutFile $file -UseBasicParsing
+            $sum = "sha256:" + (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
+            if ((Get-Item $file).Length -ne $zip.size -or $sum -ne $zip.digest.ToLower()) {
+                Fail "the downloaded file is not the one GitHub lists (size or checksum differs). Nothing was changed."
+            }
+            Expand-Archive $file (Join-Path $tmp "new")
+            & $python -B (Join-Path $tmp "new\app\update\zip_copy.py") (Join-Path $tmp "new") $dir
+            if ($LASTEXITCODE -ne 0) { Fail "the app was not put in $dir (see above)." }
+        } finally {
+            Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    } elseif ($gitCopy) {
         Say "Updating the app in $dir"
         git -C $dir pull -q --ff-only
         if ($LASTEXITCODE -ne 0) { Fail "could not update $dir (changed files in it?). Nothing was removed." }
-    } elseif ((Test-Path $dir) -and (Get-ChildItem $dir -Force | Select-Object -First 1)) {
-        Fail "$dir exists and is not this app: set PCBM_DIR to another folder."
+    } elseif ($ours) {
+        Fail "GitHub did not answer, or its newest release has no zip. Nothing was changed: try again later."
     } else {
         Say "Downloading the app into $dir"
         git clone -q --depth 1 $repo $dir
@@ -104,6 +148,10 @@ function Install-DetailsBench {
         $link.WorkingDirectory = $dir
         $link.Description = "Find, install, run and record PC benchmarks"
         $link.Save()
+    }
+    $policy = Get-ItemProperty "HKLM:\SYSTEM\CurrentControlSet\Control\CI\Policy" -ErrorAction SilentlyContinue
+    if ($policy.VerifiedAndReputablePolicyState -eq 1) {
+        Say "Smart App Control is on: Windows may block a library some tests need. The app names those tests."
     }
     Say "Done. Start it from the Start menu or the desktop (DetailsBench)."
     if (-not $env:PCBM_NO_START) {

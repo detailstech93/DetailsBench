@@ -14,6 +14,7 @@ the work.
 from typing import Optional
 
 from app.stress.cpu import CpuStress, full_speed
+from app.windows_block import import_problem
 
 BLOCK_WORDS = 8 * 1024 * 1024           # 64 MB of 64-bit words: one unit of work
 CHUNK_WORDS = 16 * 1024                 # 128 KB: stays in the cache with every core working (1 MB halved the speed)
@@ -90,9 +91,9 @@ def buffer_bytes() -> int:
 def available() -> tuple:
     try:
         import numpy  # noqa: F401
-        import psutil
-    except ImportError:
-        return False, "numpy or psutil is not installed"
+    except ImportError as e:
+        return False, import_problem("numpy", e)
+    import psutil
     mem = psutil.virtual_memory()
     return True, f"{buffer_bytes() / 2 ** 30:.1f} GB of {mem.total / 2 ** 30:.0f} GB RAM"
 

@@ -97,8 +97,8 @@ in PowerShell:
 irm https://raw.githubusercontent.com/detailstech93/DetailsBench/master/install.ps1 | iex
 ```
 
-It installs Git and Python when they are missing (with winget, from their official installers; it asks once
-first), downloads the app into `%USERPROFILE%\DetailsBench`, installs its Python libraries in its own `.venv`, adds
+It installs Python when it is missing (with winget, from its official installer; it asks once first), downloads
+the newest release and checks it against GitHub's checksum, puts the app into `%USERPROFILE%\DetailsBench`, installs its Python libraries in its own `.venv`, adds
 DetailsBench to the Start menu and the desktop and starts it. Run it again to update.
 
 By hand (PowerShell):
@@ -236,8 +236,8 @@ must stay under the same license, with its source. The benchmark programs the ap
 
 ### التثبيت والتشغيل
 
-على ويندوز بملف واحد: نزّل `DetailsBench-Setup.bat` من آخر إصدار وانقر عليه نقرًا مزدوجًا. يثبّت Git و Python إن لم
-يكونا موجودين (عبر winget ومن مصادرهما الرسمية، ويسألك مرة واحدة قبل ذلك)، وينزّل التطبيق إلى
+على ويندوز بملف واحد: نزّل `DetailsBench-Setup.bat` من آخر إصدار وانقر عليه نقرًا مزدوجًا. يثبّت Python إن لم
+يكن موجودًا (عبر winget ومن مصدره الرسمي، ويسألك مرة واحدة قبل ذلك)، وينزّل آخر إصدار ويتحقق من سلامته، ويضعه في
 `%USERPROFILE%\DetailsBench`، ويثبّت مكتباته في بيئة `.venv` الخاصة به، ويضيفه إلى قائمة ابدأ وسطح المكتب، ثم يشغّله.
 والملف نفسه يحدّثه لاحقًا.
 

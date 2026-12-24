@@ -11,26 +11,33 @@ When: at every start (settings.json "update_check", on by default; "update_last_
 Updates > "Check now". Never while tests run (app/ui/update_ui.py). A version the user skipped is not offered again
 ("update_skip").
 
-Update: only on the user's click, and only for a git copy (install.sh on Linux and WSL, a git clone on Windows):
+Update: only on the user's click. A git copy (install.sh on Linux and WSL, a git clone on Windows):
   git status (no changes of its own) -> git fetch <the project's GitHub> <tag> -> git merge --ff-only <tag> (the copy moves to the
   release; a copy with commits of its own, such as a development copy, is never changed) -> pip install -r
   requirements.txt with the app's own Python -> restart. The commit it came from is kept ("update_previous") to go
-  back with git. The data folder (database, settings, reports) is not touched. A copy that is not a git copy (a
-  packaged build) gets the release page to download from instead.
+  back with git. The data folder (database, settings, reports) is not touched.
+A copy without git, or where git cannot start (Smart App Control blocks it, GEEKOM 2026-12-23), takes the release's
+own zip (app/update/zip_copy.py): download and check -> libraries -> the new version starts -> only then swap.
+A packaged build gets the release page to download from instead.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
+import tempfile
 import urllib.error
 import urllib.request
+import zipfile
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from app import __version__
+from app.update import zip_copy
 
 REPO = "detailstech93/DetailsBench"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
@@ -68,6 +75,21 @@ class Release:
     url: str                # the release's page
     notes: str = ""
     beta: bool = False
+    zip_url: str = ""       # the release's own zip (zip_name), GitHub's size and "sha256:..." of it
+    zip_size: int = 0
+    zip_digest: str = ""
+
+
+def zip_name(tag: str) -> str:
+    return f"DetailsBench-{tag.lstrip('v')}.zip"
+
+
+def _zip_of(release: dict, tag: str) -> dict:
+    for a in release.get("assets") or []:
+        url = str(a.get("browser_download_url") or "")
+        if a.get("name") == zip_name(tag) and url.startswith(f"https://github.com/{REPO}/releases/download/"):
+            return {"zip_url": url, "zip_size": int(a.get("size") or 0), "zip_digest": str(a.get("digest") or "")}
+    return {}
 
 
 @dataclass
@@ -95,7 +117,8 @@ def newest(releases: list, current: str = __version__, beta: bool = False) -> Op
         return None
     tag = str(best["tag_name"])
     return Release(version=tag.lstrip("v"), tag=tag, url=str(best.get("html_url") or PAGE_URL),
-                   notes=str(best.get("body") or "")[:4000], beta=bool(best.get("prerelease") or is_beta(tag)))
+                   notes=str(best.get("body") or "")[:4000], beta=bool(best.get("prerelease") or is_beta(tag)),
+                   **_zip_of(best, tag))
 
 
 def check(opener: Callable = urllib.request.urlopen, current: str = __version__, beta: bool = False,
@@ -137,27 +160,55 @@ class Outcome:
     log: List[str] = field(default_factory=list)
 
 
+NOT_STARTED = -1000                     # the program could not be started at all
+
+
+@contextmanager
+def _no_error_windows():
+    """Windows shows "Bad Image" in a window and waits for a click when it blocks a program's library; the programs
+    started in here end with the error instead."""
+    if os.name != "nt":
+        yield
+        return
+    import ctypes
+    before = ctypes.windll.kernel32.SetErrorMode(0x0001)        # SEM_FAILCRITICALERRORS
+    ctypes.windll.kernel32.SetErrorMode(before | 0x0001)
+    try:
+        yield
+    finally:
+        ctypes.windll.kernel32.SetErrorMode(before)
+
+
 def git_copy(root: Path = ROOT) -> bool:
     return (root / ".git").exists() and not getattr(sys, "frozen", False)
 
 
+def can_update(release: Release, root: Path = ROOT) -> bool:
+    return git_copy(root) or bool(release.zip_url and not getattr(sys, "frozen", False))
+
+
+# the new version's own start: every module its window needs, nothing opened and nothing written
+START_CHECK = "import app, app.ui.main_window; print(app.__version__)"
+
+
 def update(release: Release, root: Path = ROOT, python: str = sys.executable, run: Callable = subprocess.run,
-           progress: Callable[[str], None] = lambda text: None) -> Outcome:
-    """Move this git copy to the release's tag and install its Python libraries. Never forces anything."""
-    if not git_copy(root):
-        return Outcome(False, f"This copy was not installed with git, so it cannot update itself: download "
-                              f"version {release.version} from {release.url}")
+           progress: Callable[[str], None] = lambda text: None,
+           opener: Callable = urllib.request.urlopen) -> Outcome:
+    """Move this copy to the release and install its Python libraries. Never forces anything."""
+    if not can_update(release, root):
+        return Outcome(False, f"This copy cannot update itself: download version {release.version} from "
+                              f"{release.url}")
     if version_key(release.tag) is None:
         return Outcome(False, f"Not a version tag: {release.tag!r}")
     log: List[str] = []
 
-    def step(command: List[str], timeout: int) -> Tuple[int, str]:
+    def step(command: List[str], timeout: int, **kw) -> Tuple[int, str]:
         try:
-            res = run(command, cwd=str(root), capture_output=True, text=True, timeout=timeout,
-                      creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            res = run(command, **{"cwd": str(root), "capture_output": True, "text": True, "timeout": timeout,
+                                  "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0), **kw})
         except (OSError, subprocess.SubprocessError) as e:
             log.append(f"$ {' '.join(command)}\n{e}")
-            return -1, str(e)
+            return NOT_STARTED if isinstance(e, OSError) else -1, str(e)
         text = ((res.stdout or "") + (res.stderr or "")).strip()
         log.append(f"$ {' '.join(command)}\n{text}")
         return res.returncode, text
@@ -166,8 +217,46 @@ def update(release: Release, root: Path = ROOT, python: str = sys.executable, ru
         lines = [l for l in text.splitlines() if l.strip()]
         return lines[-1][:300] if lines else "no output"
 
+    def pip_install(folder: Path) -> Tuple[int, str]:
+        progress("Installing the Python libraries...")
+        return step([python, "-m", "pip", "install", "--disable-pip-version-check", "-r",
+                     str(folder / "requirements.txt")], 1800)
+
+    def from_zip() -> Outcome:
+        own = zip_copy.changed_files(root)
+        if own:
+            return Outcome(False, "This copy has changes of its own, so it was not updated (nothing was changed):\n"
+                           + "\n".join(own[:8]), log=log)
+        try:
+            with tempfile.TemporaryDirectory(prefix="detailsbench-") as tmp:
+                progress("Downloading the new version...")
+                new = zip_copy.fetch(release.zip_url, release.zip_size, release.zip_digest, Path(tmp), opener)
+                code, text = pip_install(new)
+                if code != 0:
+                    return Outcome(False, "Not updated: installing the new version's Python libraries failed: "
+                                          f"{last_line(text)}", log=log)
+                progress("Checking that the new version starts...")
+                code, text = step([python, "-B", "-c", START_CHECK], 180, cwd=str(new),
+                                  env={**os.environ, "QT_QPA_PLATFORM": "offscreen"})
+                if code != 0:
+                    return Outcome(False, f"Not updated: the new version does not start here: {last_line(text)}",
+                                   log=log)
+                progress(f"Moving to {release.tag}...")
+                kept = zip_copy.place(new, root)
+        except (OSError, ValueError, zip_copy.ZipProblem, zipfile.BadZipFile) as e:
+            return Outcome(False, f"Not updated: {e}", log=log)
+        return Outcome(True, f"Updated to {release.version}. Restart the app to use it.", str(kept), log)
+
+    if not git_copy(root):
+        return from_zip()
     progress("Checking this copy...")
-    code, text = step(["git", "status", "--porcelain", "--untracked-files=no"], 60)
+    with _no_error_windows():
+        code, text = step(["git", "status", "--porcelain", "--untracked-files=no"], 60)
+    if code == NOT_STARTED or code >= 0xC0000000:       # no git, or Windows refused to load it
+        if release.zip_url:
+            return from_zip()
+        return Outcome(False, f"Git does not start here (not installed, or blocked by Windows): download version "
+                              f"{release.version} from {release.url}", log=log)
     if code != 0:
         return Outcome(False, f"git could not read this copy: {last_line(text)}", log=log)
     if text:
@@ -187,9 +276,7 @@ def update(release: Release, root: Path = ROOT, python: str = sys.executable, ru
     if code != 0:
         return Outcome(False, f"This copy could not move to {release.tag} without changing its own commits (a "
                               f"development copy?), so it was left as it was: {last_line(text)}", previous, log)
-    progress("Installing the Python libraries...")
-    code, text = step([python, "-m", "pip", "install", "--disable-pip-version-check", "-r",
-                       str(root / "requirements.txt")], 1800)
+    code, text = pip_install(root)
     if code != 0:
         return Outcome(False, f"The app is now {release.version}, but installing its Python libraries failed: "
                               f"{last_line(text)}. Close it and run the install again.", previous, log)
