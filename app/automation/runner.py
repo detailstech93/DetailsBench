@@ -82,6 +82,7 @@ def crashed(result: WorkloadResult) -> bool:
 
 HANG_MARKS = ("GPU Hang", "GPU hang", "ring gfx", "GPU reset", "GPU Recovery Failed", "context is lost",
               "hard recovery")
+GPU_NOT_RUN = "not run: the graphics card stopped answering in"
 GPU_FREE_TYPES = ("cpu", "storage")         # tests that do not draw or compute on the graphics card
 
 
@@ -166,8 +167,10 @@ class AutomationRunner:
                  on_step: Optional[Callable[[int, int, str], None]] = None,
                  screen_locked: Optional[Callable[[], Optional[bool]]] = None,
                  keep_awake: Optional[Callable] = None, cool: Optional[Callable] = None,
-                 ask_long: Optional[Callable[[str], bool]] = None):
+                 ask_long: Optional[Callable[[str], bool]] = None, on_test_over: Optional[Callable] = None):
         self.db = db
+        self.on_test_over = on_test_over    # (name, its records, last=nothing follows): between two tests
+        self._told: set = set()
         self.ask_long = ask_long            # a single test whose first run was long: go on? (text) -> bool
         self.cool = cool                    # conditions.cool_down: before each test's first run (trust fix 3b)
         self.screen_locked = screen_locked or awake.screen_locked
@@ -528,9 +531,22 @@ class AutomationRunner:
                 self._closed = True             # stopped or ended: a test queued now is refused, not lost
                 self._queued = []
 
+    def _tell_over(self, summary: RunSummary, rest: list) -> None:
+        """The tests with no run left are over: told once each, before the next one starts."""
+        if self.on_test_over is None or self.stop_event.is_set():
+            return
+        waiting = {s[0].workload.id for s in rest}
+        for wid in dict.fromkeys(r.workload_id for r in summary.records):
+            if wid in waiting or wid in self._told:
+                continue
+            self._told.add(wid)
+            name = next((i.workload.display_name for i in self.plan if i.workload.id == wid), wid)
+            self.on_test_over(name, [r for r in summary.records if r.workload_id == wid], last=not rest)
+
     def _run_loop(self, summary, schedule, stamp, retried, extra, position) -> RunSummary:
         while True:
             self._take_queued(schedule)
+            self._tell_over(summary, schedule[position + 1:])
             if position + 1 >= len(schedule):
                 with self._queue_lock:
                     if not self._queued:
@@ -550,7 +566,7 @@ class AutomationRunner:
             if self.gpu_broken and item.workload.benchmark_type not in GPU_FREE_TYPES:
                 # every later test on the card would hang or fail too (BC-250: 4 more tests, 15 min each)
                 note = self._store_skip(summary, item, run_index,
-                                        f"not run: the graphics card stopped answering in {self.gpu_broken} "
+                                        f"{GPU_NOT_RUN} {self.gpu_broken} "
                                         "(GPU hang); restart the PC, then run it again")
                 self._drop_rest(schedule, position, item, skip=False)
                 self.on_step(position + 1, len(schedule), f"{item.workload.display_name}: {note}")

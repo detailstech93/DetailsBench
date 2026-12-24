@@ -2,8 +2,8 @@
 2026-12-23), read through Home Assistant.
 
 Any plug or thermometer Home Assistant shows works, whatever its brand (Shelly, Tuya, TP-Link, Zigbee...).
-The app only reads: GET /api/states with a long-lived access token the owner pastes in. Settings (settings.json,
-on this PC only, never in the library): plug_url, plug_token, plug_entity, room_entity. The token never goes into a
+Sensors are only read: GET /api/states with a long-lived access token the owner pastes in. Settings (settings.json,
+on this PC only, never in the library; app/notify.py uses the address and token too): plug_url, plug_token, plug_entity, room_entity. The token never goes into a
 message. Scores are never corrected by the room: it is a condition of the test, shown next to it.
 """
 

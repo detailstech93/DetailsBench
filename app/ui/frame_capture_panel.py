@@ -30,6 +30,7 @@ from PySide6.QtWidgets import (
     QSpinBox, QVBoxLayout,
 )
 
+from app import notify
 from app.automation.runner import PlanItem, RunSummary
 from app.automation.workload import WorkloadResult
 from app.frames import provision
@@ -1467,8 +1468,18 @@ class FrameCapturePanel(QGroupBox):
         self.status_label.setText(short if len(short) <= 400 else short[:399].rstrip() + "…")
         self.status_label.setToolTip(text)
         self.on_session_changed()
-        if self.on_game_finished is not None and isinstance(self.worker, GameBenchmarkWorker):
+        game = isinstance(self.worker, GameBenchmarkWorker)
+        event = getattr(self.worker, "stop_event", None)
+        stopped = event is not None and event.is_set()
+        if game and not stopped:                # a Stop or Skip is the owner's own: no note
+            if isinstance(summary, RunSummary) and summary.records:
+                notify.one_over(self.worker.spec.game_name, summary.records, last=True)
+            else:
+                notify.failed(self.worker.spec.game_name, getattr(self.worker, "capture_message", "") or summary)
+        if self.on_game_finished is not None and game:
             callback, self.on_game_finished = self.on_game_finished, None      # one game, one callback
             callback(self.last_session_id, summary)
-        elif self.on_own_game is not None and isinstance(self.worker, GameBenchmarkWorker):
+            return
+        if self.on_own_game is not None and game:
             self.on_own_game(self.last_session_id, summary)
+        notify.run_over(stopped)

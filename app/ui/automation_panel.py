@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
     QPushButton, QTableWidget, QTableWidgetItem, QVBoxLayout,
 )
 
+from app import notify
 from app.all_workloads import load_workloads
 from app.automation.plan_text import plan_overview
 from app.automation import journal as plan_journal
@@ -72,7 +73,7 @@ class AutomationWorker(QThread):
             db, session_id, plan, output_root, cooldown_seconds=cooldown_seconds,
             stop_event=self.stop_event, on_progress=self.progress.emit,
             screenshot=self._screenshot if take_screenshots else None, telemetry=telemetry,
-            on_step=self.step.emit, cool=_cool, ask_long=self._ask_long, **resume)
+            on_step=self.step.emit, cool=_cool, ask_long=self._ask_long, on_test_over=notify.one_over, **resume)
 
     def stop(self):
         self.stop_event.set()
@@ -835,12 +836,15 @@ class AutomationPanel(QGroupBox):
                 text += "\n" + averages
         else:
             text = f"Session #{self.last_session_id}: {summary}"
+            notify.failed("The run", summary)
         self.status_label.setText(text)
         self.update_resume()
         self.on_session_changed()
         if self.on_plan_finished is not None and self.last_session_id is not None:
             callback, self.on_plan_finished = self.on_plan_finished, None     # one plan, one callback
             callback(self.last_session_id, text)
+        else:                                   # started from Advanced: no line of tests follows
+            notify.run_over(bool(getattr(summary, "stopped", False)))
         if isinstance(summary, RunSummary) and self.on_failures is not None:
             failed = failed_tests(summary.records)
             if failed:

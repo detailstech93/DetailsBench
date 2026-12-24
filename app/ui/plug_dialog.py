@@ -13,7 +13,7 @@ from app.telemetry import home_assistant as ha
 
 HELP = ("The power of the whole PC from a smart plug, and the temperature of the room, read through Home Assistant with "
         "every test. Pick one or both; any brand it shows works. In Home Assistant open your profile > Security > Long-lived access tokens > Create token, "
-        "and paste it here. The app only reads; it never switches anything. The token stays on this PC only.")
+        "and paste it here. They are only read; nothing is ever switched. The token stays on this PC only.")
 
 
 class PlugDialog(QDialog):

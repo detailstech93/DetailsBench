@@ -6,7 +6,7 @@ import logging
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QDialogButtonBox, QLabel, QLineEdit, QVBoxLayout
 
-from app import device_name
+from app import device_name, notify
 from app.library import sync
 from app.paths import load_settings, save_setting
 
@@ -22,6 +22,7 @@ def _own(window):
 def _put(window, hw: dict) -> None:
     index = window.frame_panel.data_dir / sync.INDEX
     hw[device_name.KEY] = device_name.resolve(hw, _own(window) or "", index)
+    notify.device = hw[device_name.KEY]
 
 
 def at_start(window, profile) -> None:

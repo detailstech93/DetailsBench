@@ -791,6 +791,11 @@ class MainWindow(QMainWindow):
         from app.ui import device_name_dialog
         device_name_dialog.ask(self)
 
+    def edit_notifications(self):
+        """Advanced > Phone notifications (owner 2026-12-15)."""
+        from app.ui.notify_dialog import NotifyDialog
+        NotifyDialog(self.frame_panel.data_dir, self).exec()
+
     def open_run_report(self, session_id: int):
         """A run from Results > My runs: its report written again (the same files) and opened."""
         from app.ui import reports_folder
