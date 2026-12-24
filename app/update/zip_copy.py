@@ -110,8 +110,7 @@ def place(new: Path, root: Path) -> Path:
     names = list(info["files"]) + [INFO]                                        # its list of files goes last
     gone = [n for n in (old or {}).get("files", {}) if n not in info["files"] and safe_name(n)]
     root.mkdir(parents=True, exist_ok=True)
-    kept = _keep_folder(root)
-    kept.mkdir(parents=True)                # shortcut: older ones stay (changed files only), clean up if they grow
+    kept = _keep_folder(root)               # shortcut: older ones stay (changed files only), clean up if they grow
     moved, added = [], []
 
     def put_away(name: str) -> None:
