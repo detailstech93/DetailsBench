@@ -21,7 +21,7 @@ def test_the_choice_is_saved_and_shown(tmp_path, monkeypatch):
     monkeypatch.setattr(opencl, "amd_targets", lambda nodes=None: ["gfx1013"])
     library = SimpleNamespace(auto=QCheckBox(), status=QLabel(), choose_folder=lambda: None, send=lambda: None,
                               add_earlier=lambda: None, refresh=lambda: None, data_dir=lambda: str(tmp_path))
-    window = SimpleNamespace(choose_reports_folder=lambda: None, edit_ai_models=lambda: None)
+    window = SimpleNamespace(edit_device_name=lambda: None, choose_reports_folder=lambda: None, edit_ai_models=lambda: None)
     monkeypatch.setattr(advanced_page.AdvancedPage, "fill", lambda self: self._fill_opencl(tmp_path))
     page = advanced_page.AdvancedPage(window, QTabWidget(), library)
     page.fill()

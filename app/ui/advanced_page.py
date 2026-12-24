@@ -85,7 +85,8 @@ class AdvancedPage(QScrollArea):
         grid.setVerticalSpacing(4)
         self.values = {}
         library.auto.setText("")                 # the switch itself; the row says what it does
-        rows = (("Reports folder", window.choose_reports_folder, "Change..."),
+        rows = (("Name on reports", window.edit_device_name, "Change..."),
+                ("Reports folder", window.choose_reports_folder, "Change..."),
                 ("Library folder", library.choose_folder, "Change..."),
                 ("After each run", None, library.auto),
                 ("Waiting on this PC", library.send, "Send now"),
@@ -202,6 +203,9 @@ class AdvancedPage(QScrollArea):
             pass
         data = Path(self.library.data_dir())
         saved = reports_folder.saved_folder(self.window_)
+        from app.device_name import KEY
+        hw = getattr(getattr(self.window_, "environment_profile", None), "hardware", None) or {}
+        self.values["Name on reports"].setText(hw.get(KEY) or "Not read yet")
         self.values["Reports folder"].setText(str(saved) if saved else "The folder you pick at the first run")
         folder = sync.folder_setting(data)
         self.values["Library folder"].setText(str(folder) if folder else "None chosen yet")

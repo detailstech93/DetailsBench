@@ -688,7 +688,7 @@ def test_the_library_is_checked_from_the_advanced_page(qapp, tmp_path):
     data, lib = _library(tmp_path)
     later = []
     tab = LibraryTab(lambda: data, in_background=later.append)
-    page = AdvancedPage(SimpleNamespace(choose_reports_folder=None), QTabWidget(), tab)
+    page = AdvancedPage(SimpleNamespace(edit_device_name=lambda: None, choose_reports_folder=None), QTabWidget(), tab)
     page.buttons["Check the library"].click()
     assert "Reading the results library" in tab.status.text()
     later.pop()()

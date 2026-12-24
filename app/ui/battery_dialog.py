@@ -191,14 +191,23 @@ class BatteryDialog(QDialog):
             out.mkdir(parents=True, exist_ok=True)
         return out
 
+    def _file(self, stem: str) -> str:
+        from app import device_name
+        name = device_name.for_files({"manifest": {"environment": self._environment()}})
+        return f"{name} - {stem}.html" if name else f"{stem}.html"
+
+    def _environment(self) -> dict:
+        profile = getattr(self.parent(), "environment_profile", None)
+        return profile.to_dict() if profile is not None else {}
+
     def save_three(self) -> Optional[Path]:
         """After a quick run ends: with 3 finished at one brightness, their one report, trusted or not."""
         runs = bt.trusted_runs(self.found)
         if len(runs) < bt.TRUSTED_RUNS:
             return None
         from app import battery_report
-        name = "battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", "") + ".html"
-        page = battery_report.render_three(runs, bt.trust(self.found))
+        name = self._file("battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", ""))
+        page = battery_report.render_three(runs, bt.trust(self.found), environment=self._environment())
         path = self._reports() / name
         try:
             path.write_text(page, encoding="utf-8")
@@ -218,18 +227,19 @@ class BatteryDialog(QDialog):
         if row == THREE:                    # the average's own report, saved where the owner says
             runs = bt.trusted_runs(self.found)
             if path is None:
-                name = "battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", "") + ".html"
+                name = self._file("battery_3runs_" + Path(runs[0]["file"]).stem.replace("battery_", ""))
                 chosen = self.save_as(str(self._reports() / name))
                 if not chosen:
                     return None
                 path = Path(chosen)
-            path.write_text(battery_report.render_three(runs, bt.trust(self.found)), encoding="utf-8")
+            path.write_text(battery_report.render_three(runs, bt.trust(self.found), environment=self._environment()),
+                            encoding="utf-8")
             return path
         if not isinstance(row, int) or not 0 <= row < len(self.found):
             return None
         r = self.found[row]
         if path is None:
-            chosen = self.save_as(str(self._reports() / (Path(r["file"]).stem + ".html")))
+            chosen = self.save_as(str(self._reports() / self._file(Path(r["file"]).stem)))
             if not chosen:
                 return None
             path = Path(chosen)
@@ -240,8 +250,7 @@ class BatteryDialog(QDialog):
     def _about(self) -> dict:
         """The PC and its conditions for the report (plan 3.4); the charger check is left out: on battery is the test."""
         from app.environment import conditions
-        profile = getattr(self.parent(), "environment_profile", None)
-        return {"environment": profile.to_dict() if profile is not None else {},
+        return {"environment": self._environment(),
                 "items": conditions.check(battery=lambda: None)}
 
     def add_to_library(self, ask=None, capture=None, in_background=None) -> str:

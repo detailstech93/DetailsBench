@@ -35,6 +35,13 @@ def safe_name(text: str) -> str:
     return name[:120] or "test"
 
 
+def file_name(export: Mapping, title: str, when: str) -> str:
+    """"Olares One - Blender Benchmark 5.2.0 CPU_2026-12-24_12-05-28.html" (owner 2026-12-24)."""
+    from app.device_name import for_files
+    device = for_files(export)
+    return f"{device} - {safe_name(title)}_{when}.html" if device else f"{safe_name(title)}_{when}.html"
+
+
 def tested_names(export: Mapping) -> List[str]:
     """The tests of the session in the order they ran (their first stored run; real runs only), each once."""
     first = {}
@@ -335,19 +342,19 @@ def write_report_set(export: Mapping, root: Path, only: Optional[str] = None, at
         when = stamp((export.get("session") or {}).get("created_at"))
         root.mkdir(parents=True, exist_ok=True)
         title = display_names(export).get(only, only)
-        return write_export(one_test(export, only), root / f"{safe_name(title)}_{when}.html", "html")
+        return write_export(one_test(export, only), root / file_name(export, title, when), "html")
     when = stamp(at or (export.get("session") or {}).get("created_at"))
     names = [only] if only else (tested_names(export) or [str((export.get("session") or {}).get("name") or "session")])
     titles = display_names(export)
     if len(names) == 1:
         root.mkdir(parents=True, exist_ok=True)
-        return write_export(one_test(export, names[0]), _free(root / f"{safe_name(titles.get(names[0], names[0]))}_"
-                                                                     f"{when}.html"), "html")
+        return write_export(one_test(export, names[0]), _free(root / file_name(export, titles.get(names[0], names[0]),
+                                                                                when)), "html")
     folder = run_folder(export, root)           # the same folder the reports of the finished tests went to
     folder.mkdir(parents=True, exist_ok=True)
     files = {name: write_test_report(export, root, name).name for name in names}
     from app.run_report import render_run_report
-    summary = folder / f"Summary_{when}.html"
+    summary = folder / file_name(export, "Summary", when)
     text = render_run_report(export, files)          # plan 4.4: the owner's group report
     partial = summary.with_name(summary.name + ".partial")
     partial.write_text(text, encoding="utf-8")
@@ -361,16 +368,17 @@ def write_line_summary(exports: List[Mapping], root: Path, failed=()) -> Path:
     from app.export import write_export
     from app.run_report import render_run_report
     first = exports[0]
-    folder = _free(Path(root) / f"{stamp((first.get('session') or {}).get('created_at'))}_games")
+    from app.device_name import for_files
+    folder = _free(Path(root) / f"{stamp((first.get('session') or {}).get('created_at'))}_games {for_files(first)}".strip())
     folder.mkdir(parents=True, exist_ok=True)
     files = {}
     for export in exports:
         titles, when = display_names(export), stamp((export.get("session") or {}).get("created_at"))
         for name in tested_names(export):
             title = titles.get(name, name)
-            files[name] = write_export(one_test(export, name), _free(folder / f"{safe_name(title)}_{when}.html"),
+            files[name] = write_export(one_test(export, name), _free(folder / file_name(export, title, when)),
                                        "html").name
-    summary = folder / f"Summary_{stamp((first.get('session') or {}).get('created_at'))}.html"
+    summary = folder / file_name(first, "Summary", stamp((first.get("session") or {}).get("created_at")))
     partial = summary.with_name(summary.name + ".partial")
     partial.write_text(render_run_report(exports, files, failed), encoding="utf-8")   # the group report (4.4)
     partial.replace(summary)
@@ -378,7 +386,8 @@ def write_line_summary(exports: List[Mapping], root: Path, failed=()) -> Path:
 
 
 def run_folder(export: Mapping, root: Path) -> Path:
-    return Path(root) / stamp((export.get("session") or {}).get("created_at"))
+    from app.device_name import for_files
+    return Path(root) / f"{stamp((export.get('session') or {}).get('created_at'))} {for_files(export)}".strip()
 
 
 def write_test_report(export: Mapping, root: Path, name: str) -> Path:
@@ -389,7 +398,7 @@ def write_test_report(export: Mapping, root: Path, name: str) -> Path:
     folder.mkdir(parents=True, exist_ok=True)
     when = stamp((export.get("session") or {}).get("created_at"))
     title = display_names(export).get(name, name)
-    return write_export(one_test(export, name), folder / f"{safe_name(title)}_{when}.html", "html")
+    return write_export(one_test(export, name), folder / file_name(export, title, when), "html")
 
 
 def test_of_step(text: str) -> str:

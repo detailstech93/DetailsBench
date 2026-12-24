@@ -785,6 +785,11 @@ class MainWindow(QMainWindow):
         from app.ui import reports_folder
         reports_folder.choose(self, always=True)
 
+    def edit_device_name(self):
+        """Advanced > Name on reports (owner 2026-12-24)."""
+        from app.ui import device_name_dialog
+        device_name_dialog.ask(self)
+
     def open_run_report(self, session_id: int):
         """A run from Results > My runs: its report written again (the same files) and opened."""
         from app.ui import reports_folder
@@ -1660,6 +1665,8 @@ class MainWindow(QMainWindow):
     
     @Slot(object)
     def _on_hardware_ready(self, profile: EnvironmentProfile):
+        from app.ui import device_name_dialog
+        device_name_dialog.at_start(self, profile)
         self.this_pc_page.set_profile(profile.to_dict())
 
     @Slot(object)

@@ -2005,6 +2005,8 @@ def _style_block() -> str:
 def render_session_report(export: Mapping) -> str:
     """Render a complete offline HTML5 report for one benchmark session."""
     export_mapping = _mapping(export) or {}
+    from app import device_name
+    environment = (_mapping(export_mapping.get("manifest")) or {}).get("environment")
     title_name = _session_name(export_mapping.get("session"))
     tested = _tested_title(export_mapping)
     if tested:
@@ -2016,11 +2018,12 @@ def render_session_report(export: Mapping) -> str:
         "<head>"
         '<meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
-        f"<title>Benchmark report: {title_name}</title>"
-        + _style_block()
+        f"<title>{html.escape(device_name.titled(environment, 'Benchmark report'))}: {title_name}</title>"
+        + _style_block() + f"<style>{device_name.CSS}</style>"
         + "</head>"
         "<body>"
         "<main>"
+        + device_name.header(environment)
         + _header_section(export_mapping)
         + _environment_section(export_mapping)       # first: what the tests ran on (owner, 2026-10-19)
         + _conditions_section(export_mapping)

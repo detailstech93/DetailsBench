@@ -123,6 +123,7 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
     """The run's report; export: one session's, or a list of them (a line of games, each game its own session);
     files: each test's own report file in the same folder (its name links there), or None (a History export of
     several tests: no files beside it); failed: tests that stored no run ({"title", "result"}), named under To check."""
+    from app import device_name
     from app.method import section, summary_rows
     from app.report_set import one_test, test_outcome, tested_names
     exports = [export] if isinstance(export, Mapping) else list(export)
@@ -202,11 +203,12 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
 
     body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts) + section(summary_rows(tests))
             + '<p class="foot">DetailsBench · open a test for its charts, why and details for experts</p>')
-    title = f"Summary - {len(levels)} tests - Session #{session.get('id')}"
+    environment = (export.get("manifest") or {}).get("environment")
+    title = device_name.titled(environment, f"Summary - {len(levels)} tests - Session #{session.get('id')}")
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>{esc(title)}</title><style>{_fonts()}{STYLE}{EXTRA}</style></head>"
-            f"<body><main>{body}</main></body></html>")
+            f"<title>{esc(title)}</title><style>{_fonts()}{STYLE}{device_name.CSS}{EXTRA}</style></head>"
+            f"<body><main>{device_name.header(environment)}{body}</main></body></html>")
     return page.replace("src=", "src&#61;")
 
 

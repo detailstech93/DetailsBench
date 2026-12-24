@@ -1091,8 +1091,10 @@ def _public(t: _Test) -> str:
 
 def render_test_report(export: Mapping) -> str:
     """The whole page for one test (an export cut to it, app/report_set.one_test)."""
+    from app import device_name
     from app.method import section, rows_of
     t = _Test(export)
+    environment = (export.get("manifest") or {}).get("environment")
     method = section(rows_of(t))
     session = export.get("session") or {}
     if t.kind == "game":            # a game (owner's mock-up, 2026-12-07)
@@ -1107,7 +1109,8 @@ def render_test_report(export: Mapping) -> str:
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + method + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}'
+            f'<title>{esc(device_name.titled(environment, t.title))} - Session #{esc(session.get("id"))}'
             f'{" · " + t.playable[0] if t.playable else ""}</title>'
-            f"<style>{_fonts()}{STYLE}{_stress_css(t)}{blender_public.STYLE if t.name in BLENDER_TESTS else ''}</style></head><body><main>{body}</main></body></html>")
+            f"<style>{_fonts()}{STYLE}{device_name.CSS}{_stress_css(t)}{blender_public.STYLE if t.name in BLENDER_TESTS else ''}</style></head>"
+            f"<body><main>{device_name.header(environment)}{body}</main></body></html>")
     return page.replace("src=", "src&#61;")     # nothing loads (app/report.py's rule); the fonts use src: in CSS

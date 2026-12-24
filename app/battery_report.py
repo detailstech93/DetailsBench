@@ -7,6 +7,7 @@ from html import escape as esc
 from typing import List, Mapping, Optional
 
 from app import battery_test as bt
+from app import device_name
 from app.method import battery_rows, section
 from app.test_report import H, STYLE, W, _fonts, _pc, _short_day
 
@@ -38,6 +39,11 @@ def _chart(lines: List[Mapping]) -> str:
     return ('<div class="tchart"><div class="thead"><span class="k">Battery</span>'
             f'<span class="big">{pts[0][1]:.0f} → {pts[-1][1]:.0f} <small>%</small></span></div>'
             f'<div class="csub">read every {bt.SAMPLE_SECONDS} s</div>{"".join(out)}</div>')
+
+
+def environment_of(lines: List[Mapping]) -> dict:
+    """The laptop, as the run kept it when it started."""
+    return next((x for x in lines if x.get("kind") == "start"), {}).get("environment") or {}
 
 
 def _pc_section(lines: List[Mapping]) -> str:
@@ -78,6 +84,7 @@ def _light(r: Mapping) -> str:
 def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, pc: Optional[str] = None,
            others: Optional[List[Mapping]] = None) -> str:
     quick = result["mode"] == bt.QUICK
+    environment = environment_of(lines)
     if not result["done"]:
         pill = ("bad", "No result")
     elif quick:
@@ -135,12 +142,14 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             + "</p>")
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Battery life - {esc(when)}</title><style>{_fonts()}{STYLE}</style></head>"
-            f"<body><main>{body}</main></body></html>")
+            f"<title>{esc(device_name.titled(environment, f'Battery life - {when}'))}</title>"
+            f"<style>{_fonts()}{STYLE}{device_name.CSS}</style></head>"
+            f"<body><main>{device_name.header(environment)}{body}</main></body></html>")
     return page.replace("src=", "src&#61;")
 
 
-def render_three(runs: List[Mapping], trust: str, pc: Optional[str] = None) -> str:
+def render_three(runs: List[Mapping], trust: str, pc: Optional[str] = None,
+                 environment: Optional[Mapping] = None) -> str:
     """Owner 2026-12-12: the 3 quick runs in one file, saved by itself after the third: the trusted (or not) life."""
     good = trust.startswith("Trusted")
     hours = [r["hours"] for r in runs]
@@ -165,6 +174,7 @@ def render_three(runs: List[Mapping], trust: str, pc: Optional[str] = None) -> s
             '<p class="foot">DetailsBench · battery test · 95 % to 75 %, 3 runs within 5 % to trust it</p>')
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>Battery life - 3 runs - {esc(when)}</title><style>{_fonts()}{STYLE}</style></head>"
-            f"<body><main>{body}</main></body></html>")
+            f"<title>{esc(device_name.titled(environment, f'Battery life - 3 runs - {when}'))}</title>"
+            f"<style>{_fonts()}{STYLE}{device_name.CSS}</style></head>"
+            f"<body><main>{device_name.header(environment)}{body}</main></body></html>")
     return page.replace("src=", "src&#61;")
