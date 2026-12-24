@@ -175,6 +175,10 @@ TEST_INFO: Dict[str, dict] = {
         "supported_os": ["linux"], "supported_architectures": {"x64": "native", "arm64": "native"},
         "expected_minutes": 3,
     },
+    "idle_power": {
+        "group": "other", "supported_os": ["windows", "linux"],
+        "supported_architectures": {"x64": "native", "x86": "native", "arm64": "native"}, "expected_minutes": 4,
+    },
     "handbrake_x264_1080p": {
         "group": "cpu", "official_url": "https://handbrake.fr/downloads2.php",
         "supported_os": ["windows", "linux"], "supported_architectures": {"x64": "native", "arm64": "native"},
@@ -219,6 +223,7 @@ TEST_PARTS: Dict[str, dict] = {
     "geekbench7_gpu_cuda": {"part": "gpu", "api": "cuda"},
     "geekbench_ai_gpu_openvino": {"part": "gpu", "api": "openvino"},
     "d3dmark": {"part": "gpu"},
+    "idle_power": {"part": "system"},                               # the whole PC's watts
     "selftest_python": {"part": None},                              # the app's own check, never filed
 }
 GROUP_PARTS = {"cpu": "cpu", "gpu": "gpu", "storage": "storage", "web": "cpu", "game": "gpu", "ai": "ai",

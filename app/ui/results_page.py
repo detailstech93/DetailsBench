@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFrame, QGridLayo
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.blender_public import HIGH, LOW, said as public_said
-from app.library.compare import with_word
+from app.library.compare import IDLE_POWER, with_word
 from app.stats import difference_text, interval_text
 from app.ui import look
 
@@ -24,7 +24,8 @@ logger = logging.getLogger(__name__)
 LEVEL = {"trusted": "Trusted", "care": "Use with care", "again": "Run again", "none": "No result"}
 TONE = {"trusted": "ok", "care": "care", "again": "bad", "none": "bad"}
 KIND = {"web": "Browser", "game": "Games", "stress": "Stress", "gpu": "Graphics", "cpu": "CPU", "ai": "AI",
-        "storage": "Drive", "drive": "Drive", "memory": "Memory"}
+        "storage": "Drive", "drive": "Drive", "memory": "Memory",
+        "idle": "Power"}
 RUNS_SHOWN = 50
 VIEWS = (("My runs", "This PC's runs, newest first"), ("Devices", "Every PC in the library"),
          ("Compare", "Up to four devices, or one device alone"), ("Rank", "Every device on one test"))
@@ -229,10 +230,12 @@ def faster_text(row: dict, names: List[str]) -> str:
         return ""
     vals.sort(key=lambda v: v[0], reverse=not row["lower_is_better"])
     (best, who), (second, _) = vals[0], vals[1]
-    gain = round(((second / best) if row["lower_is_better"] else (best / second)) * 100 - 100)
+    watts = (row.get("key") or ("",))[0] == IDLE_POWER         # less power is not speed
+    gain = round(100 - 100 * best / second if watts else
+                 ((second / best) if row["lower_is_better"] else (best / second)) * 100 - 100)
     if not gain:
         return "<b>the same</b>"
-    said = f"{who} <b>{gain}% {'more' if row.get('no_best') else 'faster'}</b>"      # more: W drawn
+    said = f"{who} <b>{gain}% {'less power' if watts else 'more' if row.get('no_best') else 'faster'}</b>"      # more: W drawn
     return with_word(said, row.get("lead"))
 
 
@@ -735,6 +738,7 @@ class ResultsPage(QWidget):
         head.addStretch(1)
         col.addSpacing(8)
         col.addLayout(head)
+        self._rest_checks(col, part["key"])
         found = self._filtered(self._filters(col, [part["key"]]))
         tests = view.by_test(view.rows(found, part["key"], self._names()))
         if not tests:
@@ -777,6 +781,31 @@ class ResultsPage(QWidget):
                 w.setCursor(Qt.PointingHandCursor)
                 w.mousePressEvent = lambda _e, t=f"{test} · {part['name']}", x=shown: self.show_dialog(
                     ResultDialog(t, x, self))
+        col.addWidget(card)
+
+    def _rest_checks(self, col, key: str):
+        """The watts of the short checks before tests: with care, in no ranking."""
+        from app.library import view
+        found = view.rest_checks(self._results(), key)
+        if not found:
+            return
+        card = look.mark(QFrame(), "card")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(16, 8, 16, 8)
+        grid.setColumnStretch(3, 1)
+        title = QLabel("Power at rest, from the 30-second checks before tests")
+        title.setStyleSheet("font-weight: bold;")
+        grid.addWidget(title, 0, 0, 1, 3)
+        grid.addWidget(_label(LEVEL["care"], "", tone=TONE["care"]), 0, 3)
+        grid.addWidget(_label("Too short to rank. The Idle power test measures it properly.", "sub"), 1, 0, 1, 4)
+        for n, r in enumerate(found, 2):
+            grid.addWidget(QLabel(" · ".join(x for x in (r["part"], r["os"]) if x)), n, 0)
+            value = QLabel(f"{r['watts']:.1f} W")
+            value.setStyleSheet("font-family: Consolas, monospace;")
+            value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+            grid.addWidget(value, n, 1)
+            grid.addWidget(_label(f"middle of {r['checks']} checks, {r['low']:.1f} to {r['high']:.1f} W"
+                                  if r["checks"] > 1 else "one check", "sub"), n, 2)
         col.addWidget(card)
 
     # ---- Compare -----------------------------------------------------------------------------------------------
@@ -1073,7 +1102,8 @@ class ResultsPage(QWidget):
         aside = result.get("set_aside") or 0
         if row:
             head.addWidget(_label(f"{row['os'] or 'OS not recorded'} · {len(result['parts'])} devices · "
-                                  f"{row['unit']} · " + ("lower is faster" if row["lower_is_better"] else
+                                  f"{row['unit']} · " + ("lower is better" if row["key"][0] == IDLE_POWER else
+                                                         "lower is faster" if row["lower_is_better"] else
                                                          "higher is faster") + " · % of the best"
                                   + (f" · {aside} set aside (VM, emulated or on battery)" if aside else ""), "sub"))
             head.addWidget(self._usual(row))

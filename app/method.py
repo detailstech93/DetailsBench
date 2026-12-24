@@ -58,6 +58,8 @@ def rows_of(t) -> List[Row]:
     from app.trust import ONE_RUN_BY_DESIGN
     if t.kind == "stress":
         return _stress_rows(t)
+    if t.kind == "idle":
+        return _idle_rows(t)
     n, notes = len(t.done), [str(r.get("note") or "") for r in t.measured]
     extra = sum(x.startswith("Extra run:") for x in notes)
     again = sum(x.startswith("Retry after a failed try") for x in notes)
@@ -108,6 +110,19 @@ def _stress_rows(t) -> List[Row]:
         rows.append(("Before the run", "the PC was checked (PC and conditions)"))
     rows += [("During the run", v) for k, v in _watched(t.done) if k == "During the runs"]
     return rows + [("Can change it", "room temperature and cooling, power mode, power limit, length of the run")]
+
+
+def _idle_rows(t) -> List[Row]:
+    from app.idle_power import MINUTES
+    n, notes = len(t.done), [x.partition(": ") for x in str(t.done[-1].get("note") if t.done else "").split("; ")]
+    rows = [("Idle means", "the PC is ready for work and does nothing; the screen stays on, no sleep"),
+            ("Before", f"{MINUTES} minutes of rest, not counted" if t.warmups else "no rest before it"),
+            ("Counted runs", f"{n} of {MINUTES} minutes, the result is their average" if n else "none finished")]
+    rows += [(key, said) for key, sep, said in notes if sep]
+    rows.append(("Graphics card", "not read during the test: reading it can keep it awake"))
+    return rows + _watched(t.done) + _judged() + [
+        ("Can change it", "screen brightness, connected devices, network, power mode, other programs, room temperature"),
+        ("Method after", "SPEC Power and Performance Methodology 2.3, section 3.2 (active idle)")]
 
 
 def summary_rows(tests) -> List[Row]:

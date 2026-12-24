@@ -67,7 +67,7 @@ def _linux_batteries(root: str = PSU_ROOT, read: Callable[[str], str] = None) ->
         watts = abs(micro) / 1e6 if micro and state == "Discharging" else None
         capacity = energy("energy_now", "charge_now")
         percent = num(bat, "capacity")
-        out.append({"discharging": state == "Discharging", "capacity_mwh": capacity,
+        out.append({"discharging": state == "Discharging", "charging": state == "Charging", "capacity_mwh": capacity,
                     "rate_mw": watts * 1000.0 if watts else None, "full_mwh": energy("energy_full", "charge_full"),
                     "design_mwh": energy("energy_full_design", "charge_full_design"),
                     "relative": capacity is None, "percent": percent,
@@ -101,11 +101,22 @@ def state(platform_name: str = sys.platform, batteries: Optional[Callable[[], li
             "discharging": any(b.get("discharging") for b in found)}
 
 
+def flow(platform_name: str = sys.platform, batteries: Optional[Callable[[], list]] = None) -> Optional[str]:
+    """"charging", "discharging", or None when no battery takes or gives power (full, or none): beside a charger the
+    first two make a smart plug's watts differ from what the PC uses."""
+    try:
+        found = (batteries or (_windows_batteries if platform_name == "win32" else _linux_batteries))()
+    except Exception:
+        return None
+    return next((word for word in ("charging", "discharging") if any(b.get(word) for b in found)), None)
+
+
 # Windows battery class (devguid.h / batclass.h)
 _GUID_BATTERY = (0x72631E54, 0x78A4, 0x11D0, (0xBC, 0xF7, 0x00, 0xAA, 0x00, 0xB7, 0xB3, 0x2A))
 _IOCTL_BATTERY_QUERY_TAG = 0x294040
 _IOCTL_BATTERY_QUERY_STATUS = 0x29404C
 _BATTERY_DISCHARGING = 0x2
+_BATTERY_CHARGING = 0x4
 _UNKNOWN_RATE = -0x80000000
 
 
@@ -195,6 +206,7 @@ def _windows_batteries() -> list:
                                                ctypes.sizeof(query), ctypes.byref(info), ctypes.sizeof(info),
                                                ctypes.byref(got), None)
                 out.append({"discharging": bool(status.power_state & _BATTERY_DISCHARGING),
+                            "charging": bool(status.power_state & _BATTERY_CHARGING),
                             "capacity_mwh": status.capacity if status.capacity != 0xFFFFFFFF else None,
                             "rate_mw": None if status.rate == _UNKNOWN_RATE else status.rate,
                             "full_mwh": info.full if has_info and info.full else None,

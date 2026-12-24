@@ -549,7 +549,8 @@ class AutomationPanel(QGroupBox):
         if not workloads:
             self.status_label.setText("Tick at least one available tool first.")
             return False
-        if self.telemetry_box.isChecked() and not tools_ready:
+        # (not for idle power alone: it brings its own quiet readings)
+        if self.telemetry_box.isChecked() and not tools_ready and not all(hasattr(wl, "new_sampler") for wl in workloads):
             # LibreHardwareMonitor for CPU sensors: asks to download/start it only when it is not running.
             started = []
 

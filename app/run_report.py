@@ -19,7 +19,7 @@ from app.stats import MIN_RUNS, REAL, difference_text
 from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles)
 
 PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Drive"), ("web", "Web browser"),
-         ("game", "Games"), ("stress", "Stress tests")]
+         ("game", "Games"), ("stress", "Stress tests"), ("idle", "Power")]
 LEVEL = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
          "none": ("bad", "No result")}
 CHECK_ORDER = {"stopped": 0, "again": 1, "none": 2, "care": 3}
@@ -48,7 +48,7 @@ def against_this_pc(t: _Test) -> tuple:
     means = [e["mean"] for e in _earlier_means(t)]
     if not means:
         return ("no good earlier result" if (t.earlier or {}).get("left_out") else "first time"), ""
-    up, down = ("higher", "lower") if t.kind == "stress" else ("faster", "slower")
+    up, down = ("higher", "lower") if t.kind == "stress" else t.words
     if len(means) >= MIN_RUNS:
         pct = outside_percent(t, means)
         if not pct:
@@ -106,7 +106,7 @@ def _card(t: _Test, file: Optional[str]) -> str:
     end = esc(end[0].upper() + end[1:]) if end else ""
     return (f'<div class="card"><div class="row"><span>{_name(t, file, cls)}'
             + (f' <span class="mark" title="{esc(text)} on this PC">{mark}</span>' if mark else "") + "</span>"
-            f'<span class="line sub">{esc(t.unit)}{" · lower is faster" if t.lower and t.unit else ""}</span></div>'
+            f'<span class="line sub">{esc(t.unit)}{" · " + t.better if t.lower and t.unit else ""}</span></div>'
             f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")
 
 
@@ -157,8 +157,9 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
                     f"</div>" for level, (cls, word) in LEVEL.items())
     marks = [against_this_pc(t)[1] for t in tests]
     up, down = marks.count(UP), marks.count(DOWN)
+    good, bad = ("better", "worse") if any(t.kind == "idle" for t in tests) else ("faster", "slower")
     changed = (f'<p class="line">{up + down} test{"s" if up + down > 1 else ""} outside this PC&#39;s earlier results: '
-               f'<b class="marks"><span><i>{UP}</i>{up} faster than ever</span><span><i>{DOWN}</i>{down} slower than ever</span></b>. '
+               f'<b class="marks"><span><i>{UP}</i>{up} {good} than ever</span><span><i>{DOWN}</i>{down} {bad} than ever</span></b>. '
                f"The mark is next to each test.</p>") if up + down else ""
     stopped = any(_stopped(t) for t in tests)
     head = (f'<div class="card"><p class="title">Run of {len(levels)} tests'

@@ -294,7 +294,7 @@ def _readings_rows(extra: Mapping, lowest: bool = False, hide_missing: bool = Fa
 
 BUSY_LOAD = 80          # % load: the seconds a part was working (a test's pauses between its parts left out)
 TEST_PARTS_SHOWN = {"cpu": ["cpu"], "web": ["cpu"], "gpu": ["gpu", "cpu"], "ai": ["gpu", "cpu"],
-                    "game": ["gpu", "cpu"], "storage": ["drive"]}
+                    "game": ["gpu", "cpu"], "storage": ["drive"], "idle": []}
 BUSY_SERIES = {"gpu": "tel_gpu0_load", "cpu": "tel_cpu_load", "drive": "tel_drive_activity"}
 
 

@@ -21,6 +21,7 @@ from app.library.package import fingerprint_of
 from app.stats import CLOSE, MIN_RUNS, REAL, SMALLEST_PERCENT, difference, difference_text, interval_text
 
 LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
+IDLE_POWER = "idle_power"                        # app/idle_power.py
 NO_WORD_KINDS = ("power", "efficiency")          # one number made from the runs: no run scores of its own
 SKIP_KINDS = {"info", "stress"}                                          # text and load checks: no score to line up
 SET_ASIDE = ("WSL", "virtual machine", "emulated")        # never in a ranking (owner, 2026-10-21)
@@ -82,8 +83,9 @@ def power(results: List[Mapping]) -> List[Mapping]:
     return out
 
 
-def lower_is_better(unit: Optional[str]) -> bool:
-    return (unit or "").strip().lower() in LOWER_IS_BETTER
+def lower_is_better(unit: Optional[str], test_id: str = "") -> bool:
+    """Watts are the result only of the idle power test; everywhere else they are a reading with no better side."""
+    return test_id == IDLE_POWER or (unit or "").strip().lower() in LOWER_IS_BETTER
 
 
 def os_family(pkg: Mapping) -> str:
@@ -349,7 +351,7 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
             by_part.setdefault(p["attribution"]["part_key"], []).append(p)
     picks = {k: _pick(v) for k, v in by_part.items()}
     devices = view._device_keys(results)
-    lower = lower_is_better(test_key[2])
+    lower = lower_is_better(test_key[2], test_key[0])
     order = sorted(picks, key=lambda k: picks[k]["result"]["mean"], reverse=not lower)
     parts = [{"key": k, "name": view.part_name([q for q in results if q["attribution"]["part_key"] == k], names)}
              for k in order]
@@ -453,7 +455,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
     for test_key in {k for c in chosen.values() for k in c}:
         picked = [chosen[p["key"]].get(test_key) for p in parts]
         first = next(p for p in picked if p)
-        lower = lower_is_better(test_key[2])
+        lower = lower_is_better(test_key[2], test_key[0])
         means = [p["result"]["mean"] if p else None for p in picked]
         base = means[0]
         cells, notes, one_run, old = [], [], [], []

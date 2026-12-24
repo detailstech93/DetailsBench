@@ -432,10 +432,11 @@ class AutomationRunner:
         if factory is None and getattr(wl, "benchmark_type", None) == "ai":
             from app.telemetry import sources       # RAM and GPU memory always, for an AI test
             factory = sources.new_memory_sampler
-        if factory is None:
+        own = getattr(wl, "new_sampler", None)      # idle power: only readings that leave the graphics card asleep
+        if factory is None and own is None:
             return None
         try:
-            sampler = factory()
+            sampler = own() if own else factory()
             if getattr(wl, "benchmark_type", None) == "ai" and hasattr(sampler, "sources"):
                 from app.telemetry.gpu_programs import ModelMemorySource
                 sampler.sources.append(ModelMemorySource())     # the model program's own memory (plan step 3)

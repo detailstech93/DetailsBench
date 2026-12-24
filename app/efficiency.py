@@ -21,7 +21,7 @@ import statistics
 from typing import Callable, List, Mapping, Optional
 
 CPU, GPU, PLUG = "tel_cpu_package_power_avg", "tel_gpu0_power_avg", "tel_plug_power_avg"
-SKIP = {"stress", "info"}                 # a load check or text: no work to divide
+SKIP = {"stress", "info", "idle"}         # a load check, text, watts at rest: no work to divide
 PART = {"cpu": (CPU, "CPU"), "web": (CPU, "CPU"), "synthetic": (CPU, "CPU"),
         "gpu": (GPU, "graphics card"), "game": (GPU, "graphics card"), "ai": (GPU, "graphics card")}
 SECONDS = {"s": 1.0, "sec": 1.0, "seconds": 1.0, "ms": 0.001, "min": 60.0, "minutes": 60.0}

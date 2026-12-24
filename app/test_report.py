@@ -25,6 +25,7 @@ FONTS = Path(__file__).parent / "assets" / "fonts"
 IDLE_LOAD = 5.0             # % average load: a part this idle in every run is not charted (a CPU test's GPU)
 SAME = 0.05                 # % from the average: "= average"
 MOST_CHARTS = 8
+WATTS = "watts"             # _Test.lower of the idle power test: less is better, but it is not speed
 MOST_HOVER_SLOTS = 150      # the hover bands of one chart (a long test's readings are thinned to this many)
 DASHES = ("", "5 3", "1.5 3", "8 3 2 3")
 NO_GPU_KINDS = ("cpu", "storage", "web", "synthetic")      # tests that never use the graphics card
@@ -47,6 +48,8 @@ READINGS = {
     "drive_busy": (("tel_drive_activity",), "Drive busy", "%", 0, "drive"),
     "drive_temp": (("tel_drive_temperature",), "Drive temperature", "°C", 0, "drive"),
     "plug": (("tel_plug_power",), "Whole PC power (plug)", "W", 0, "pc"),
+    "idle_plug": (("tel_plug_power",), "Whole PC power (plug)", "W", 1, "pc"),          # a few watts: one decimal
+    "idle_battery": (("tel_battery_power",), "Whole PC power (battery)", "W", 1, "pc"),
 }
 # the charts of each kind of test, most telling first (owner 2026-12-03: what matters for this test): the tested
 # part's power, heat, clock and load; a graphics or AI test adds its memory and the CPU's load (a CPU that holds
@@ -59,6 +62,7 @@ CHARTS_OF = {
     "ai": ("gpu_load", "gpu_power", "model_mem", "gpu_mem", "shared_mem", "gpu_temp", "ram", "cpu_load", "cpu_power"),
     "storage": ("drive_busy", "drive_temp", "cpu_load", "cpu_power"),
     "game": ("fps", "gpu_load", "gpu_power", "gpu_temp", "gpu_clock", "gpu_mem", "cpu_load"),
+    "idle": ("idle_plug", "idle_battery", "cpu_load", "cpu_power"),
 }
 # a kind's charts when its main part was idle (an AI model run on the CPU): the CPU's instead
 CPU_INSTEAD = ("cpu_load", "cpu_power", "cpu_temp", "cpu_clock", "ram")
@@ -75,7 +79,7 @@ ALL_READINGS = (
     ("Memory", [("RAM used", "tel_ram_used_gib", "GiB", False)]),
     ("Drive", [("Busy", "tel_drive_activity", "%", False), ("Temperature", "tel_drive_temperature", "°C", False),
                ("Time at its heat limit", "tel_drive_at_heat_limit", "%", True)]),
-    ("Whole PC", [("Power (plug)", "tel_plug_power", "W", False)]),
+    ("Whole PC", [("Power (plug)", "tel_plug_power", "W", False), ("Power (battery)", "tel_battery_power", "W", False)]),
 )
 PART_NAME = {"cpu": "CPU", "gpu": "GPU", "drive": "Drive"}
 # per part: (power, hottest, heat-limit share, power-limit share, load) keys of a run's own readings
@@ -116,20 +120,23 @@ def number(v, unit: str = "") -> str:
     return text + (f" {unit}" if unit else "")
 
 
-def lower_is_better(unit) -> bool:
+def lower_is_better(unit, test_id: str = "") -> bool:
     from app.library.compare import lower_is_better as lower
-    return lower(unit)
+    return lower(unit, test_id)
 
 
-def faster_percent(now: float, other: float, lower: bool) -> float:
-    """How much faster `now` is than `other`, by speed (a time: other/now - 1; a score: now/other - 1), in %."""
+def faster_percent(now: float, other: float, lower) -> float:
+    """How much faster `now` is than `other`, by speed (a time: other/now - 1; a score: now/other - 1), in %.
+    lower = WATTS: how much less power it is, 1 - now/other."""
     if not (_num(now) and _num(other)) or now <= 0 or other <= 0:
         return 0.0
+    if lower == WATTS:
+        return 100.0 - 100.0 * now / other
     return 100.0 * ((other / now) if lower else (now / other)) - 100.0
 
 
-def _than(pct: float) -> str:
-    return "= average" if abs(pct) < SAME else f"{abs(pct):.1f}% {'faster' if pct > 0 else 'slower'}"
+def _than(pct: float, words=("faster", "slower")) -> str:
+    return "= average" if abs(pct) < SAME else f"{abs(pct):.1f}% {words[0 if pct > 0 else 1]}"
 
 
 def _value(run: Mapping, key: Optional[str]):
@@ -183,7 +190,10 @@ class _Test:
         self.warmups = [r for r in self.runs if r.get("is_warmup") and _num(r.get("score"))]
         self.kind = str((self.runs[0] if self.runs else {}).get("benchmark_type") or "")
         self.unit = str(next((r.get("unit") for r in self.done + self.runs if r.get("unit")), "") or "")
-        self.lower = lower_is_better(self.unit)
+        self.lower = lower_is_better(self.unit, self.name)
+        self.words, self.better = ("faster", "slower"), f"{'lower' if self.lower else 'higher'} is faster"
+        if self.kind == "idle":
+            self.lower, self.words, self.better = WATTS, ("less power", "more power"), "lower is better"
         stats = ((export.get("summaries") or {}).get(self.name) or {}).get("stats") or {}
         self.mean = stats.get("mean") if _num(stats.get("mean")) else None
         self.cv = stats.get("cv_percent") if _num(stats.get("cv_percent")) else None
@@ -244,7 +254,7 @@ def _header(t: _Test) -> str:
     facts = []
     if t.mean is not None:
         score = (f'<div class="score">{esc(number(t.mean))}<small> {esc(t.unit)}</small></div>'
-                 f'<span class="dir">{"lower" if t.lower else "higher"} is faster</span>')
+                 f'<span class="dir">{t.better}</span>')
         facts = _compare_facts(t)
         if t.cv is not None and len(t.done) > 1:
             facts.append(f"<span>Runs differ <b>{t.cv:.1f}%</b></span>")
@@ -309,11 +319,11 @@ def _compare_facts(t: _Test) -> list:
         if not pct:
             facts.append(f"<span><strong>Normal for this PC</strong> {span}</span>")
         else:
-            facts.append(f"<span><strong>{'Faster' if pct > 0 else 'Slower'} than ever on this PC</strong> {span}</span>")
+            facts.append(f"<span><strong>{t.words[0 if pct > 0 else 1].capitalize()} than ever on this PC</strong> {span}</span>")
     last = earlier[0]["mean"]
     pct = faster_percent(last, t.mean, t.lower)         # how that session did against this one
     facts.append(f"<span>Last session <b>{esc(number(last, t.unit))}</b>"
-                 + (f", {_than(pct)}" if abs(pct) >= SAME else "")
+                 + (f", {_than(pct, t.words)}" if abs(pct) >= SAME else "")
                  + ("" if several else f" · {difference_text(cmp.get('difference'))}") + "</span>")
     return facts
 
@@ -426,7 +436,7 @@ def run_tiles(t: _Test) -> str:
         if r in t.done:
             pct = faster_percent(r["score"], t.mean, t.lower) if t.mean else 0
             tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{esc(number(r["score"]))}</div>'
-                         f'<div class="k">{_than(pct) if len(t.done) > 1 else "&nbsp;"}</div></div>')
+                         f'<div class="k">{_than(pct, t.words) if len(t.done) > 1 else "&nbsp;"}</div></div>')
         else:
             stop = r.get("status") == "cancelled"         # ended by Stop: not a failure of the test
             tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v {"warn" if stop else "badtext"}">'
@@ -529,7 +539,8 @@ def chosen_charts(t: _Test) -> List[str]:
     # an AI test shows both the model's own GPU memory and the whole card's (owner 2026-12-11: a VRAM chart)
     if t.kind != "ai" and "model_mem" in wanted and t.series(READINGS["model_mem"][0]):
         wanted.remove("gpu_mem")
-    wanted.append("plug")
+    if t.kind != "idle":
+        wanted.append("plug")
     seen, out = set(), []
     for k in wanted:
         found = t.series(READINGS[k][0])
@@ -643,7 +654,7 @@ def _before(t: _Test) -> str:
             f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td>{room(now_room)}<td class="n">-</td></tr>']
     blocked = ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable"
     for e in earlier:
-        than = "not compared" if blocked else _than(faster_percent(e["mean"], t.mean, t.lower)).replace("= average", "the same")
+        than = "not compared" if blocked else _than(faster_percent(e["mean"], t.mean, t.lower), t.words).replace("= average", "the same")
         rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td><td class="n">{esc(number(e["mean"], t.unit))}</td>{room(e.get("room"))}'
                     f'<td class="n">{than}</td></tr>')
     means = [e["mean"] for e in earlier] + [t.mean]
@@ -828,7 +839,7 @@ def _footer(t: _Test) -> str:
         bits.append(f"average of {len(t.done)} run{'s' if len(t.done) > 1 else ''}"
                     + (f" after {len(t.warmups)} warm-up" if t.warmups else ""))
     if t.unit:
-        bits.append(f"{'lower' if t.lower else 'higher'} is faster")
+        bits.append(t.better)
     return f'<p class="foot">{esc(" · ".join(bits))}</p>'
 
 

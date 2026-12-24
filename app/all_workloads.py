@@ -8,6 +8,7 @@ def load_workloads() -> Tuple[list, List[str]]:
     from app.ai.mlperf_client import mlperf_workloads
     from app.ai.model_set import model_workloads
     from app.automation.cli_workload import load_workloads as load_cli
+    from app.idle_power import IdlePowerWorkload
     from app.pro.blender_benchmark import blender_workloads
     from app.pro.cinebench import cinebench_workloads
     from app.pro.geekbench import geekbench_workloads
@@ -27,5 +28,5 @@ def load_workloads() -> Tuple[list, List[str]]:
     return (workloads + [LlamaBenchyWorkload(None)] + model_workloads() + mlperf_workloads() + storage_workloads() + stress_workloads() + blender_workloads() + vray_workloads()
             + cinebench_workloads() + passmark_workloads() + ycruncher_workloads()
             + handbrake_workloads() + web_workloads() + geekbench_workloads() + geekbench_ai_workloads()
-            + gravitymark_workloads() + linux_gpu_workloads() + scripts,
+            + gravitymark_workloads() + linux_gpu_workloads() + [IdlePowerWorkload()] + scripts,
             errors + script_errors)

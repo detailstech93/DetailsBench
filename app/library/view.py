@@ -229,6 +229,28 @@ def pc_name(pkg: Mapping, names: Mapping[str, str], devices: Mapping[str, str]) 
             or _pc(pkg["pc"].get("device") or {}) or pkg["pc"]["unit_id"])
 
 
+def rest_checks(results: List[Mapping], part_key: str) -> List[dict]:
+    """A device's watts in the 30-second checks before its tests (owner 2026-12-24: shown with care, never ranked
+    with the idle power test): [{"os", "part", "watts" (the middle), "low", "high", "checks"}], one value per
+    session, each system apart (Windows and Linux on one device)."""
+    from statistics import median
+    from app.environment.conditions import POWER_PARTS
+    from app.library.compare import os_family
+    devices, sessions = _device_keys(results), {}
+    for p in results:
+        power = (p.get("run") or {}).get("power_at_rest")
+        if power and not p.get("deleted") and (p["pc"].get("system_key") or devices.get(p["pc"]["unit_id"])) == part_key:
+            sessions[(p["pc"]["unit_id"], p["session"].get("id") or p["session"].get("created_at"))] = (os_family(p), power)
+    out = []
+    for system in sorted({s for s, _ in sessions.values()}):
+        for key, label in POWER_PARTS:
+            read = [w[key] for s, w in sessions.values() if s == system and isinstance(w.get(key), (int, float))]
+            if read:
+                out.append({"os": system, "part": "whole PC, on battery" if key == "battery_power" else label,
+                            "watts": median(read), "low": min(read), "high": max(read), "checks": len(read)})
+    return out
+
+
 def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> List[dict]:
     """One row per result of the part: newest driver first, then newest date. "Tested on" is the device's name
     in the library when the owner gave one."""
