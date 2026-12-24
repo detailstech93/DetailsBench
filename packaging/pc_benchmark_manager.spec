@@ -20,6 +20,7 @@ def data_files(folder, patterns):
 # Tool specs and simulation scripts are read from <bundle>/data/... (app/automation/cli_workload.py TOOLS_DIR,
 # app/simulation/script.py SCRIPTS_DIR); the data package's .py modules are found through the imports.
 datas = data_files("data/tools", ["*.json", "README.md"]) + data_files("data/scripts", ["*.json"])
+datas += data_files("data", ["blender_public.json"])          # app/blender_public.py
 
 # The commit this build comes from, for session manifests (app/manifest.py git_commit).
 import json

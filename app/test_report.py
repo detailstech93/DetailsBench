@@ -16,7 +16,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
 
-from app.report import TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
+from app import blender_public
+from app.report import BLENDER_TESTS, TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
 from app.stats import MIN_RUNS, REAL, difference_text
 
 OWN_LAYOUT_NOT = ()                         # games joined 2026-12-07, stress tests too (app/stress_report.py)
@@ -1081,6 +1082,13 @@ def _stress_css(t: _Test) -> str:
     return CSS
 
 
+def _public(t: _Test) -> str:
+    """A Blender score among the public ones; not for a result that has to be run again."""
+    if t.name not in BLENDER_TESTS or not t.done or t.verdict["level"] == "again":
+        return ""
+    return blender_public.section(t.mean, t.done[-1].get("note"), str(t.env.get("os_name") or ""))
+
+
 def render_test_report(export: Mapping) -> str:
     """The whole page for one test (an export cut to it, app/report_set.one_test)."""
     from app.method import section, rows_of
@@ -1095,11 +1103,11 @@ def render_test_report(export: Mapping) -> str:
         from app.stress_report import render_body
         body = render_body(t)
     else:
-        body = (_header(t) + _why(t) + _runs(t) + _ai(t) + _efficiency(t) + _charts(t) + _pc(t)
+        body = (_header(t) + _public(t) + _why(t) + _runs(t) + _ai(t) + _efficiency(t) + _charts(t) + _pc(t)
                 + _before(t) + _measurements(t) + _all_readings(t) + _experts(t) + method + _footer(t))
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
             f'<title>{esc(t.title)} - Session #{esc(session.get("id"))}'
             f'{" · " + t.playable[0] if t.playable else ""}</title>'
-            f"<style>{_fonts()}{STYLE}{_stress_css(t)}</style></head><body><main>{body}</main></body></html>")
+            f"<style>{_fonts()}{STYLE}{_stress_css(t)}{blender_public.STYLE if t.name in BLENDER_TESTS else ''}</style></head><body><main>{body}</main></body></html>")
     return page.replace("src=", "src&#61;")     # nothing loads (app/report.py's rule); the fonts use src: in CSS
