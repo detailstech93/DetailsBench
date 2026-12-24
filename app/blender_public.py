@@ -9,7 +9,7 @@ import re
 from functools import lru_cache
 from html import escape
 from pathlib import Path
-from typing import Optional
+from typing import Mapping, Optional
 
 FILE = Path(__file__).resolve().parents[1] / "data" / "blender_public.json"
 MIN_RESULTS = 20                    # fewer: no range
@@ -29,21 +29,96 @@ def table() -> dict:
         return {}
 
 
-def find(note: str, system: str) -> Optional[list]:
-    """The chip's row for a run's note (app/pro/blender_benchmark.run_note); a count of 0 when the public file does
-    not have it; None when the run cannot be compared."""
+def _look(chip: str, kind: str, system: str, threads: int, blender: str) -> Optional[dict]:
+    """What today's table has for the chip: its count and, when it has one, its range. None: cannot be compared."""
+    data = table()
+    if not system or not data or blender != data["blender"] or not has_model(chip):
+        return None
+    system = "Windows" if "Windows" in system else "Linux"
+    key = [chip, kind, system, int(threads)]
+    row = next((g for g in data["groups"] if g[:4] == key), key + [0])
+    return {"kind": "CPU" if kind == "CPU" else "GPU", "system": system, "date": data["date"], "count": row[4],
+            **({"low": row[5], "high": row[6]} if len(row) == 7 else {})}
+
+
+KEPT = re.compile(r"Public results: (\d+) for this (CPU|GPU) on (Windows|Linux), (\d{4}-\d\d-\d\d)"
+                  r"(?:, middle 80 % ([\d.]+) to ([\d.]+))?(?:;|$)")
+
+
+def kept(note) -> Optional[dict]:
+    """What the run's note keeps from the table of its day."""
+    m = KEPT.search(str(note or ""))
+    if not m:
+        return None
+    return {"kind": m[2], "system": m[3], "date": m[4], "count": int(m[1]),
+            **({"low": float(m[5]), "high": float(m[6])} if m[5] else {})}
+
+
+def find(note: str, system: str) -> Optional[dict]:
+    """The public results a run (app/pro/blender_benchmark.run_note) stands among: those of the day it ran, which its
+    note keeps, so a report made again says the same; a run from before that: today's table, with its date."""
     from app.pro.blender_benchmark import SCENES
+    if kept(note):
+        return kept(note)
     said = dict(p.split(": ", 1) for p in str(note or "").split("; ") if ": " in p)
     device = re.fullmatch(r"(.+) \((\w+)\)", said.get("Device", ""))
-    data = table()
-    if (not device or not system or not data or said.get("Blender", "").split(" ")[0] != data["blender"]
-            or said.get("Scenes") != ", ".join(SCENES) or not has_model(device[1])):
+    if not device or said.get("Scenes") != ", ".join(SCENES):
         return None
     threads = said.get("CPU threads", "") if device[2] == "CPU" else "0"
-    if not threads.isdigit():
+    return (_look(device[1], device[2], system, int(threads), said.get("Blender", "").split(" ")[0])
+            if threads.isdigit() else None)
+
+
+def with_kept(note: str, system: str) -> str:
+    """The note of a run that just ended, with the public results of today's table."""
+    f = find(note, system)
+    if f is None:
+        return note
+    middle = f", middle 80 % {f['low']} to {f['high']}" if "low" in f else ""
+    return f"{note}; Public results: {f['count']} for this {f['kind']} on {f['system']}, {f['date']}{middle}"
+
+
+def of(pkg: Mapping) -> Optional[dict]:
+    """The public results a library result stands among, with its `word` and place `at`; what it keeps from its own day
+    first. An older one keeps no device type: OptiX is what the app takes on every RTX card, HIP and oneAPI are the
+    only ones of AMD and Intel."""
+    from app.pro.blender_benchmark import SCENES
+    from app.report import BLENDER_TESTS
+    test, result, attr = pkg.get("test") or {}, pkg.get("result") or {}, pkg.get("attribution") or {}
+    score, metrics = result.get("mean"), result.get("metrics") or {}
+    if (test.get("id") not in BLENDER_TESTS or not score or str(result.get("trust") or "").startswith("Run again")
+            or any(f"samples_per_minute@{s}" not in metrics for s in SCENES)):
         return None
-    key = [device[1], device[2], "Windows" if "Windows" in system else "Linux", int(threads)]
-    return next((g for g in data["groups"] if g[:4] == key), key + [0])
+    f = result.get("public")
+    if not f:
+        chip, threads, kind = str(attr.get("part_name") or ""), "0", "CPU"
+        if attr.get("part") == "cpu":
+            chip = re.sub(r" with Radeon.*", "", chip)          # Blender leaves it out of the name
+            threads = (re.search(r":\d+c(\d+)t$", str(attr.get("part_key") or "")) or ["", ""])[1]
+        else:
+            kind = next((k for word, k in (("RTX", "OPTIX"), ("AMD", "HIP"), ("Intel", "ONEAPI")) if word in chip), "")
+        if not threads or not kind:
+            return None
+        f = _look(chip, kind, str(((pkg.get("pc") or {}).get("os") or {}).get("name") or ""), int(threads),
+                  str(test.get("version") or ""))
+    if not f or "low" not in f:
+        return f
+    word, at = place(score, f["low"], f["high"])
+    return {**f, "word": word, "at": at}
+
+
+def said(f: Mapping) -> str:
+    """"typical among 75 public results (387 to 601)", or why there is no range."""
+    if "low" in f:
+        return f"{f['word']} among {f['count']} public results ({f['low']:,.0f} to {f['high']:,.0f})"
+    return f"no public range: {no_range(f)}"
+
+
+def no_range(f: Mapping) -> str:
+    where = f"for this {'CPU' if f['kind'] == 'CPU' else 'graphics card'} on {f['system']}"
+    return (f"{f['count'] or 'no'} public result{'' if f['count'] == 1 else 's'} {where}, {MIN_RESULTS} are needed"
+            if f["count"] < MIN_RESULTS else
+            f"more than half of the {f['count']} public results {where} are from one setup")
 
 
 def place(score: float, low: float, high: float) -> tuple:
@@ -54,16 +129,14 @@ def place(score: float, low: float, high: float) -> tuple:
 
 
 def section(score, note: str, system: str) -> str:
-    row = find(note, system) if score is not None else None
-    if row is None:
+    f = find(note, system) if score is not None else None
+    if f is None:
         return ""
-    count, where = row[4], f"for this {'CPU' if row[1] == 'CPU' else 'graphics card'} on {row[2]}"
-    if len(row) < 7:
-        why = (f"{count or 'No'} public result{'' if count == 1 else 's'} {where}: {MIN_RESULTS} are needed"
-               if count < MIN_RESULTS else f"more than half of the {count} public results {where} are from one setup")
-        body = f'<p class="line sub">No range: {why}.</p>'
+    count, where = f["count"], f"for this {'CPU' if f['kind'] == 'CPU' else 'graphics card'} on {f['system']}"
+    if "low" not in f:
+        body = f'<p class="line sub">No range: {no_range(f)}.</p>'
     else:
-        low, high = row[5:]
+        low, high = f["low"], f["high"]
         word, at = place(score, low, high)
         body = (f'<div class="pub" role="img" aria-label="{score:,.0f} is {word}: the middle 80 % of public results is '
                 f'{low:,.0f} to {high:,.0f}"><div class="pubtop"><span class="pubsay" style="left:{at:.1f}%;'
@@ -75,7 +148,7 @@ def section(score, note: str, system: str) -> str:
                 f'<p class="line sub">Yellow: the middle 80 % of {count} public results {where}.</p>'
                 '<p class="line sub">One setup counts once a day. Their power limits and cooling are not known.</p>')
     return ('<h2>Among public results</h2><div class="card">' + body
-            + f'<p class="line sub">Blender Open Data, {escape(table()["date"])}.</p></div>')
+            + f'<p class="line sub">Blender Open Data, {escape(f["date"])}.</p></div>')
 
 
 STYLE = """

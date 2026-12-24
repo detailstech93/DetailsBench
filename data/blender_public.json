@@ -1,4 +1,4 @@
-{"source": "Blender Open Data (opendata.blender.org), CC0", "date": "2026-12-24", "blender": "5.2.0", "groups": [
+{"source": "Blender Open Data (opendata.blender.org), CC0", "date": "2026-12-24", "blender": "5.2.0", "sha256": "b9c96765c7440020b83d16fe976f7bd6ae79d344e4d4ddba83f13505afdd8f8c", "groups": [
 ["11th Gen Intel Core i5-11260H @ 2.60GHz", "CPU", "Windows", 12, 1],
 ["11th Gen Intel Core i5-11300H @ 3.10GHz", "CPU", "Windows", 8, 2],
 ["11th Gen Intel Core i5-11320H @ 3.20GHz", "CPU", "Windows", 8, 3],

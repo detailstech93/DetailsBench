@@ -9,11 +9,12 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtCore import QPointF, QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QPainter, QPen
 from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QLineEdit, QMenu, QPushButton,
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
+from app.blender_public import HIGH, LOW, said as public_said
 from app.library.compare import with_word
 from app.stats import difference_text, interval_text
 from app.ui import look
@@ -163,6 +164,12 @@ class ResultDialog(QDialog):
             box.addWidget(value)
             if r.get("playable"):
                 box.addWidget(_playable(r["playable"], why=True))
+            if r.get("public"):
+                f = r["public"]
+                if "low" in f:
+                    box.addWidget(PublicBar(f["at"]))
+                text = public_said(f)
+                box.addWidget(_label(f"{text[0].upper()}{text[1:]}. Blender Open Data, {f['date']}.", "sub"))
             words = plain_words(r.get("scores") or [], r.get("cv"))
             if r.get("warmups"):
                 words += f" {r['warmups']} warm-up run{'s' if r['warmups'] != 1 else ''} came first and "                          f"{'are' if r['warmups'] != 1 else 'is'} not counted."
@@ -281,10 +288,47 @@ def _playable(found: Optional[tuple], why: bool = False) -> QLabel:
     return label
 
 
-def _with_options(widget: QWidget, options: str, playable: Optional[tuple] = None) -> QWidget:
+class PublicBar(QWidget):
+    """Where a Blender score stands among the public results of its chip: the report's bar, small."""
+
+    def __init__(self, at: float, parent=None):
+        super().__init__(parent)
+        self.at = at
+        self.setFixedSize(150, 12)
+
+    def paintEvent(self, _event):
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.setPen(Qt.NoPen)
+        w = self.width()
+        for start, end, color in ((0, LOW, "#6E7681"), (LOW, HIGH, "#FDD663"), (HIGH, 100, "#81C995")):
+            p.setBrush(QColor(color))
+            p.drawRoundedRect(QRectF(w * start / 100 + 1, 4, w * (end - start) / 100 - 2, 4), 2, 2)
+        p.setBrush(QColor(PAPER))
+        p.setPen(QPen(QColor("#0F1114"), 2))       # a dark ring: the dot is seen on the yellow too
+        p.drawEllipse(QPointF(min(w - 6, max(6, w * self.at / 100)), 6), 4.5, 4.5)
+        p.end()
+
+
+def _public(f: dict) -> QWidget:
+    """The bar and its word; the numbers on hover."""
+    both = QWidget()
+    row = QHBoxLayout(both)
+    row.setContentsMargins(0, 2, 0, 0)
+    row.addWidget(PublicBar(f["at"]))
+    row.addWidget(_label(f"{f['word']} among public results", "sub"))
+    row.addStretch(1)
+    both.setToolTip(f"Yellow: the middle 80% of {f['count']} public results of the same chip on {f['system']}, "
+                    f"{f['low']:,.0f} to {f['high']:,.0f}. Blender Open Data, {f['date']}")
+    return both
+
+
+def _with_options(widget: QWidget, options: str, playable: Optional[tuple] = None,
+                  public: Optional[dict] = None) -> QWidget:
     """A game result's options (ray tracing, upscaler, frame generation) under it: 429 FPS with frame generation x4
     read as the plain "Max (Ultra)" (owner 2026-12-22). Any other result: the widget alone."""
-    if not options and not playable:
+    public = public if public and "low" in public else None
+    if not options and not playable and not public:
         return widget
     both = QWidget()
     box = QVBoxLayout(both)
@@ -297,6 +341,8 @@ def _with_options(widget: QWidget, options: str, playable: Optional[tuple] = Non
         box.addWidget(said)
     if playable:
         box.addWidget(_playable(playable))
+    if public:
+        box.addWidget(_public(public))
     return both
 
 
@@ -703,7 +749,7 @@ class ResultsPage(QWidget):
             title = QLabel(test)
             title.setStyleSheet("font-weight: bold;")
             title.setWordWrap(True)             # a long name wraps; the value and date stay in view
-            rows.addWidget(_with_options(title, newest["options"], newest["playable"]), n, 0)
+            rows.addWidget(_with_options(title, newest["options"], newest["playable"], newest["public"]), n, 0)
             value = QLabel(newest["result"])
             value.setStyleSheet("font-family: Consolas, monospace;")
             value.setWordWrap(True)             # a long note (imported device notes) wraps, the name keeps its room
@@ -724,7 +770,7 @@ class ResultsPage(QWidget):
                 shown.append({"when": r["date"], "who": " · ".join(x for x in (r.get("pc"), r["options"]) if x),
                               "value": _number(mean) if mean is not None else r["result"],
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
-                              "word": res.get("trust") or "", "level": "", "playable": r["playable"],
+                              "word": res.get("trust") or "", "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
                               "cv": res.get("cv_percent")})
             for w in (title, value):
@@ -785,7 +831,7 @@ class ResultsPage(QWidget):
             who.setFixedWidth(240)
             grid.addWidget(who, n, 0)
             grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else "",
-                                         cell["playable"] if cell else None), n, 1)
+                                         cell["playable"] if cell else None, cell["public"] if cell else None), n, 1)
             value = QLabel(cell["text"] if cell else "-")
             value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -1048,7 +1094,7 @@ class ResultsPage(QWidget):
                 name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if me else "")
                 grid.addWidget(name, n, 1)
                 grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if me else "#4A5261"), cell["options"],
-                                             cell["playable"]), n, 2)
+                                             cell["playable"], cell["public"]), n, 2)
                 value = QLabel(cell["text"])
                 value.setStyleSheet("font-family: Consolas, monospace;")
                 value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)

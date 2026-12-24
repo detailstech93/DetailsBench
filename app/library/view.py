@@ -4,6 +4,7 @@ with their driver, accuracy and the PC they ran on. Pure, so the screen only lay
 import re
 from typing import Dict, List, Mapping, Optional
 
+from app import blender_public
 from app.library import games
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
@@ -260,16 +261,17 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
                          else "another setup: NOT used to compare with other PCs")
         if s.get("changed"):
             flags.append(s["changed"])
+        public = blender_public.of(p)
         out.append({"package_id": p["package_id"], "test": p["test"].get("name") or p["test"]["id"],
                     "result": (r.get("text") or "-") if a.get("kind") == "info" else stress_text(p) if stress
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
                     "accuracy": "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust")) if x),
                     "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),
-                    "options": games.options_text(p), "playable": games.playable(p),
+                    "options": games.options_text(p), "playable": games.playable(p), "public": public,
                     "pc": pc_name(p, names, devices),
                     "date": (p["session"].get("created_at") or p.get("created_at") or "")[:16].replace("T", " "),
-                    "notes": ", ".join(flags), "stress": stress,
+                    "notes": ", ".join(flags + ([blender_public.said(public)] if public else [])), "stress": stress,
                     "deleted": p.get("deleted"), "in_comparisons": s.get("in_comparisons")})
     return out
 

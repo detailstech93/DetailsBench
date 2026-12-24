@@ -15,6 +15,7 @@ from collections import Counter
 from datetime import datetime
 from typing import Callable, List, Mapping, Optional, Tuple
 
+from app import blender_public
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
 from app.trust import power, verdict
@@ -251,6 +252,9 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
                        "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2
         }
+        public = blender_public.kept(note)          # a Blender score's public results of its day
+        if public:
+            pkg["result"]["public"] = public
         curves = work_curves(measured)
         if curves:
             pkg["result"]["work_per_second"] = curves

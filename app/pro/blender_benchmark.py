@@ -26,6 +26,7 @@ import json
 import logging
 import math
 import os
+import platform
 import re
 import subprocess
 import sys
@@ -35,6 +36,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from app.automation.process import run_process, terminate_tree
 from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.blender_public import with_kept
 
 logger = logging.getLogger(__name__)
 
@@ -442,7 +444,7 @@ class BlenderBenchmarkWorkload(Workload):
                               command=commands[-1], exit_code=0, duration_seconds=round(seconds, 3),
                               stdout_path=str(folder / f"stdout_{self.scenes[-1]}.txt"),
                               stderr_path=str(folder / f"stderr_{self.scenes[-1]}.txt"),
-                              note=run_note(records, self.scenes))
+                              note=with_kept(run_note(records, self.scenes), platform.system()))
 
 
 def blender_workloads() -> list:

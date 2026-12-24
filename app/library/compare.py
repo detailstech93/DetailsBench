@@ -14,6 +14,7 @@ import statistics
 from datetime import datetime
 from typing import Dict, List, Mapping, Optional
 
+from app import blender_public
 from app.library import games, view
 from app.library.index import device_name
 from app.library.package import fingerprint_of
@@ -468,6 +469,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                           "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p))
                                              if x),
                           "options": games.options_text(p), "playable": games.playable(p),
+                          "public": blender_public.of(p),
                           "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
                           "package_id": p["package_id"]})
             if r.get("runs") == 1 or "low confidence" in (r.get("accuracy") or ""):
@@ -534,7 +536,8 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
             diff = f' <span class="diff">{_e(change)}</span>' if change else ""
             best = " best" if row["best"] == i else ""
             detail = ", ".join(x for x in (cell["playable"][0] if cell["playable"] else "", f"95% interval {between}" if between else "", cell["accuracy"], cell["software"] if cell["software"] != "-" else "",
-                                           cell["variant"], cell["date"]) if x)
+                                           cell["variant"], cell["date"],
+                                           blender_public.said(cell["public"]) if cell["public"] else "") if x)
             bars.append(f'<div class="bar-row"><span class="who">{_e(part["name"])}</span>'
                         f'<span class="track"><span class="bar{best}" style="width:{width:.1f}%"></span></span>'
                         f'<span class="val">{_e(cell["text"])} {_e(row["unit"])}{diff}</span>'
