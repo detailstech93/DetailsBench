@@ -6,8 +6,9 @@ Read from version 1.8.0 on the owner's PC, 2026-12-24 (banff --help and --ai-lis
   AI requires an active internet connection and automatically uploads benchmark results to the Geekbench Browser"
 - --ai-list prints one table (Framework | ID | Backend | ID | Device | ID) and ends with exit code -1 although it
   worked, so its exit code is not read. The IDs are taken from the table by name, never written here.
-- its text file holds "Single Precision Score", "Half Precision Score" and "Quantized Score".
-Not seen yet: the output of a whole run. If the scores are not in it the run is invalid and says so, never a number.
+- a run (owner's PC, 2026-12-24, six runs): about 90 seconds, 30 "Running ..." lines, then only the link of its result
+  page; no score is printed. So, like Geekbench 6, it runs alone, the page opens and the owner types the scores
+  (app/ui/run_tests.py, typed_followup).
 
 Three scores, each a geometric mean of its own workloads, and no overall one. The app stores one score per run: the
 Quantized one; the other two are the run's metrics, shown next to it, and the results library files each of the three
@@ -30,7 +31,7 @@ from app.pro import software_gpu
 from app.pro.geekbench import biggest_gpu_name
 
 UNIT = "points"
-EXPECTED_SECONDS = 300          # "several minutes" by its own text; no run measured yet
+EXPECTED_SECONDS = 100          # 80 to 100 s on the Core Ultra 9 275HX; slower PCs take longer
 # test id: (title, framework, backend) as --ai-list names them; TensorFlow Lite is in the Linux build (not listed yet)
 MODES = {
     "geekbench_ai_cpu_onnx": ("CPU, ONNX", "ONNX", "CPU"),
@@ -44,11 +45,10 @@ MODES = {
 SCORES = {"quantized_score": ("quantized", "Quantized"), "single_precision_score": ("single", "Single Precision"),
           "half_precision_score": ("half", "Half Precision")}
 MAIN = "quantized_score"
-LINES = {key: re.compile(rf"^\s*{label} Score\s+(\d+)\s*$", re.M) for key, (_, label) in SCORES.items()}
 VERSION = re.compile(r"Geekbench AI (\d+\.\d+)")
-RESULT_URL = re.compile(r"https://browser\.geekbench\.com/ai/v\d+/\d+(?![\w/?])")
+RESULT_URL = re.compile(r"https://browser\.geekbench\.com/ai/v\d+/\d+(?![\w/?])")      # not the "claim" link
 WARNING = ("Geekbench AI's free version uploads every result to the Geekbench Browser (browser.geekbench.com) and "
-           "needs the internet.")
+           "needs the internet. It shows the scores only on the result's page: the page opens and you type them.")
 
 
 class Row(NamedTuple):
@@ -114,25 +114,22 @@ def pick_row(rows: List[Row], framework: str, backend: str, gpu_name: Optional[s
     return (named or cards or found or [None])[0]
 
 
-def parse_scores(text: str) -> dict:
-    """{metric: (score, unit)} of the scores printed; a 0 is no score."""
-    found = {key: pattern.findall(text) for key, pattern in LINES.items()}
-    return {key: (float(v[-1]), UNIT) for key, v in found.items() if v and float(v[-1]) > 0}
-
-
 def _why(text: str) -> str:
-    """Why there is no score; the "claim" link with its key stays in the run folder's output."""
+    """Why there is no score: its result page, or how it ended. The "claim" link's key stays in the run folder."""
     url = RESULT_URL.findall(text)
-    if url and "Upload succeeded" in text:
-        return f"Geekbench AI finished and uploaded, but printed no scores, only its result page: {url[-1]}"
+    if url:
+        return f"Geekbench AI finished and uploaded; it shows the scores only on its result page: {url[-1]}"
     lines = [l.strip() for l in text.splitlines() if l.strip() and "claim?key=" not in l]
-    return ("no scores in Geekbench AI's output (it needs the internet: the free version uploads every result)"
+    return ("no result page from Geekbench AI (it needs the internet: the free version uploads every result)"
             + (f"; it ended with: {lines[-1][:200]}" if lines else ""))
 
 
 class GeekbenchAIWorkload(Workload):
     no_warmup = True            # like Geekbench 6 and 7: every run is one more upload
-    verified = False            # until the owner's first real run
+    verified = False            # until the first typed scores
+    typed_score = True
+    typed_main = (MAIN, SCORES[MAIN][1])
+    typed_metric = tuple((key, label) for key, (_, label) in SCORES.items() if key != MAIN)
     warning = WARNING
     timeout_seconds = 3600
 
@@ -144,6 +141,8 @@ class GeekbenchAIWorkload(Workload):
         # processor and its power is in the processor's
         self.benchmark_type = "gpu" if self.backend in ("GPU", "DirectML") else "cpu"
         self.display_name = f"Geekbench AI ({self.title})"
+        # OpenVINO moves to the CPU what a device has no data type for
+        self.typed_note = "Single Precision may have run on the CPU" if self.backend == "NPU" else None
         self.exe = exe or program_path()
         self._gpu_name, self._run = gpu_name, runner
         self._started: Optional[float] = None
@@ -215,29 +214,10 @@ class GeekbenchAIWorkload(Workload):
         common, ended = run_ended(outcome, command, out, err, limit)
         if ended:
             return ended
-        text = out.read_text(encoding="utf-8", errors="replace")
-        metrics = parse_scores(text)
-        if MAIN not in metrics:
-            why = _why(text) if not metrics else "Geekbench AI printed no Quantized Score"
-            return WorkloadResult(status="invalid", error=why + (f"; exit code {outcome.exit_code}"
-                                                                 if outcome.exit_code else ""), **common)
-        # its list ends with -1 although it worked, so a run is judged by its three scores (printed last) and a wrong
-        # exit code is said; with a score missing too, it is a failure
-        if outcome.exit_code != 0 and len(metrics) < len(SCORES):
-            return WorkloadResult(status="failed", error=f"exit code {outcome.exit_code}", **common)
-        parts = [f"Geekbench AI {self.version() or ''}".strip() + f"; test: {self.title}",
-                 f"Framework: {row.framework}", f"Backend: {row.backend}", f"Device: {row.device}"]
-        parts += [f"{label} Score: " + (f"{metrics[key][0]:g}" if key in metrics else "not printed")
-                  for key, (_, label) in SCORES.items()]
-        if row.backend == "NPU":        # OpenVINO moves to the CPU what a device has no data type for
-            parts = [p + " (may have run on the CPU)" if p.startswith("Single Precision Score: ") else p for p in parts]
+        why = _why(out.read_text(encoding="utf-8", errors="replace"))
         if outcome.exit_code:
-            parts.append(f"Exit code: {outcome.exit_code} (all scores were printed)")
-        url = RESULT_URL.findall(text)
-        parts.append(f"Result online: {url[-1]}" if url else "Result online: no link printed")
-        parts.append("uploaded to the Geekbench Browser (the free version always uploads; allowed by the owner)")
-        return WorkloadResult(status="completed", score=metrics[MAIN][0], unit=UNIT, metrics=metrics,
-                              note="; ".join(parts), **common)
+            why += f"; exit code {outcome.exit_code}"
+        return WorkloadResult(status="invalid", error=why, **common)
 
 
 def geekbench_ai_workloads() -> list:

@@ -194,12 +194,13 @@ TEST_INFO: Dict[str, dict] = {
 }
 
 # Geekbench AI 1.8.0: DirectML and the NPU are in its Windows build, TensorFlow Lite in its Linux build; no Linux ARM
-# build was found (2026-12-24). No run timed yet: "several minutes" by its own text
+# build was found (2026-12-24). 80 to 100 s a run on the
+# Core Ultra 9 275HX (2026-12-24)
 for _id, _os in (("cpu_onnx", ["windows", "linux"]), ("gpu_directml", ["windows"]), ("cpu_openvino", ["windows", "linux"]),
                  ("gpu_openvino", ["windows", "linux"]), ("npu_openvino", ["windows"]), ("cpu_tflite", ["linux"])):
     TEST_INFO[f"geekbench_ai_{_id}"] = {
         "group": "ai", "official_url": "https://www.geekbench.com/ai/download/", "supported_os": _os,
-        "supported_architectures": {"x64": "native", "arm64": "unverified"}, "expected_minutes": 5}
+        "supported_architectures": {"x64": "native", "arm64": "unverified"}, "expected_minutes": 2}
 
 STEAM_STORE_URL = "https://store.steampowered.com/app/{app_id}/"
 

@@ -118,9 +118,10 @@ class ScoresDialog(QDialog):
                  links=(), puget: bool = False, puget_version=None, parent=None,
                  metric: Optional[Tuple[str, str]] = None, score_label: str = "score"):
         """metric: (name, label) of a second number typed beside each run's score (Geekbench CPU: Single-Core next
-        to the Multi-Core score); stored as that run's metric."""
+        to the Multi-Core score); stored as that run's metric. Several: a tuple of them (Geekbench AI's three scores)."""
         super().__init__(parent)
-        self.second_metric = metric      # not "metric": that name is QWidget.metric(), which Qt calls on every paint
+        # not "metric": that name is QWidget.metric(), which Qt calls on every paint
+        self.second_metrics = [metric] if metric and isinstance(metric[0], str) else list(metric or ())
         self.setWindowTitle(f"Scores: {benchmark_label}")
         self.puget_version = puget_version
         layout = QVBoxLayout(self)
@@ -139,14 +140,16 @@ class ScoresDialog(QDialog):
             field.setPlaceholderText(f"{score_label} exactly as displayed")
             link = links[n] if n < len(links) else None
             row = field
-            if metric:
-                second = QLineEdit()
-                second.setPlaceholderText(f"{metric[1]} exactly as displayed")
+            if self.second_metrics:
                 row = QHBoxLayout()
-                for text, w in ((metric[1] + ":", second), (score_label + ":", field)):
-                    row.addWidget(QLabel(text))
-                    row.addWidget(w)
-                self.seconds.append(second)
+                for _, label in self.second_metrics:
+                    second = QLineEdit()
+                    second.setPlaceholderText(f"{label} exactly as displayed")
+                    row.addWidget(QLabel(label + ":"))
+                    row.addWidget(second)
+                    self.seconds.append(second)
+                row.addWidget(QLabel(score_label + ":"))
+                row.addWidget(field)
             if link:
                 page = QLabel(f'Run {n + 1}: <a href="{link}">open its result page</a>')
                 page.setOpenExternalLinks(True)
@@ -177,9 +180,10 @@ class ScoresDialog(QDialog):
     def _try_accept(self):
         scores, metrics = [], {}
         for n, field in enumerate(self.scores):
-            second = self.seconds[n].text().strip() if self.seconds else ""
+            k = len(self.second_metrics)
+            seconds = [w.text().strip() for w in self.seconds[n * k:(n + 1) * k]]
             if not field.text().strip():
-                if second:
+                if any(seconds):
                     self.error.setText(f"Run {n + 1}: enter its score too, or leave both empty")
                     return
                 continue
@@ -187,16 +191,18 @@ class ScoresDialog(QDialog):
             if err:
                 self.error.setText(f"Run {n + 1}: {err}")
                 return
-            if second:
+            for (key, label), second in zip(self.second_metrics, seconds):
+                if not second:
+                    continue
                 value, err = parse_score("completed", second)
                 if err:
-                    self.error.setText(f"Run {n + 1}, {self.second_metric[1]}: {err}")
+                    self.error.setText(f"Run {n + 1}, {label}: {err}")
                     return
-                if self.second_metric[0] == "single_core_score" and value > score:
+                if key == "single_core_score" and value > score:
                     self.error.setText(f"Run {n + 1}: the Single-Core score is above the Multi-Core one: "
                                        "swapped? Single-Core is the smaller number")
                     return
-                metrics[n] = {self.second_metric[0]: value}
+                metrics.setdefault(n, {})[key] = value
             scores.append((n, score))
         if not scores:
             self.error.setText("enter at least one score")

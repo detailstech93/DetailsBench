@@ -1484,7 +1484,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
     return started or waiting
 
 
-RESULT_PAGE = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
+RESULT_PAGE = re.compile(r"https://browser\.geekbench\.com/(?:v\d+/(?:cpu|gpu|compute)|ai/v\d+)/\d+(?![\w/?])")
 
 
 def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=None,
@@ -1507,8 +1507,9 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
 
     def record():
         metric = getattr(entry.ref, "typed_metric", None)
+        main = getattr(entry.ref, "typed_main", None)       # (metric, label) of the score itself, when it has a name
         values = (ask or _ask_scores)(window, entry.name, f"#{session_id}", len(pages), pages,
-                                      **({"metric": metric} if metric else {}))
+                                      **({"metric": metric} if metric else {}), **({"score_label": main[1]} if main else {}))
         if values is None:
             return None
         try:
@@ -1516,8 +1517,9 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
                 result_id = window.db.create_result(
                     session_id, entry.id, getattr(entry.ref, "benchmark_type", "cpu"), score, values["unit"],
                     benchmark_version=entry.ref.version(), is_manual=True, status="completed", is_warmup=False,
-                    run_index=n + 1, note="; ".join(x for x in (values["note"], f"typed from {pages[n]}") if x))
-                extra = (values.get("metrics") or {}).get(n)
+                    run_index=n + 1, note="; ".join(x for x in (
+                        values["note"], getattr(entry.ref, "typed_note", None), f"typed from {pages[n]}") if x))
+                extra = dict((values.get("metrics") or {}).get(n) or {}, **({main[0]: score} if main else {}))
                 if extra:
                     window.db.save_result_metrics(result_id, {k: (v, values["unit"]) for k, v in extra.items()})
         except Exception as e:
@@ -1580,10 +1582,11 @@ def ask_count(window, name: str) -> Optional[int]:
 
 
 def _ask_scores(window, name: str, session_label: str, count: int, links=(), puget=False, puget_version=None,
-                metric=None):
+                metric=None, score_label=None):
     from app.ui.record_dialog import ScoresDialog
     dialog = ScoresDialog(name, session_label, count, "points", links, puget, puget_version, window, metric=metric,
-                          score_label="Multi-Core" if metric and metric[0] == "single_core_score" else "score")
+                          score_label=score_label or ("Multi-Core" if metric and metric[0] == "single_core_score"
+                                                         else "score"))
     return dialog.values if dialog.exec() == QDialog.Accepted else None
 
 

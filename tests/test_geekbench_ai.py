@@ -1,6 +1,5 @@
 """Geekbench AI's free command line (app/pro/geekbench_ai.py). Fakes only: nothing runs, nothing is uploaded.
-LIST is the owner's PC's own --ai-list (1.8.0, 2026-12-24). SCORES_OUT is made up from the labels in the program's text
-file: no whole run was seen yet."""
+LIST is the owner's PC's own --ai-list and RUN_OUT the shape of its own runs there (1.8.0, 2026-12-24)."""
 
 import csv
 import subprocess
@@ -40,16 +39,11 @@ Visit the following link and add this result to your profile:
 
   https://browser.geekbench.com/ai/v1/123456/claim?key=000000
 """
-SCORES_OUT = HEAD + LINK + """
-Benchmark Summary
-  Single Precision Score         5100
-  Half Precision Score           2600
-  Quantized Score               11200
-"""
+RUN_OUT = HEAD + "  Running Image Classification (SP)\n  Running Machine Translation (Q)\n\n" + LINK
 CARD = "NVIDIA GeForce RTX 5090 Laptop GPU"
 
 
-def _run(test_id, tmp_path, monkeypatch, text=SCORES_OUT, exit_code=0, listed=LIST):
+def _run(test_id, tmp_path, monkeypatch, text=RUN_OUT, exit_code=0, listed=LIST):
     seen = []
 
     def fake_run_process(command, out, err, timeout, stop, cwd=None):
@@ -74,24 +68,59 @@ def _run(test_id, tmp_path, monkeypatch, text=SCORES_OUT, exit_code=0, listed=LI
                                           ("geekbench_ai_npu_openvino", ("4", "3", "3"))])
 def test_the_ids_come_from_the_programs_own_list(test_id, ids, tmp_path, monkeypatch):
     wl, result, seen = _run(test_id, tmp_path, monkeypatch)
-    assert result.status == "completed"
+    assert result.status == "invalid" and result.score is None      # its page has the scores, the owner types them
     assert seen == [[wl.exe, "--ai", "--ai-framework", ids[0], "--ai-backend", ids[1], "--ai-device", ids[2]]]
 
 
-def test_three_scores_and_the_note(tmp_path, monkeypatch):
-    wl, result, _ = _run("geekbench_ai_gpu_directml", tmp_path, monkeypatch)
-    assert (result.score, result.unit, wl.version()) == (11200.0, "points", "1.8")
-    assert result.metrics == {"quantized_score": (11200.0, "points"), "single_precision_score": (5100.0, "points"),
-                              "half_precision_score": (2600.0, "points")}
-    assert f"Device: {CARD}" in result.note and "Result online: https://browser.geekbench.com/ai/v1/123456;" in result.note
-    assert "claim" not in result.note and "uploaded" in result.note
+def test_a_run_ends_on_its_result_page_for_the_typed_scores(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from app.ui.automation_panel import failed_tests
+    from app.ui.run_tests import RESULT_PAGE
+    wl, result, _ = _run("geekbench_ai_cpu_onnx", tmp_path, monkeypatch)
+    assert wl.typed_score and wl.version() == "1.8" and "claim" not in result.error
+    assert RESULT_PAGE.findall(result.error) == ["https://browser.geekbench.com/ai/v1/123456"]
+    assert RESULT_PAGE.findall(LINK) == ["https://browser.geekbench.com/ai/v1/123456"]          # never the claim link
+    assert failed_tests([NS(workload_id=wl.id, result=result)]) == []
 
 
-def test_the_npus_single_precision_may_be_the_processors(tmp_path, monkeypatch):
-    _, npu, _ = _run("geekbench_ai_npu_openvino", tmp_path, monkeypatch)
-    assert "Single Precision Score: 5100 (may have run on the CPU)" in npu.note and npu.note.count("may have") == 1
-    _, cpu, _ = _run("geekbench_ai_cpu_openvino", tmp_path, monkeypatch)
-    assert "may have" not in cpu.note
+def test_the_three_typed_scores_of_each_run_are_stored(tmp_path, monkeypatch):
+    from types import SimpleNamespace as NS
+    from PySide6.QtWidgets import QApplication
+    from app.database import Database
+    from app.library import sync
+    from app.ui import reports_folder, run_tests
+    from app.ui.record_dialog import ScoresDialog
+    app = QApplication.instance() or QApplication([])
+    wl, result, _ = _run("geekbench_ai_npu_openvino", tmp_path, monkeypatch)
+    db = Database(str(tmp_path / "r.db"))
+    sid = db.create_session("Automated")
+    for i in (1, 2):
+        db.create_result(sid, wl.id, "cpu", None, unit="points", status="invalid", run_index=i,
+                         note=result.error.replace("123456", str(i)))
+    offered = []
+    window = NS(db=db, status_label=NS(setText=lambda t: None), tests_page=NS(
+        open_url=lambda u: None, offer_record=lambda text, fn, *after: offered.append(fn)))
+    monkeypatch.setattr(sync, "after_run", lambda *a: None)
+    monkeypatch.setattr(reports_folder, "folder", lambda w: None)
+
+    def ask(window, name, label, count, links, metric, score_label):
+        d = ScoresDialog(name, label, count, links=links, metric=metric, score_label=score_label)
+        for field, text in zip(d.seconds, ("5000", "2500", "5100", "")):
+            field.setText(text)
+        for field, text in zip(d.scores, ("11000", "11200")):
+            field.setText(text)
+        d._try_accept()
+        return d.values
+    pages = run_tests.typed_followup(window, NS(id=wl.id, name="Geekbench AI", ref=wl), sid, ask=ask)
+    assert pages == ["https://browser.geekbench.com/ai/v1/1", "https://browser.geekbench.com/ai/v1/2"]
+    offered[0]()
+    typed = [r for r in db.get_runs(sid, wl.id, include_test=True) if r["is_manual"]]
+    assert [r["score"] for r in typed] == [11000.0, 11200.0]
+    assert typed[0]["note"] == "Single Precision may have run on the CPU; typed from https://browser.geekbench.com/ai/v1/1"
+    from app.metrics_summary import metrics_dict
+    got = [{k: v["value"] for k, v in metrics_dict(db.get_result_metrics(r["id"])).items()} for r in typed]
+    assert got == [{"quantized_score": 11000.0, "single_precision_score": 5000.0, "half_precision_score": 2500.0},
+                   {"quantized_score": 11200.0, "single_precision_score": 5100.0}]
 
 
 def test_a_device_the_program_does_not_offer_is_skipped(tmp_path, monkeypatch):
@@ -100,23 +129,10 @@ def test_a_device_the_program_does_not_offer_is_skipped(tmp_path, monkeypatch):
     assert "does not offer TensorFlow Lite CPU" in result.error and "ONNX CPU" in result.error
 
 
-def test_no_scores_is_never_a_number(tmp_path, monkeypatch):
-    _, only_link, _ = _run("geekbench_ai_cpu_onnx", tmp_path, monkeypatch, text=HEAD + LINK)
-    assert only_link.status == "invalid" and only_link.score is None
-    assert "only its result page: https://browser.geekbench.com/ai/v1/123456" in only_link.error
-    assert "claim" not in only_link.error
+def test_no_result_page_says_it_needs_the_internet(tmp_path, monkeypatch):
     _, offline, _ = _run("geekbench_ai_cpu_onnx", tmp_path, monkeypatch, text=HEAD + "Upload failed\n", exit_code=1)
-    assert offline.status == "invalid" and "internet" in offline.error and "exit code 1" in offline.error
-    _, zero, _ = _run("geekbench_ai_cpu_onnx", tmp_path, monkeypatch, text=SCORES_OUT.replace("11200", "0"))
-    assert zero.status == "invalid" and "no Quantized Score" in zero.error
-
-
-def test_a_wrong_exit_code_counts_only_when_a_score_is_missing(tmp_path, monkeypatch):
-    _, whole, _ = _run("geekbench_ai_cpu_onnx", tmp_path, monkeypatch, exit_code=-1)
-    assert whole.status == "completed" and "Exit code: -1" in whole.note
-    cut = SCORES_OUT.replace("  Half Precision Score           2600\n", "")
-    _, part, _ = _run("geekbench_ai_cpu_onnx", tmp_path, monkeypatch, text=cut, exit_code=-1)
-    assert part.status == "failed"
+    assert offline.status == "invalid" and "internet" in offline.error and "Upload failed" in offline.error
+    assert "exit code 1" in offline.error
 
 
 def test_program_found_per_system(tmp_path):
