@@ -56,11 +56,12 @@ def cpu_part(hw: Mapping) -> Optional[dict]:
 
 
 def pick_gpu(hw: Mapping, api: Optional[str] = None):
-    """(card, guessed note): a CUDA test runs on the NVIDIA card; otherwise the discrete card (NVIDIA, AMD, or
+    """(card, guessed note): a CUDA test runs on the NVIDIA card, an OpenVINO one on an Intel GPU; otherwise the discrete card (NVIDIA, AMD, or
     Intel with its own memory) is taken when there are two."""
     gpus = [g for g in hw.get("gpus") or [] if g.get("vendor_id") or g.get("name")]
-    if api == "cuda":
-        gpus = [g for g in gpus if g.get("vendor_id") == "10de"]
+    vendor = {"cuda": "10de", "openvino": "8086"}.get(api)
+    if vendor:
+        gpus = [g for g in gpus if g.get("vendor_id") == vendor]
     if not gpus:
         return None, None
     if len(gpus) == 1:

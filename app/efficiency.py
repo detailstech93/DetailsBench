@@ -49,7 +49,8 @@ def unit_of(unit: str) -> str:
 def parts(kind: str, gpu_idle: bool = False) -> List[tuple]:
     """(power key, label) of the tested part, then the whole PC."""
     part = PART.get(kind)
-    if part and part[0] == GPU and gpu_idle and kind == "ai":
+    # a "gpu" test too: Geekbench AI on the built-in graphics leaves the card idle, and the package holds its power
+    if part and part[0] == GPU and gpu_idle and kind in ("ai", "gpu"):
         part = (CPU, "CPU")
     return ([part] if part else []) + [(PLUG, "whole PC")]
 

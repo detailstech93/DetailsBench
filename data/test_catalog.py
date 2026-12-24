@@ -193,6 +193,14 @@ TEST_INFO: Dict[str, dict] = {
     },
 }
 
+# Geekbench AI 1.8.0: DirectML and the NPU are in its Windows build, TensorFlow Lite in its Linux build; no Linux ARM
+# build was found (2026-12-24). No run timed yet: "several minutes" by its own text
+for _id, _os in (("cpu_onnx", ["windows", "linux"]), ("gpu_directml", ["windows"]), ("cpu_openvino", ["windows", "linux"]),
+                 ("gpu_openvino", ["windows", "linux"]), ("npu_openvino", ["windows"]), ("cpu_tflite", ["linux"])):
+    TEST_INFO[f"geekbench_ai_{_id}"] = {
+        "group": "ai", "official_url": "https://www.geekbench.com/ai/download/", "supported_os": _os,
+        "supported_architectures": {"x64": "native", "arm64": "unverified"}, "expected_minutes": 5}
+
 STEAM_STORE_URL = "https://store.steampowered.com/app/{app_id}/"
 
 
@@ -200,7 +208,7 @@ STEAM_STORE_URL = "https://store.steampowered.com/app/{app_id}/"
 # A test not named here takes its group's part: cpu -> cpu, gpu -> gpu, storage -> storage, web -> cpu (the browser
 # is its "driver"), ai -> decided per run (where the model ran), game -> gpu, stress -> kept with the session only.
 # - linked: other parts that change the score, shown next to it (a game is CPU-bound at low settings)
-# - api "cuda": runs on an NVIDIA card only, so with two cards that one is meant
+# - api "cuda" / "openvino": runs on an NVIDIA / an Intel GPU only, so with two cards that one is meant
 TEST_PARTS: Dict[str, dict] = {
     "passmark_memory": {"part": "memory", "linked": ["cpu"]},       # the CPU's memory controller matters
     "pugetbench_photoshop": {"part": "cpu", "linked": ["gpu"]},
@@ -208,6 +216,7 @@ TEST_PARTS: Dict[str, dict] = {
     "vray_benchmark_gpu": {"part": "gpu", "api": "cuda"},
     "vray_benchmark_rtx": {"part": "gpu", "api": "cuda"},
     "geekbench7_gpu_cuda": {"part": "gpu", "api": "cuda"},
+    "geekbench_ai_gpu_openvino": {"part": "gpu", "api": "openvino"},
     "d3dmark": {"part": "gpu"},
     "selftest_python": {"part": None},                              # the app's own check, never filed
 }

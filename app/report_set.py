@@ -81,6 +81,8 @@ STORAGE = [(r"seq1m_q8t1_read_mib_s", "seq. read"), (r"seq1m_q8t1_write_mib_s", 
            (r"rnd4k_q32t1_read_iops", "4K read"), (r"rnd4k_q32t1_write_iops", "4K write")]
 KEY_METRICS = [
     (r"geekbench\d*_cpu", [(r"multi_core_score", "Multi-Core"), (r"single_core_score", "Single-Core")]),
+    (r"geekbench_ai_.*", [(r"quantized_score", "Quantized"), (r"half_precision_score", "Half Precision"),
+                          (r"single_precision_score", "Single Precision")]),
     (r"diskspd|fio", STORAGE),
     (r"llama_benchy.*", [(r"pp_tok_s@d0_c1", "prompt"), (r"tg_tok_s@d0_c1", "generation"),
                          (r"e2e_ttft_ms@d0_c1", "first token")]),

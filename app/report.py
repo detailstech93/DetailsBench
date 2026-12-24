@@ -967,6 +967,9 @@ GEEKBENCH_TESTS = (("geekbench7_cpu", "CPU, Multi-Core", "points"), ("geekbench7
                    ("geekbench7_gpu_vulkan", "GPU, Vulkan", "points"), ("geekbench7_gpu_cuda", "GPU, CUDA", "points"))
 GEEKBENCH6_TESTS = (("geekbench6_cpu", "CPU, Multi-Core", "points"), ("geekbench6_gpu_opencl", "GPU, OpenCL", "points"),
                     ("geekbench6_gpu_vulkan", "GPU, Vulkan", "points"))
+GEEKBENCH_AI_TESTS = tuple((f"geekbench_ai_{i}", f"{label}, Quantized", "points") for i, label in (
+    ("cpu_onnx", "CPU, ONNX"), ("gpu_directml", "GPU, DirectML"), ("cpu_openvino", "CPU, OpenVINO"),
+    ("gpu_openvino", "Intel GPU, OpenVINO"), ("npu_openvino", "Intel NPU, OpenVINO"), ("cpu_tflite", "CPU, TensorFlow Lite")))
 WEB_TESTS = (("speedometer", "Speedometer 3.1", "score"), ("jetstream", "JetStream 3.0", "points"))
 
 
@@ -984,6 +987,18 @@ def _geekbench_section(export: Mapping) -> str:
         "compare only with Geekbench 6, never with Geekbench 7. Geekbench 6's free version UPLOADED every result to "
         "the Geekbench Browser (allowed by the owner); each run's link is shown.",
         metric_tiles={"geekbench6_cpu": [("single_core_score", "CPU, Single-Core")]})
+
+
+def _geekbench_ai_section(export: Mapping) -> str:
+    return _tiles_section(
+        export, "Geekbench AI", GEEKBENCH_AI_TESTS,
+        "Geekbench AI's own scores (Primate Labs). Higher is faster. Three scores per test, none of them an overall "
+        "one: Quantized (8-bit whole numbers), Half Precision (16-bit) and Single Precision (32-bit), each the average "
+        "of the measured runs. Scores compare only with the same framework and backend. The free version UPLOADED every "
+        "result to the Geekbench Browser (allowed by the owner); each run's link is shown.",
+        metric_tiles={i: [("half_precision_score", label.replace("Quantized", "Half Precision")),
+                          ("single_precision_score", label.replace("Quantized", "Single Precision"))]
+                      for i, label, _ in GEEKBENCH_AI_TESTS})
 
 
 def _web_section(export: Mapping) -> str:
@@ -2033,6 +2048,7 @@ def render_session_report(export: Mapping) -> str:
         + _vray_section(export_mapping)
         + _cinebench_section(export_mapping)
         + _geekbench_section(export_mapping)
+        + _geekbench_ai_section(export_mapping)
         + _passmark_section(export_mapping)
         + _ycruncher_section(export_mapping)
         + _gpu_bench_section(export_mapping)

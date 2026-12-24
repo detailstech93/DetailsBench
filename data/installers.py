@@ -245,6 +245,18 @@ for _id in ("geekbench7_cpu", "geekbench7_gpu_opencl", "geekbench7_gpu_vulkan", 
 # Linux: the OpenCL test's Install also puts in Mesa's OpenCL driver when none is there (owner, 2026-11-19)
 INSTALLERS["geekbench7_gpu_opencl"] = {**INSTALLERS["geekbench_7"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
     "x64": {**_GEEKBENCH_LINUX[7], "then": "opencl"}, "arm64": {**_GEEKBENCH_LINUX_ARM[7], "then": "opencl"}}}}
+# Geekbench AI 1.8.0 for Linux x64 (linked on geekbench.com/ai/download, 2026-12-24). No checksum is published: size and
+# SHA-256 pinned from the download here (owner said yes); 1,225,556,375 bytes unpacked. Windows: Primate Labs has only an
+# .exe installer and winget only an older version (1.5.0), so it keeps the official page's button
+_GEEKBENCH_AI = {"linux": {"arch": ["x64"], "zip_by_arch": {"x64": {
+    "product": "Geekbench AI for Linux (x86-64)", "version": "1.8.0",
+    "url": "https://cdn.geekbench.com/GeekbenchAI-1.8.0-Linux.tar.gz",
+    "hosts": ["cdn.geekbench.com"], "size": 1001500472,
+    "sha256": "9777c9b5b82ce2568cdbd6287b87de986f49ffb4cdde121697e493ec238911d4",
+    "folder": "geekbench-ai-1.8.0-linux", "exe": "GeekbenchAI-1.8.0-Linux/banff",
+    "max_unpacked": 1400 * 1024 ** 2}}}}
+for _id in ("geekbench_ai_cpu_onnx", "geekbench_ai_cpu_openvino", "geekbench_ai_gpu_openvino", "geekbench_ai_cpu_tflite"):
+    INSTALLERS[_id] = _GEEKBENCH_AI
 # GravityMark 1.89 (Tellusim), x64, from tellusim.com/download as linked on gravitymark.tellusim.com, read on
 # 2026-10-20. No checksum is published: size and SHA-256 pinned from the downloads here (owner asked for it). Its
 # server refuses curl's default User-Agent. Windows: the .msi, unpacked as an administrative image (no

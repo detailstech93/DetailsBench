@@ -153,10 +153,39 @@ def _efficiency(group, unit, measured) -> list:
         return []
 
 
+def _each_score(export: Mapping) -> Tuple[Mapping, dict]:
+    """(the export with each of a Geekbench AI test's three scores as a test of its own, {its id: the test's id}): it has
+    no overall score, so each is ranked by itself."""
+    from app.pro.geekbench_ai import MODES, SCORES
+    from app.stats import summarize_runs
+    names = [n for n in export.get("summaries") or {} if n in MODES]
+    if not names:
+        return export, {}
+    manifest = dict(export.get("manifest") or {})
+    runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") not in names]
+    entries = [b for b in manifest.get("benchmarks") or [] if b.get("name") not in names]
+    summaries = {k: v for k, v in export["summaries"].items() if k not in names}
+    metrics, source = dict(export.get("metric_summaries") or {}), {}
+    for name in names:
+        whole, of = metrics.pop(name, {}), [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
+        for key, (suffix, label) in SCORES.items():
+            one = f"{name}_{suffix}"
+            mine = [dict(r, benchmark_name=one, score=((r.get("metrics") or {}).get(key) or {}).get("value")) for r in of]
+            runs += mine
+            summaries[one] = summarize_runs(mine)
+            metrics[one] = {k: v for k, v in whole.items() if k not in SCORES}
+            entries += [dict(b, name=one, display_name=(b.get("display_name") or name).replace("AI (", f"AI, {label} ("))
+                        for b in manifest.get("benchmarks") or [] if b.get("name") == name]
+            source[one] = name
+    return dict(export, runs=runs, summaries=summaries, metric_summaries=metrics,
+                manifest=dict(manifest, benchmarks=entries)), source
+
+
 def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]] = lambda test_id: None,
                    now: Optional[str] = None) -> Tuple[List[dict], List[Tuple[str, str]]]:
     """(packages, [(test id, why it is left out)]) for one session. A test with no measured run, one the library
     does not take (games for now, stress, the self-test), or a session without its PC's parts gives no package."""
+    export, source = _each_score(export)
     manifest = export.get("manifest") or {}
     environment = manifest.get("environment") or {}
     hw = environment.get("hardware") or {}
@@ -197,9 +226,10 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             saved = (ai_run or {}).get("lmstudio_saved")
             if saved and not str(saved).startswith("none"):
                 settings["lmstudio_saved"] = saved
-        attr = attribute(test_id, group, hw, ai_run=ai_run, note=note,
+        attr = attribute(source.get(test_id, test_id), group, hw, ai_run=ai_run, note=note,
                          drive=settings.get("drive"), flags=flags_of(environment, manifest.get("conditions"),
                                                                      emulated, power(export, test_id)["source"]))
+        attr["test_id"] = test_id
         if not attr["library"]:
             left.append((test_id, attr["why_not"]))
             continue
@@ -252,6 +282,8 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
                        "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2
         }
+        if test_id in source:                       # whose run folders hold its readings (app/library/readings.py)
+            pkg["test"]["run_as"] = source[test_id]
         public = blender_public.kept(note)          # a Blender score's public results of its day
         if public:
             pkg["result"]["public"] = public
