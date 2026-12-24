@@ -184,6 +184,8 @@ class YCruncherWorkload(Workload):
         self.display_name = f"y-cruncher ({self.title})"
         self.benchmark_type = "cpu"
         self.license = (LICENSE_KEY, "y-cruncher", license_question)   # asked once by app/ui/run_tests.py
+        self.license_short = ("Free for non-commercial use and for technology reviews; "
+                              "any other commercial use needs its author's permission.")
 
     def license_ok(self) -> bool:
         return license_accepted(self.data_dir)

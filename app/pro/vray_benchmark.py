@@ -174,6 +174,7 @@ class VRayBenchmarkWorkload(Workload):
         self.display_name = f"V-Ray Benchmark {VRAY_VERSION} ({self.title})"
         self.benchmark_type = "cpu" if self.mode == "vray" else "gpu"
         self.license = (EULA_KEY, "V-Ray Benchmark", license_question)   # asked once by app/ui/run_tests.py
+        self.license_short = "Chaos asks you to accept its License and Services Agreement before the first run."
         if gpus is None:
             from app.ai.mlperf_client import gpu_names as gpus
         self._gpus = gpus

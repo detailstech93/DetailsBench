@@ -553,8 +553,9 @@ class RemoteApi:
             return False, "Nothing can be installed: " + " ".join(i.line()[2:] for i in items)
         text = run_all.question(items, steam, install_only=True)
         if any(i.plan["kind"] == "linux" and not i.problem for i in items):
+            from app.short_text import add_note
             from app.ui.install_flow import LINUX_NOTE
-            text += LINUX_NOTE
+            text = add_note(text, LINUX_NOTE)
         return True, text
 
     def _many_start(self, ids: List[str]) -> Tuple[bool, str]:

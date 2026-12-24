@@ -11,7 +11,8 @@ def _series(values, unit):
 def _run(i, score, kind="cpu", name="ycruncher_pi_1b", unit="s", warmup=False, power=130.0, heat=0.0, temp=95.0,
          gpu_load=1.0, status="completed", series=True):
     metrics = {"tel_cpu_package_power_avg": {"value": power}, "tel_cpu_temperature_hottest_max": {"value": temp},
-               "tel_cpu_at_heat_limit_avg": {"value": heat}, "tel_gpu0_load_avg": {"value": gpu_load},
+               "tel_cpu_at_heat_limit_avg": {"value": heat}, "tel_cpu_at_power_limit_avg": {"value": 0.0},
+               "tel_gpu0_load_avg": {"value": gpu_load},
                "tel_cpu_load_avg": {"value": 90.0}}
     stored = {"tel_cpu_package_power": _series([power] * 10, "W"), "tel_cpu_temperature_hottest": _series([temp] * 10, "C"),
               "tel_cpu_core_clock_avg": _series([4000.0] * 10, "MHz"), "tel_cpu_load": _series([90.0] * 10, "%"),
@@ -68,6 +69,19 @@ def test_the_card_the_why_and_the_runs_say_it_short():
     assert "Runs 1-2: no limit" in page and "Run 3: got hot (105 °C), dropped to 119 W, 0.6% slower." in page
     assert "Warm-up <span class=\"mono\">18.87 s</span>, not counted." in page
     assert "Intel Core Ultra 9 275HX" in page                   # (R) and (TM) left out
+
+
+def test_a_limit_that_was_not_read_is_said_never_taken_as_none():
+    # GMKtec G2 Plus, 2026-12-24: "no limit (11 W, hottest 94 °C)" while heat held it and nothing had read that
+    for gone, words in ((("heat",), "CPU: no power limit, its heat limit is not read here (130 W"),
+                        (("power",), "CPU: no heat limit, its power limit is not read here (130 W"),
+                        (("heat", "power"), "CPU: its limits are not read here (130 W")):
+        runs = [_run(i, 19.3) for i in (1, 2, 3)]
+        for run in runs:
+            for limit in gone:
+                del run["metrics"][f"tel_cpu_at_{limit}_limit_avg"]
+        page = render_test_report(_export(runs))
+        assert words in page and ": no limit" not in page
 
 
 def test_normal_for_this_pc_uses_the_earlier_sessions_range():

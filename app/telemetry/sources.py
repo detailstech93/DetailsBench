@@ -23,6 +23,7 @@
 import base64
 import json
 import errno
+import glob
 import os
 import re
 import shutil
@@ -1047,6 +1048,74 @@ class RaspberryPiSource:
         return out
 
 
+class CpuHeatSource:
+    """Is the processor slowing itself for heat (Linux, no root)? Measured on an Intel N150 (GMKtec G2 Plus, owner
+    2026-12-24): under full load it stood at 93-94 C, its clock fell from 2800 to 2500 MHz at 11 of its 15 W, and its
+    counter rose 73-114 times every second; its TjMax is 105 C, so the temperature alone says nothing.
+    - Intel: the kernel's thermal_throttle counts (docs.kernel.org, intel_thermal_throttle): each one is a moment the
+      processor lowered its power because it was at its trip temperature. The kernel's own time beside them leaves out
+      anything more than 10 C under TjMax (therm_throt.c), so it stayed at 0 there and is not used. At the limit: the
+      count rose in this reading and in the one before (one lone spike is not a slow processor; our own choice).
+    - AMD: k10temp's critical temperature, where the board switched its hardware control on (kernel, k10temp).
+    - ARM and others: the kernel's own processor cooling (thermal class, cpufreq cooling: cur_state over 0).
+    Nothing of these here: no reading, and the reports say so."""
+    name = "CPU heat limit"
+
+    def __init__(self, cpu_root: str = "/sys/devices/system/cpu", thermal_root: str = "/sys/class/thermal",
+                 psutil_module=None):
+        self.cpu_root, self.thermal_root = cpu_root, thermal_root
+        if psutil_module is None:
+            import psutil as psutil_module
+        self.ps = psutil_module
+        self._last: Optional[dict] = None
+        self._rose = False
+
+    def _numbers(self, pattern: str) -> dict:
+        found = {}
+        for path in glob.glob(pattern):
+            try:
+                found[path] = int(_read_text(path).strip())
+            except (OSError, ValueError):
+                continue
+        return found
+
+    def _counts(self) -> dict:
+        return self._numbers(f"{glob.escape(self.cpu_root)}/cpu[0-9]*/thermal_throttle/*_throttle_count")
+
+    def _cooling(self) -> list:
+        """The states of the kernel's processor cooling (0: not limited)."""
+        states = []
+        for path in glob.glob(f"{glob.escape(self.thermal_root)}/cooling_device*/type"):
+            try:
+                if "cpufreq" in _read_text(path):
+                    states.append(int(_read_text(os.path.join(os.path.dirname(path), "cur_state")).strip()))
+            except (OSError, ValueError):
+                continue
+        return states
+
+    def _amd(self) -> list:
+        """[(temperature, critical)] of an AMD processor whose hardware control is on."""
+        chips = getattr(self.ps, "sensors_temperatures", lambda: {})() or {}
+        return [(e.current, e.critical) for e in chips.get("k10temp", []) if e.current and e.critical
+                and 50 <= e.critical <= 130]
+
+    def available(self) -> Tuple[bool, str]:
+        self._last, self._rose = self._counts(), False
+        if self._last or self._amd() or self._cooling():
+            return True, "whether the CPU is at its heat limit"
+        return False, "this kernel does not say when the CPU is at its heat limit"
+
+    def read(self) -> Reading:
+        signs = [now >= critical for now, critical in self._amd()] + [state > 0 for state in self._cooling()]
+        counts = self._counts()
+        if counts:
+            last, self._last = self._last or {}, counts
+            rose = any(value > last.get(path, value) for path, value in counts.items())
+            signs.append(rose and self._rose)
+            self._rose = rose
+        return {"cpu_at_heat_limit": (1.0 if any(signs) else 0.0, "share")} if signs else {}
+
+
 def default_sources(platform_name: str = sys.platform) -> list:
     sources = [PsutilSource(platform_name=platform_name), NvidiaSmiSource(), GpuMemorySource(platform_name)]
     sources += _plug_sources() + _room_sources()
@@ -1064,5 +1133,6 @@ def default_sources(platform_name: str = sys.platform) -> list:
         sources.insert(0, ThermalZoneSource())
         sources.insert(1, RaspberryPiSource())
         sources.append(RaplSource())
+        sources.append(CpuHeatSource())
         sources.append(NvmeDriveSource())
     return sources

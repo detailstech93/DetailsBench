@@ -19,6 +19,8 @@ import urllib.request
 from pathlib import Path
 from typing import Callable, List, Optional
 
+from app.short_text import with_details
+
 SCRIPT_URL = "https://lmstudio.ai/install.sh"
 WINDOWS_SCRIPT_URL = "https://lmstudio.ai/install.ps1"
 DOCS_URL = "https://lmstudio.ai/docs/developer/core/headless"
@@ -41,12 +43,16 @@ def libatomic_missing(run: Callable = subprocess.run) -> bool:
 
 
 def question(first: List[List[str]], windows: bool = False) -> str:
-    text = ("Install LM Studio (its server, llmster, and the lms tool) for the AI tests?\n\n"
+    text = with_details(
+            "Install LM Studio (its server, llmster, and the lms tool) for the AI tests?\n\n"
+            "About 1 GB from lmstudio.ai. " + ("Your password is asked once, for a system library it needs."
+                                               if first else "No administrator rights are needed.")
+            + " By installing it you accept LM Studio's terms (lmstudio.ai/app-terms).",
             f"The app downloads LM Studio's official install script ({WINDOWS_SCRIPT_URL if windows else SCRIPT_URL})"
             f" and runs it as you, the way "
             f"LM Studio's page says ({DOCS_URL}). It downloads llmster (about 1 GB) from llmster.lmstudio.ai, checks "
             "it with LM Studio's own SHA-512 and installs it into ~/.lmstudio. No administrator rights; your "
-            + ("PATH" if windows else "shell profile") + " is not changed. By installing it you accept LM Studio's terms (lmstudio.ai/app-terms).")
+            + ("PATH" if windows else "shell profile") + " is not changed.")
     if first:
         text += ("\n\nIt needs the system library libatomic, which is missing: it is installed first (your "
                  "password):\n" + "\n".join(" ".join(c) for c in first))

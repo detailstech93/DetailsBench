@@ -3,11 +3,16 @@
 1. Every missing test this computer can install with one click (app/install/plans.py: winget on Windows, the
    distribution's package manager on Linux, the vendor's pinned file for Blender and V-Ray) is checked in the background: winget says what it would download
    (URL, size, SHA256; a URL off the vendor's host is refused), Linux gets its exact commands.
-2. One question lists them all: Install them, then run everything / Run only what is installed / Cancel.
-3. Install: one after the other in the background (each installer may show UAC; Linux asks for one password at the
+2. One question: how many, how big, and what needs a decision of its own (models that most likely do not fit,
+   makers' licenses); every address, checksum and command is behind "Show details". Install and run / Run only what is
+   installed / Cancel.
+3. Install and run: everything the run would ask is asked now, before the downloads (the run dialog, the AI test's
+   settings, LibreHardwareMonitor), so nobody has to come back when they end (owner 2026-12-24: several windows came
+   after the downloads, then the whole run started).
+4. Install: one after the other in the background (each installer may show UAC; Linux asks for one password at the
    start, app/install/one_password.py);
    one that fails is reported and the others go on. Then the app scans again and, once the scan is done, starts
-   the tests that can run (the usual run dialog: repetitions, game preset, stress minutes).
+   the tests that were chosen and can run.
 Missing Steam games are not downloaded here (Steam's own dialog, often tens of GB): the question names them.
 
 Install selected (owner, 2026-10-20: tick several tests that are not installed, install them all with one button):
@@ -16,31 +21,32 @@ the same flow with install_only, which asks only Install them / Cancel and runs 
 
 import dataclasses
 import logging
+import re
 import threading
-from typing import Callable, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Set, Tuple
 
 from PySide6.QtCore import QObject, Signal
 from PySide6.QtWidgets import QMessageBox
 
 from app.catalog import MISSING, TestEntry
 from app.install import direct, plans, winget
+from app.short_text import with_details
 from app.ui.install_flow import QUEUE_KINDS
+from app.ui.long_question import Card, ask_buttons
 from app.ui.tests_page import RunState, install_plan, text_share, with_install_dot
 
 logger = logging.getLogger(__name__)
 
-INSTALL, INSTALLED_ONLY, INSTALL_FITTING = "install", "installed_only", "install_fitting"
+INSTALL, INSTALLED_ONLY = "install", "installed_only"
+BLENDER_CONTENT = 1.5e9             # what Blender's launcher downloads after its own file (app/pro/blender_benchmark.py)
 
 
-def ask_choice(parent, text: str, install_only: bool = False, without: str = "") -> Optional[str]:
-    """`without`: the models that most likely do not fit; a button installs the others only (owner, 2026-10-22)."""
-    from app.ui.long_question import ask_buttons
-    skip = [(f"Install without {without}", INSTALL_FITTING)] if without else []
+def ask_choice(parent, text: str, install_only: bool = False, cards: Sequence[Card] = ()) -> Optional[str]:
+    """`cards`: what the owner decides on its own; each card's `ticked` holds the answer."""
     if install_only:
-        return ask_buttons(parent, "Install selected tests", text,
-                           [("Install them", INSTALL)] + skip + [("Cancel", None)])
-    return ask_buttons(parent, "Run all tests", text, [("Install them, then run all", INSTALL)] + skip
-                       + [("Run only installed tests", INSTALLED_ONLY), ("Cancel", None)])
+        return ask_buttons(parent, "Install selected tests", text, [("Cancel", None), ("Install", INSTALL)], 1, cards)
+    return ask_buttons(parent, "Run all tests", text, [("Cancel", None), ("Run installed only", INSTALLED_ONLY),
+                                                       ("Install and run", INSTALL)], 2, cards)
 
 
 def install_key(item) -> tuple:
@@ -62,6 +68,20 @@ class Item:
         self.root_result: Optional[str] = None     # why the line's one system-package call failed (it is not retried)
         self.warning = ""               # an AI model that most likely does not fit here (app/ai/model_fit.py)
 
+    def size(self) -> Optional[float]:
+        """Bytes to download, or None when nobody says it before the download."""
+        kind, then = self.plan["kind"], self.plan.get("then")
+        if kind == "zip":
+            return self.plan["size"] + (BLENDER_CONTENT if then == "blender_content" else 0)
+        if kind == "lmstudio_app":
+            return 1e9
+        if kind == "lmstudio":
+            from app.ai import model_fit, model_set
+            model = model_set.all_models().get(self.plan["test_id"])
+            gb = model_fit.size_gb(model[3]) if model else None
+            return gb * 1e9 if gb is not None else None
+        return self.package.size_bytes if self.package is not None else None
+
     def line(self) -> str:
         if self.problem:
             return f"- {self.entry.name}: cannot be installed by the app ({self.problem})"
@@ -81,7 +101,7 @@ class Item:
                     + ("; first libatomic: " + "; ".join(" ".join(c) for c in self.commands) if self.commands else ""))
         if self.plan["kind"] == "lmstudio":
             from app.ai.model_set import install_text
-            first = install_text(self.plan["test_id"], fit=lambda size: "").splitlines()[0]
+            first = install_text(self.plan["test_id"], fit=lambda size: "").splitlines()[0].rstrip("?")
             return f"- {self.entry.name}: {first}" + (" (MOST LIKELY DOES NOT FIT: see the warning above)"
                                                       if self.warning else "")
         if self.package is not None:
@@ -235,19 +255,96 @@ def libatomic_commands(family, linux_commands, missing=None) -> Tuple[List[List[
     return linux_commands(family, package)
 
 
-def question(items: List[Item], steam_missing: List[str], install_only: bool) -> str:
+def download_text(items: List[Item]) -> str:
+    sizes = [i.size() for i in items]
+    known, unknown = [s for s in sizes if s], sum(1 for s in sizes if not s)
+    total = sum(known)
+    text = (f"About {total / 1e9:.1f} GB to download" if total >= 1e9 else
+            f"About {total / 1e6:.0f} MB to download") if known else ""
+    if unknown:
+        programs = f"{unknown} program{'' if unknown == 1 else 's'}"
+        text = f"{text}, plus {programs} of unknown size" if text else f"The size of {programs} is not known in advance"
+    return text + "." if text else ""
+
+
+def rights_text(items: List[Item]) -> str:
+    """The system's own prompt these installs bring, in one line."""
+    from app.install.linux_admin import as_root
+    from app.telemetry import rapl_helper
+    if any(i.plan["kind"] == "winget" for i in items):
+        return "Windows may ask for administrator rights (UAC)."
+    commands = [c for i in items for c in i.commands if as_root(c) is not None]
+    if (commands and not rapl_helper.no_password(commands)) or root_packages(items, line_family(items)):
+        return "One password, at the start."
+    return ""
+
+
+def model_name(item: Item) -> str:
+    from app.ai import model_set
+    model = model_set.all_models().get(item.plan.get("test_id", ""))
+    return model[0] if model else item.entry.name
+
+
+def decisions(items: List[Item], to_run: Sequence[TestEntry] = (), unfit: Optional[Dict[str, str]] = None) -> List[Card]:
+    """What the owner decides on its own before the installs (nothing is ticked for them): the models that most likely
+    do not fit, and before a run (`to_run`) the installed ones with a warning (`unfit`) and the makers' licenses."""
+    from app.ai import model_fit, model_set
+    cards = []
+    warned = [i for i in items if i.warning and not i.problem]
+    if warned:
+        one = len(warned) == 1
+        room = model_fit.room_text()
+        ticks = []
+        for i in warned:
+            model = model_set.all_models().get(i.plan.get("test_id", ""))
+            ticks.append((f"install:{i.entry.id}", model_name(i), model_fit.need_text(model[3]) if model else ""))
+        cards.append(Card(f"{len(warned)} AI model{'' if one else 's'} most likely do{'es' if one else ''} not fit: "
+                          "tick to install anyway", [room] if room else [], ticks))
+    for e in to_run:
+        if (unfit or {}).get(e.id):
+            cards.append(Card(f"{e.name}: installed, with a warning", [unfit[e.id]],
+                              [(f"run:{e.id}", "Run it anyway", "")]))
+    seen = set()
+    for e in to_run:
+        lic = getattr(e.ref, "license", None)
+        if not lic or lic[0] in seen or e.ref.license_ok():
+            continue
+        seen.add(lic[0])
+        text = lic[2]()
+        link = re.search(r"https://\S+", text)
+        cards.append(Card(f"{lic[1]}: license", [getattr(e.ref, "license_short", "") or text.split("\n\n")[0]],
+                          [(f"license:{lic[0]}", "I read it, my use is allowed and I accept it", "")],
+                          link.group(0) if link else "", "Open the license"))
+    return cards
+
+
+def question(items: List[Item], steam_missing: List[str], install_only: bool, cards: Sequence[Card] = ()) -> str:
+    """`cards` say the warnings themselves (the PC's window); without them the text does (the phone page)."""
     good = [i for i in items if not i.problem]
     warned = [i for i in good if i.warning]
     text = ""
-    if warned:                      # first, not inside a long list (owner, 2026-10-22: the 27B's warning was missed)
+    if warned and not cards:                      # first, not inside a long list (owner, 2026-10-22: the 27B's warning was missed)
         one = len(warned) == 1
         text = ("WARNING: " + ("this model most likely does" if one else f"these {len(warned)} models most likely do")
                 + " not fit on this computer:\n"
                 + "\n".join(f"- {i.entry.name}: " + i.warning.replace("Warning: this model most likely does not "
                                                                       "fit. ", "").replace(" Download it anyway?", "")
                             for i in warned)
-                + "\nInstall without " + ("it" if one else "them") + ": the others only.\n\n")
-    text += (f"{len(items)} {'selected tests' if install_only else 'tests for this PC'} are not "
+                + "\n\n")
+    failed = [i.entry.name for i in items if i.problem]
+    sized = good if not cards else [i for i in good if not i.warning]
+    n = len(sized) or len(good)             # the models of a card are not ticked
+    head = f"Install {n} program{'' if n == 1 else 's'}" + ("" if install_only else ", then run all tests")
+    facts = [" ".join(t for t in (download_text(sized), rights_text(good)) if t)]
+    if failed:
+        facts.append("Cannot be installed by the app: " + ", ".join(failed) + ".")
+    if steam_missing:
+        facts.append("Not downloaded here, install them from Steam: " + ", ".join(steam_missing) + ".")
+    facts.append("By installing you accept each program's license."
+                 + (" One not ticked below is left out of the run."
+                    if any(key.startswith("license:") for c in cards for key, *_ in c.ticks) else ""))
+    short = text + head + "\n\n" + "\n".join(f for f in facts if f)
+    text = (f"{len(items)} {'selected tests' if install_only else 'tests for this PC'} are not "
              f"installed:\n\n" + "\n".join(i.line() for i in items))
     if steam_missing:
         text += "\n\nNot downloaded here (install them from Steam if you want them): " + ", ".join(steam_missing)
@@ -255,8 +352,13 @@ def question(items: List[Item], steam_missing: List[str], install_only: bool) ->
         text += ("\n\nInstall them: one after the other; each comes from the address shown; Windows may ask for "
                  "administrator rights (UAC); Linux asks for your password once, at the start. By installing you accept each "
                  "program's license.")
-        text += ("" if install_only else " Then all tests run.\nRun only installed tests: nothing is downloaded.")
-    return text
+        text += ("" if install_only else " Then all tests run.\nRun installed only: nothing is downloaded.")
+    if warned:
+        text += "\n\n" + "\n".join(f"{i.entry.name}: {i.warning.replace(' Download it anyway?', '')}" for i in warned)
+    licenses = [c for c in cards if any(key.startswith("license:") for key, *_ in c.ticks)]
+    if licenses:
+        text += "\n\nLicenses to read: " + ", ".join(f"{c.title.split(':')[0]} ({c.link})" for c in licenses)
+    return with_details(short, text)
 
 
 class RunAllFlow(QObject):
@@ -278,6 +380,8 @@ class RunAllFlow(QObject):
         self.state = RunState()
         self.steam_missing: List[str] = []
         self.install_only = self.confirmed = False
+        self.prepared = None                        # the run after the installs, asked before them (run_tests.Prepared)
+        self.left_out: Set[str] = set()             # tests of that run the owner left out
         self.lines: List[str] = []
         self.stop_event = threading.Event()
         self.item_cancel = threading.Event()        # the item going on: Stop or Skip ends its download
@@ -301,6 +405,7 @@ class RunAllFlow(QObject):
         self.stop_event = threading.Event()
         self.pending, self.position, self.installing = [], 0, False
         self.installed_ids = []        # installed in this line so far: the phone shows them at once
+        self.prepared, self.left_out = None, set()
         install_only = self.install_only
         items, self.steam_missing = collect(entries, page.host)
         if not items:
@@ -397,31 +502,102 @@ class RunAllFlow(QObject):
             self._end("Stopped; nothing was downloaded or run.")
             return
         good = [i for i in items if not i.problem]
-        text = question(items, self.steam_missing, self.install_only)
-        warned = [i.entry.name for i in good if i.warning]
-        extra = {"without": " and ".join(warned)} if warned else {}
         if self.install_only and not good:
             self._end("Nothing was installed: " + " ".join(i.line()[2:] for i in items))
             return
         if self.confirmed:
             choice = INSTALL                # answered on the remote page
         else:
+            from app.ui.run_tests import unfit_models
+            to_run = [] if self.install_only else self._to_run(good)
+            cards = decisions(good, to_run, unfit_models([e for e in to_run if e.can_run()]))
+            text = question(items, self.steam_missing, self.install_only, cards)
+            extra = {"cards": cards} if cards else {}
             choice = (self.ask(self.window, text, install_only=True, **extra) if self.install_only
                       else self.ask(self.window, text, **extra))
-        if choice == INSTALL_FITTING:
-            good, choice = [i for i in good if not i.warning], INSTALL
-            if self.install_only and not good:
-                self._end("Nothing was installed (only models that most likely do not fit were selected).")
-                return
+            if choice == INSTALL:
+                ticked = {key for c in cards for key in c.ticked}
+                good = [i for i in good if not i.warning or f"install:{i.entry.id}" in ticked]
+                if self.install_only and not good:
+                    self._end("Nothing was installed: no model that most likely does not fit was ticked.")
+                    return
+                self.left_out = {key[4:] for c in cards for key, *_ in c.ticks
+                                 if key.startswith("run:") and key not in ticked}
+                self._accept(to_run, ticked)
         if self.install_only and choice != INSTALL:
             self._end("Cancelled; nothing was downloaded.")
             return
         if choice is None:
             self._end("Cancelled; nothing was downloaded or run.")
             return
-        if choice != INSTALL or not good:
+        if choice != INSTALL:
             self._end("Running the tests that are installed...")
             self._run_tests()
+            return
+        if self.install_only or getattr(self.window, "automation_panel", None) is None:
+            self._begin_installs(good)
+            return
+        ok, why = self._ask_run(good)
+        if not ok:
+            self._end(why)
+            return
+        panel = self.window.automation_panel
+        # Windows' sensors now too: their question and prompt came after the downloads (nothing to do elsewhere)
+        if self.prepared is None or not panel.telemetry_box.isChecked() \
+                or not panel.lhm.ensure(lambda: self._begin_installs(good)):
+            self._begin_installs(good)
+
+    def _to_run(self, good: List[Item]) -> List[TestEntry]:
+        """The tests a run after these installs would have, as the screen shows them now."""
+        coming = {t for i in good for t in i.ids}
+        return [e for e in self.window.tests_page.section_entries()
+                if e.compatible and (e.can_run() or e.id in coming) and not e.waits_for_typed_score()]
+
+    def _accept(self, to_run: List[TestEntry], ticked: Set[str]):
+        """The licenses ticked are accepted; the tests of the others are left out of this run."""
+        done = set()
+        for e in to_run:
+            lic = getattr(e.ref, "license", None)
+            if not lic or e.ref.license_ok():
+                continue
+            if f"license:{lic[0]}" in ticked and lic[0] not in done:
+                try:
+                    e.ref.accept_license()
+                    done.add(lic[0])
+                except (OSError, ValueError) as err:
+                    logger.warning("The answer about %s's license could not be saved: %s", lic[1], err)
+            if lic[0] not in done:
+                self.left_out.add(e.id)
+
+    def _ask_run(self, good: List[Item]) -> Tuple[bool, str]:
+        """The run dialog, and the AI test's settings when they can be chosen already, before the downloads. False: the
+        owner closed it. A run with tests that need a person keeps its questions for after the installs."""
+        from app.ai.lmstudio import lms_path
+        from app.ui import run_tests
+        entries = [e for e in self._to_run(good) if e.id not in self.left_out]
+        if not entries or any(e.source != "workload" for e in entries):
+            return True, ""
+        settings = {}
+        for e in list(entries):
+            if hasattr(e.ref, "configure") and getattr(e.ref, "asks_settings", True):
+                picked = self.window.automation_panel.choose_settings(e.ref) if lms_path() else None
+                if picked:
+                    settings[e.id] = picked
+                else:                       # it would wait for an answer with nobody there
+                    entries.remove(e)
+                    self.left_out.add(e.id)
+        prepared = run_tests.choose_run(self.window, entries, [], False) if entries else None
+        if entries and prepared is None:
+            return False, "Cancelled; nothing was downloaded or run."
+        if prepared is not None:
+            prepared.settings, prepared.confirmed = settings, True      # answered here: no question when it starts
+            prepared.order = [e.id for e in entries]
+        self.prepared = prepared
+        return True, ""
+
+    def _begin_installs(self, good: List[Item]):
+        if not good:                        # only models that were not ticked
+            self._after_installs()
             return
         self.state = RunState(True, 0, len(good), f"Installing {len(good)} tests...")
         self.pending, self.position, self.installing = list(good), 0, True
@@ -433,6 +609,15 @@ class RunAllFlow(QObject):
         from app.install import one_password
         commands, files = root_commands(items, getattr(self, "linux_commands", plans.linux_commands))
         one_password.begin(commands, files)
+        if self._run_follows() and not one_password.helping() and not one_password.declined():
+            from app.telemetry import rapl_helper       # nothing to install as root: the run's own password, now
+            if rapl_helper.current() is None and rapl_helper.needed():
+                rapl_helper.begin()
+
+    def _run_follows(self) -> bool:
+        """A run prepared before the installs, that reads the CPU's power (Linux: the same password)."""
+        return (getattr(self, "prepared", None) is not None and not self.stop_event.is_set()
+                and self.window.automation_panel.telemetry_box.isChecked())
 
     def _install(self, items: List[Item]) -> List[str]:
         """One password at the start for everything the line installs as root (owner 2026-12-23), then the line."""
@@ -441,7 +626,7 @@ class RunAllFlow(QObject):
             self._ask_password(items)
             return self._install_line(items)
         finally:
-            one_password.end()
+            one_password.end(run_follows=self._run_follows())
 
     def _install_line(self, items: List[Item]) -> List[str]:
         """`items` is self.pending: Install pressed meanwhile adds to it (enqueue), so its length is read each time."""
@@ -567,6 +752,12 @@ class RunAllFlow(QObject):
         self.window.start_scan()
 
     def _after_scan(self):
+        self._after_installs()
+        if self.prepared is not None and not self.window.automation_panel.is_running():
+            from app.telemetry import rapl_helper
+            rapl_helper.end()               # the run did not start: nothing reads as root any more
+
+    def _after_installs(self):
         if self.stop_event.is_set():
             self._end("Stopped: " + " ".join(self.lines) + " No test was run.")
             return
@@ -574,10 +765,24 @@ class RunAllFlow(QObject):
             self._end("Installs done: " + " ".join(self.lines) + " Tick the tests and run them when you want.")
             return
         self._end("Installs done. Starting the tests...")
-        self._run_tests()
+        if self.prepared is not None:
+            self._run_prepared()
+        else:
+            self._run_tests()
+
+    def _run_prepared(self) -> bool:
+        """The run as it was answered before the installs, with the tests that can run now."""
+        from app.ui import run_tests
+        now = {e.id: e for e in self.window.tests_page.section_entries() if e.can_run()}
+        entries = [now[i] for i in self.prepared.order if i in now]
+        if not entries:
+            run_tests.nothing_started(self.window, "No test can run on this PC yet. " + " ".join(self.lines))
+            return False
+        return run_tests.begin(self.window, dataclasses.replace(self.prepared, automatic=entries))
 
     def _run_tests(self) -> bool:
-        runnable = [e for e in self.window.tests_page.section_entries() if e.can_run() and not e.waits_for_typed_score()]
+        runnable = [e for e in self.window.tests_page.section_entries()
+                    if e.can_run() and not e.waits_for_typed_score() and e.id not in self.left_out]
         if not runnable:
             QMessageBox.information(self.window, "Run all tests", "No test can run on this PC yet.")
             return False

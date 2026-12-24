@@ -251,3 +251,41 @@ def test_the_tiles_say_why_a_raspberry_pi_has_no_value():
     assert tiles["GPU power"] == ("—", "in the CPU power")
     assert tiles["GPU temperature"] == ("—", "same chip as the CPU") and tiles["VRAM in use"] == ("—", "uses the RAM")
     assert tiles["Drive temperature"] == ("—", "this drive reports none")
+
+
+# ---- the installs' password also reads the run that follows (owner 2026-12-24) ----------------------------------
+def test_a_locked_helper_installs_nothing_any_more():
+    """Its real root code, without root: after "lock" the names it was started with are refused."""
+    ns = {}
+    code = rapl_helper.CODE
+    assert "allow.clear()" in code and "files.clear()" in code
+    saved = sys.argv
+    sys.argv = ["-c", json.dumps(["fio"]), "{}"]
+    try:
+        exec(code.split('print(json.dumps({"ready"')[0], ns)
+    finally:
+        sys.argv = saved
+    apt = os.path.realpath("/usr/bin/apt-get")
+    if os.path.exists(apt):
+        assert ns["install_ok"](["/usr/bin/apt-get", "install", "-y", "fio"])
+    ns["allow"].clear()
+    assert not ns["install_ok"](["/usr/bin/apt-get", "install", "-y", "fio"])
+
+
+def test_the_installs_helper_stays_for_the_run_only_when_one_follows(helper, monkeypatch):
+    monkeypatch.setattr(rapl_helper, "_session", None)
+    monkeypatch.setattr(rapl_helper, "needed", lambda: True)
+    locked = []
+    helper.lock_down = lambda: locked.append(1) or True
+    one_password.begin(commands("debian", "glmark2")[0])
+    one_password.end(run_follows=True)
+    assert rapl_helper.current() is helper and locked and helper.stops == 0 and not one_password.helping()
+    rapl_helper.end()
+    assert helper.stops == 1 and rapl_helper.current() is None
+    one_password.begin(commands("debian", "glmark2")[0])
+    helper.lock_down = lambda: False                    # not locked: it never stays
+    one_password.end(run_follows=True)
+    assert helper.stops == 2 and rapl_helper.current() is None
+    one_password.begin(commands("debian", "glmark2")[0])
+    one_password.end()                                  # no run follows
+    assert helper.stops == 3

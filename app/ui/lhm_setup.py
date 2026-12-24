@@ -16,9 +16,10 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from PySide6.QtCore import QObject, QThread, Signal, Slot
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication
 
 from app.paths import get_data_dir
+from app.short_text import with_details
 from app.telemetry import lhm_provision
 
 logger = logging.getLogger(__name__)
@@ -91,8 +92,8 @@ class LhmPreflight(QObject):
         return self._arch
 
     def _ask(self, title: str, text: str) -> bool:
-        return QMessageBox.question(self.parent_widget, title, text, QMessageBox.Yes | QMessageBox.No,
-                                    QMessageBox.No) == QMessageBox.Yes
+        from app.ui.long_question import ask_yes_no
+        return ask_yes_no(self.parent_widget, title, text)
 
     def busy(self) -> bool:
         return self._on_done is not None
@@ -185,7 +186,12 @@ class LhmPreflight(QObject):
                 "No: the run goes ahead without CPU sensors, and this is not asked again until the app restarts.")
         if asset is not None and self.arch == "arm64":
             text += "\n\n" + lhm_provision.ARM_NOTE
-        if not self.confirm(title, text):
+        short = (f"{title}\n\nThe CPU's temperature, power and clocks on Windows come from it. "
+                 + (f"{asset.size / 1048576:.1f} MB from GitHub. " if asset is not None else "")
+                 + "Windows asks for administrator rights, and it may ask to install its sensor driver (PawnIO). Its "
+                 "web server listens on the network, behind a new random password.\n\n"
+                 "No: the run goes ahead without CPU sensors.")
+        if not self.confirm(title, with_details(short, text)):
             self.declined = True
             self._finish("Telemetry without CPU sensors: LibreHardwareMonitor declined.")
             return

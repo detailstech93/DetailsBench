@@ -39,6 +39,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from app.ai import llama_benchy, lmstudio
 from app.automation.workload import RunContext, WorkloadResult
+from app.short_text import with_details
 
 # test id: (title, LM Studio model key, quantization, size as LM Studio lists it)
 MODELS = {
@@ -292,9 +293,11 @@ def install_text(test_id: str, fit: Optional[Callable[[str], str]] = None) -> st
     title, key, quant, size = all_models()[test_id]
     warning = fit_warning(test_id, fit)
     return ((warning + "\n\n" if warning else "")
-            + f"Download {title} ({quant}, about {size} as LM Studio lists it) with LM Studio's own command:\n\n"
-            f"lms {' '.join(get_command('', key, quant)[1:])}\n\nIt comes from LM Studio's model catalog (Hugging "
-            "Face) into LM Studio's models folder. The model's own license applies (shown on lmstudio.ai/models).")
+            + with_details(
+            f"Download {title} ({quant}, about {size} as LM Studio lists it)?\n\n"
+            "The model's own license applies (shown on lmstudio.ai/models).",
+            f"LM Studio's own command:\n\nlms {' '.join(get_command('', key, quant)[1:])}\n\nIt comes from LM Studio's model catalog (Hugging "
+            "Face) into LM Studio's models folder."))
 
 
 def install(test_id: str, progress=lambda text: None, lms: Optional[Path] = None, run: Callable = _run, stop=None):

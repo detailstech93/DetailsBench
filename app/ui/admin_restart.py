@@ -8,22 +8,23 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QMessageBox
 
 from app import elevation
+from app.short_text import MORE
 
 logger = logging.getLogger(__name__)
 
 QUESTION = (
     "Start the app again as administrator?\n\n"
-    "Windows shows its administrator prompt once, now, here at the PC. After that PassMark and the game "
-    "benchmarks (frame capture) start without a prompt, also when they are started from the phone.\n\n"
+    "Windows asks once, now, here at the PC. After that PassMark and the game benchmarks (frame capture) start "
+    "without a prompt, also from the phone, until the app closes. Programs the app starts run as administrator too: "
+    "open Steam yourself first." + MORE +
     "- This window closes and the app opens again; results are kept in the database.\n"
     "- Remote mode, if it is on, switches on again with a new code (shown here after the restart).\n"
-    "- Programs the app starts run as administrator too. Open Steam yourself first, so Steam and its games "
-    "do not.\n"
+    "- Steam opened by you first does not run as administrator, and neither do its games.\n"
     "- Only until the app closes: the next start is normal.")
 INSTALL_QUESTION = (
     "Install {n} tests one after the other?\n\n"
-    "Restart as administrator first (recommended): Windows asks once, now, then every installer runs without "
-    "its own prompt. This window closes, the app opens again, scans this PC and shows the list of what it will "
+    "Restart as administrator first (recommended): Windows asks once instead of once for each program." + MORE +
+    "Restart: Windows asks now, then every installer runs without its own prompt. This window closes, the app opens again, scans this PC and shows the list of what it will "
     "install (from where, how big) before anything is downloaded.\n\n"
     "Install now: Windows may ask for administrator rights for each program.")
 REMOTE_RETRIES = 5                    # the old window may still hold the port for a moment
@@ -40,8 +41,8 @@ def busy(window) -> str:
 
 
 def ask(window, text: str) -> bool:
-    return QMessageBox.question(window, "Restart as administrator", text,
-                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+    from app.ui.long_question import ask_yes_no
+    return ask_yes_no(window, "Restart as administrator", text)
 
 
 def restart(window, ask: Callable = ask, relaunch: Callable = elevation.relaunch_elevated,

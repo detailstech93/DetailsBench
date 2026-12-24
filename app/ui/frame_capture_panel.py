@@ -37,6 +37,7 @@ from app.frames.presentmon import (
     CAPTURE_FLAGS_VERIFIED, SETTING_KEY, FrameCaptureWorkload, check_presentmon_path,
 )
 from app.paths import get_data_dir, load_settings, save_setting
+from app.short_text import MORE, with_details
 from app.telemetry import sources as telemetry_sources
 from data.game_routes import route_for
 from data.game_start_keys import ends_at_loading, menu_steps_for, start_keys_for
@@ -48,15 +49,18 @@ logger = logging.getLogger(__name__)
 REMOTE_WARNING = ("WARNING: this is a Remote Desktop session. PresentMon recorded no frames in one on the "
                   "test machine; run the capture at the computer's own screen.")
 # asked once, the first time a game is benchmarked on Linux (the owner's choice of 2026-10-19)
-LINUX_CONSENT_TEXT = ("Game benchmarks on Linux measure with MangoHud. For that, the app starts Steam itself, "
+LINUX_CONSENT_TEXT = ("Measure games with MangoHud?\n\n"
+                      "The app starts Steam itself with MangoHud on, for that Steam only; a Steam already open is asked "
+                      "to exit first, so close your own games. Nothing in Steam's or MangoHud's settings is changed. "
+                      "You are asked only this once." + MORE +
+                      "Game benchmarks on Linux measure with MangoHud. For that, the app starts Steam itself, "
                       "with MangoHud switched on for that Steam only (the environment variable MANGOHUD=1 and the "
                       "app's own MangoHud settings). Nothing in Steam's settings or your MangoHud settings is "
                       "changed, and nothing stays switched on after that Steam exits.\n\n"
                       "Several games in a row use that same Steam. If Steam is already open without MangoHud "
                       "(opened by you), the app asks it to exit by itself (steam -shutdown, like Steam menu > "
                       "Exit) and starts it again with MangoHud; close your own games first. While that Steam is "
-                      "open, other Vulkan games you start from it also load MangoHud, without its overlay.\n\n"
-                      "Allow this? You are asked only this once.")
+                      "open, other Vulkan games you start from it also load MangoHud, without its overlay.")
 
 
 def is_remote_session() -> bool:
@@ -576,8 +580,8 @@ class FrameCapturePanel(QGroupBox):
         self.show_path()
 
     def confirm_download(self, text: str) -> bool:
-        return QMessageBox.question(self, "Download frame capture tool?", text,
-                                    QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+        from app.ui.long_question import ask_yes_no
+        return ask_yes_no(self, "Install", text)
 
     def download_tool(self) -> bool:
         """Look again for PresentMon, else offer the download; on success the capture continues."""
@@ -604,15 +608,16 @@ class FrameCapturePanel(QGroupBox):
         if not isinstance(choice, provision.AssetChoice) or choice.error:
             self.status_label.setText(f"Download not possible: {getattr(choice, 'error', choice)}")
             return
-        text = (f"Frame capture needs PresentMon, which is not on this PC.\n\n"
+        emulated = ("\n\nThis PC is ARM64. Intel publishes no native ARM64 build, so the x64 build runs "
+                    "under Windows x64 emulation. This is not verified on ARM hardware." if choice.emulated else "")
+        text = with_details(
+                f"Frame capture needs PresentMon\n\n"
+                f"It is not on this PC: {choice.size / 1048576:.1f} MB from Intel's releases on GitHub.{emulated}\n\n"
+                f"No: nothing is downloaded and nothing is captured.",
                 f"Download {choice.name} (PresentMon {choice.version}, {choice.size / 1048576:.1f} MB)\n"
                 f"from {choice.url}\nSHA-256 {choice.sha256}\n\n"
                 f"Kept only if the size, the SHA-256 published by GitHub and the Intel signature all match. "
                 f"Saved under {provision.tools_dir(self.data_dir)}.")
-        if choice.emulated:
-            text += ("\n\nThis PC is ARM64. Intel publishes no native ARM64 build, so the x64 build runs "
-                     "under Windows x64 emulation. This is not verified on ARM hardware.")
-        text += "\n\nNo: nothing is downloaded and nothing is captured."
         if not self.confirm_download(text):
             self.status_label.setText("Download cancelled; nothing was captured.")
             return
@@ -669,10 +674,9 @@ class FrameCapturePanel(QGroupBox):
             self.status_label.setText(plan.note or f"{name} already installed.")
             return
         commands = ([plan.update_command] if plan.needs_update_first else []) + [plan.command]
-        text = (f"Install {name} with the system package manager. The system asks for your password "
-                "(pkexec).\n\n" + "\n".join(subprocess.list2cmdline(c) for c in commands))
-        if plan.note:
-            text += "\n\n" + plan.note
+        text = with_details(f"Install {name} with the system package manager?\n\nThe system asks for your password "
+                            "(pkexec)." + (f"\n\n{plan.note}" if plan.note else ""),
+                            "\n".join(subprocess.list2cmdline(c) for c in commands))
         if not self.confirm_download(text):
             self.status_label.setText("Install cancelled.")
             return
@@ -792,10 +796,13 @@ class FrameCapturePanel(QGroupBox):
                 f"Command (runs elevated):\n{workload.describe_command()}\n\n"
                 f"Windows will show a UAC prompt for EACH of the {runs} captures; declining one cancels the rest. "
                 f"Only PresentMon is started and stopped; the game is never touched.")
-        if not CAPTURE_FLAGS_VERIFIED:
-            text += "\n\nWARNING: the capture flags are not yet verified with this PresentMon (--help)."
-        if self.remote_check():
-            text += "\n\n" + REMOTE_WARNING
+        text = with_details(
+            f"Capture {workload.seconds} s of frames from {name}\n\n"
+            f"{profile.warmup_runs} warm-up + {profile.repetitions} measured captures. Windows asks for administrator "
+            f"rights for each of the {runs}; declining one cancels the rest."
+            + ("" if CAPTURE_FLAGS_VERIFIED else
+               "\n\nWARNING: the capture flags are not yet verified with this PresentMon (--help).")
+            + (f"\n\n{REMOTE_WARNING}" if self.remote_check() else ""), text)
         if not self.confirm(text):
             self.status_label.setText("Cancelled; nothing was captured.")
             return False
@@ -1124,8 +1131,8 @@ class FrameCapturePanel(QGroupBox):
         if save_folder:
             text += (f"\n\nYour saves in {save_folder} are copied before the run and put back after it "
                      "(nothing is deleted).")
-        if self.remote_check():
-            text += "\n\n" + REMOTE_WARNING
+        text = with_details(self.short_game_text(spec, linux, remote, total, forced_values, declared, save_folder),
+                            text)
         from app.environment import conditions as pc_now
         from app.ui import check_dialog
         from app.ui.tests_page import RestStopped, rest_done, rested, resting
@@ -1284,6 +1291,36 @@ class FrameCapturePanel(QGroupBox):
                 "that window is in front and has the keyboard. The game must run through XWayland (Proton's "
                 "default; not with PROTON_ENABLE_WAYLAND). Your desktop may ask once to allow remote input: allow "
                 "it. Not yet checked on a real Wayland desktop.\n")
+
+    def short_game_text(self, spec, linux: bool, remote: str, total: int, forced_values, declared,
+                        save_folder) -> str:
+        """What matters before a game's benchmark; each step, address and path is in the details."""
+        from app.ui.game_settings_dialog import describe
+        from app.ui.tests_page import elapsed_text
+        drives = spec.steps or spec.start_keys or getattr(spec, "route", None)
+        lines = [f"The game is started {spec.count} times and its whole benchmark is measured; "
+                 f"{spec.warmup_runs} warm-up, not counted." if spec.whole_benchmark else
+                 f"{spec.warmup_runs} warm-up + {spec.repetitions} measured runs of {spec.seconds} s, about "
+                 f"{elapsed_text(total)} of game time.",
+                 "The app plays by itself: keep the game in front and do not touch the mouse or keyboard." if drives else
+                 f"Load the scene you want to measure in the first {spec.settle_seconds} s and keep the game in front"
+                 + (", then do not touch the mouse or keyboard." if getattr(spec, "still", False) else "."),
+                 "Steam is started again with MangoHud if it is open without it." if linux else
+                 "Windows asks once for administrator rights (PresentMon).",
+                 "The app closes the game at the end: unsaved progress in it is lost."
+                 + (" Your saves are copied before and put back after." if save_folder else ""),
+                 f"Game settings: {describe(forced_values)}." if forced_values else
+                 f"Game settings declared by you, not checked: {describe(declared)}." if declared else
+                 "Game settings: the game's own."]
+        route = getattr(spec, "route", None)
+        if route:
+            lines.append("Before that: " + route.get("start", "load your save") + ".")
+            if not route.get("verified"):
+                lines.append("WARNING: the route is a draft not yet watched on a real run. Watch it and stop the run if "
+                             "the character does something unexpected.")
+        if self.remote_check() and not remote:
+            lines.append(REMOTE_WARNING)
+        return f"Benchmark {spec.game_name} automatically\n\n" + remote + "\n".join(lines)
 
     def linux_text(self, spec, profile, total: int, declared, forced_values=None, by_launch=False) -> str:
         from app.ui.game_settings_dialog import describe

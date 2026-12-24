@@ -97,6 +97,21 @@ def warning(size: str, ram: Optional[float] = None, card: Optional[float] = None
             f"Download it anyway?")
 
 
+def room_text() -> str:
+    """What is free here for a model, and what happens to one that needs more; '' when it cannot be read."""
+    card, ram = card_gb(), ram_gb()
+    if card is not None:
+        return (f"The graphics card has {card:.0f} GB. LM Studio keeps the rest of a bigger model in the PC's memory: "
+                "slower, and its runs vary more.")
+    return (f"About {ram * SHARED_SHARE:.1f} GB is free for a model here. A bigger one most likely fails to load or is "
+            "very slow." if ram is not None else "")
+
+
+def need_text(size: str) -> str:
+    model = size_gb(size)
+    return f"needs about {model * NEEDS:.1f} GB" if model is not None else ""
+
+
 def warning_here(size: str) -> str:
     """warning() with this computer's memory."""
     if size_gb(size) is None:

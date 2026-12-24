@@ -326,6 +326,18 @@ def _busy(run: Mapping, part: str) -> dict:
     return found[0] if found else {}
 
 
+def _limit_words(part: str, capped: bool, heat_read: bool, power_read: bool) -> str:
+    """What the readings say about a part's limits. A limit that was not read is named, never taken as "no limit"
+    (GMKtec G2 Plus, 2026-12-24: "no limit" at 94 C, while its heat was what held it)."""
+    if capped:
+        return "at its power limit"
+    if part == "drive":
+        return "no heat limit" if heat_read else "its heat limit is not read here"
+    if heat_read:
+        return "no limit" if power_read else "no heat limit, its power limit is not read here"
+    return "no power limit, its heat limit is not read here" if power_read else "its limits are not read here"
+
+
 def _why(t: _Test) -> str:
     """Per tested part: what held it back, in one or two short lines (owner: short, one fact per line)."""
     from app.trust import frame_limit
@@ -382,8 +394,9 @@ def _why(t: _Test) -> str:
                 what.append(f"{statistics.mean(watts):.0f} W")
             if temps:
                 what.append(f"hottest {max(temps):.0f} °C")
-            limit = "not the limit here" if held and part == "gpu" else ("at its power limit" if len(capped) == len(steady) else "no limit") if part != "drive" \
-                else "no heat limit"
+            limit = "not the limit here" if held and part == "gpu" else _limit_words(
+                part, len(capped) == len(steady), all(x["heat"] is not None for x in steady),
+                all(x["cap"] is not None for x in steady))
             head = f"{who}{' (' + name + ')' if odd and len(parts) > 1 else ''}"
             lines.append(f'<p class="why">✓ {head}: {limit}{" (" + ", ".join(what) + ")" if what else ""}.</p>')
         for i, said in odd:

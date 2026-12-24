@@ -29,6 +29,7 @@ from PySide6.QtWidgets import QMessageBox
 
 from app.catalog import TestEntry
 from app.install import plans, winget
+from app.short_text import add_note, with_details
 from app.ui.tests_page import RunState, install_plan, with_install_dot
 
 logger = logging.getLogger(__name__)
@@ -151,12 +152,15 @@ def linux_question(name: str, plan: dict, commands) -> str:
                f"downloaded (a few hundred MB).")
         if plan.get("fetch") == "chrome":
             from app.install.chrome_linux import question
-            return question(Path(plan["package"])) + "\n\n" + box
-        return f"Install {name}?\n\n{box}"
+            return question(Path(plan["package"]), boxed=True) + "\n\n" + box
+        return with_details(f"Install {name}?\n\nIt goes into the app's own distrobox: no password. The first time, "
+                            "the container itself is downloaded (a few hundred MB).", box)
     if plan.get("fetch") == "chrome":
         from app.install.chrome_linux import question
         return question(Path(plan["package"])) + f"\n\nCommands:\n{shown}"
-    return (f"Install {name} with your distribution's package manager?\n\n{shown}\n\nThe package "
+    return with_details(
+            f"Install {name} with your distribution's package manager?\n\nFrom your distribution's own servers; "
+            f"{password_text(commands)}.", f"{shown}\n\nThe package "
             f"{plan['package']!r} comes from your distribution's own servers; {password_text(commands)}. This package name was not checked on a real {plan['family']} machine yet: if it is not "
             f"found, nothing is installed.")
 
@@ -175,8 +179,8 @@ def question_text(entry: TestEntry, host=None, describe=winget.describe):
         if problem:
             return None, problem
         from app.telemetry import rapl_helper
-        return linux_question(entry.name, plan, commands) + (REMOTE_NOTE if rapl_helper.no_password(commands) else
-                                                             LINUX_NOTE), ""
+        return add_note(linux_question(entry.name, plan, commands),
+                        REMOTE_NOTE if rapl_helper.no_password(commands) else LINUX_NOTE), ""
     if kind == "zip":
         from app.install import direct
         bad = direct.problem(plan)
@@ -184,14 +188,14 @@ def question_text(entry: TestEntry, host=None, describe=winget.describe):
             return None, bad
         text = direct.confirm_text(entry.name, plan)
         then = THEN.get(plan.get("then", ""))
-        return (text + ("\n\n" + then[0]() if then else "")), ""
+        return (add_note(text, "\n\n" + then[0]()) if then else text), ""
     if kind == "lmstudio":
         from app.ai import model_set
         return model_set.install_text(plan["test_id"]), ""
     pkg = describe(entry.id)
     if pkg.problem:
         return None, pkg.problem
-    return winget.confirm_text(pkg) + WINGET_NOTE, ""
+    return add_note(winget.confirm_text(pkg), WINGET_NOTE), ""
 
 
 def ask_yes(parent, title: str, text: str) -> bool:
@@ -309,7 +313,7 @@ class InstallFlow(QObject):
         if not self.remote:
             text = self.direct.confirm_text(entry.name, plan)
             if then:
-                text += "\n\n" + then[0]()
+                text = add_note(text, "\n\n" + then[0]())
             if not self._ask("Install", text):
                 return False
         what = f"{plan['product']} {plan['version']}"

@@ -41,6 +41,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import List, Optional, Tuple
 
 from app.remote.page import PAGE
+from app.short_text import split
 
 logger = logging.getLogger(__name__)
 
@@ -379,7 +380,8 @@ def _handler(server: "RemoteServer"):
                         self._json(400, {"error": what})
                         return
                     ok, text = (server.api.question if path == "/api/question" else server.api.act)(test_id, what)
-                    self._json(200 if ok else 409, {"ok": ok, "text": text})
+                    text, details = split(text)     # the page shows the rest behind "Show details"
+                    self._json(200 if ok else 409, {"ok": ok, "text": text, **({"details": details} if details else {})})
                     return
                 request, why = check_start(body, [t["id"] for t in server.api.info().get("tests", [])
                                                   if t.get("can_start", True)])

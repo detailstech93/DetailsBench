@@ -449,6 +449,16 @@ def test_the_page_asks_and_installs_through_the_server(served):
     assert seen == [("q", "ycruncher_pi_1b", "install"), ("a", "ycruncher_pi_1b", "install")]
 
 
+def test_the_phones_question_comes_in_two_parts(served):
+    from app.short_text import with_details
+    api, server, base = served
+    api.info = lambda: {"tests": [{"id": "ycruncher_pi_1b", "install": True, "license": False}]}
+    api.question = lambda tid, what: (True, with_details("Install it?", "SHA-256 abc"))
+    status, _, body = call(base + "/api/question", "ABCD2345", {"id": "ycruncher_pi_1b", "what": "install"})
+    answer = json.loads(body)
+    assert status == 200 and (answer["text"], answer["details"]) == ("Install it?", "SHA-256 abc")
+
+
 def test_a_license_is_read_and_accepted_from_the_page(qapp):
     from app.ui.remote_control import MainThread, RemoteApi
     accepted = []

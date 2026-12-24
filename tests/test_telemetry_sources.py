@@ -220,7 +220,45 @@ def test_default_sources_per_platform():
                                                           "GPU memory", "other programs", "GPU other programs"]
     assert [s.name for s in default_sources("linux")] == ["thermal zones", "Raspberry Pi", "psutil", "Intel graphics", "amdgpu", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs", "RAPL",
-                                                          "NVMe drives"]
+                                                          "CPU heat limit", "NVMe drives"]
+
+
+def _heat_source(tmp_path, chips=None):
+    from app.telemetry.sources import CpuHeatSource
+    return CpuHeatSource(str(tmp_path / "cpu"), str(tmp_path / "thermal"),
+                         SimpleNamespace(sensors_temperatures=lambda: chips or {}))
+
+
+def test_an_intel_processor_that_lowers_its_power_for_heat_is_seen(tmp_path):
+    # GMKtec G2 Plus, 2026-12-24: 94 C, 11 of its 15 W, its counter rose every second and the report said "no limit"
+    count = tmp_path / "cpu/cpu0/thermal_throttle/package_throttle_count"
+    count.parent.mkdir(parents=True)
+    count.write_text("24892\n")
+    src = _heat_source(tmp_path)
+    assert src.available()[0] and src.read() == {"cpu_at_heat_limit": (0.0, "share")}   # counted before the run
+    said = []
+    for value in (24900, 24900, 24980, 25050, 25120, 25120):
+        count.write_text(f"{value}\n")
+        said.append(src.read()["cpu_at_heat_limit"][0])
+    assert said == [0.0, 0.0, 0.0, 1.0, 1.0, 0.0]               # one lone spike is not a slow processor
+
+
+def test_amd_and_arm_processors_say_their_heat_limit_another_way(tmp_path):
+    def chip(now, critical):
+        return {"k10temp": [SimpleNamespace(current=now, critical=critical)]}
+    assert _heat_source(tmp_path, chip(80.0, 95.0)).read() == {"cpu_at_heat_limit": (0.0, "share")}
+    assert _heat_source(tmp_path, chip(95.0, 95.0)).read() == {"cpu_at_heat_limit": (1.0, "share")}
+    none = _heat_source(tmp_path, chip(95.0, None))             # the board did not switch it on: nothing is said
+    assert not none.available()[0] and none.read() == {}
+    for i, kind in enumerate(("cpufreq-cpu0", "pwm-fan")):
+        folder = tmp_path / f"thermal/cooling_device{i}"
+        folder.mkdir(parents=True)
+        (folder / "type").write_text(kind + "\n")
+        (folder / "cur_state").write_text("3\n" if i else "0\n")
+    arm = _heat_source(tmp_path)
+    assert arm.available()[0] and arm.read() == {"cpu_at_heat_limit": (0.0, "share")}   # its fan is no limit
+    (tmp_path / "thermal/cooling_device0/cur_state").write_text("2\n")
+    assert arm.read() == {"cpu_at_heat_limit": (1.0, "share")}
 
 
 def test_thermal_zones_give_cpu_and_gpu_temperature_and_the_gpu_clock():

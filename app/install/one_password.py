@@ -81,15 +81,16 @@ def run(rest: List[str]) -> Optional[subprocess.CompletedProcess]:
     return helper.run_root(rest) if helper is not None else None
 
 
-def end():
-    """The line is over: the helper ends, and the next line asks again."""
+def end(run_follows: bool = False):
+    """The line is over: the helper ends, and the next line asks again. run_follows: it stays for that run instead, as
+    the reader of the CPU's power only (rapl_helper.adopt)."""
     global _helper, _declined
     if not _acquire():                          # still asking: ends once that is answered
-        threading.Thread(target=end, daemon=True, name="one-password-end").start()
+        threading.Thread(target=end, args=(run_follows,), daemon=True, name="one-password-end").start()
         return
     try:
         helper, _helper, _declined = _helper, None, False
     finally:
         _lock.release()
-    if helper is not None:
+    if helper is not None and not (run_follows and rapl_helper.adopt(helper)):
         helper.stop()

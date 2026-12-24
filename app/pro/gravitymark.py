@@ -156,6 +156,8 @@ class GravityMarkWorkload(Workload):
         self.display_name = f"GravityMark ({self.title})"
         self.benchmark_type = "gpu"
         self.license = (LICENSE_KEY, "GravityMark", license_question)   # asked once by app/ui/run_tests.py
+        self.license_short = ("Free for evaluation and testing only, not for any commercial purpose. "
+                              "Publishing results of commercial products needs its paid license.")
         from app.pro.opencl import amd_targets
         self._targets = amd_targets
 

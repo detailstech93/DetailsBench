@@ -30,6 +30,7 @@ from urllib.parse import urlparse
 from app.frames.provision import download_verified
 from app.install.winget import Outcome, size_text
 from app.paths import get_data_dir
+from app.short_text import with_details
 
 MAX_EXTRACTED_BYTES = 500 * 1024 * 1024
 MAX_EXTRACTED_FILES = 5000
@@ -68,7 +69,9 @@ def problem(plan: dict) -> Optional[str]:
 
 
 def confirm_text(name: str, plan: dict, data_dir: Optional[Path] = None) -> str:
-    return (f"Download and install {name}?\n\n"
+    return with_details(
+            f"Download and install {name}?\n\n"
+            f"{size_text(plan['size'])} from {urlparse(plan['url']).hostname}. No administrator rights are needed.",
             f"{plan['product']} {plan['version']} from its official server:\n{plan['url']}\n"
             f"Size {size_text(plan['size'])}, {checksum_text(plan)}\n"
             f"Kept only if the size and checksum match the ones checked when it was added to the app.\n\n"

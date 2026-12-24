@@ -102,6 +102,7 @@ input[type=checkbox] { accent-color:var(--amber); }
   padding:16px; z-index:10; }
 #ask .box { background:var(--card); border-radius:12px; padding:16px; max-width:640px; width:100%; max-height:90vh;
   display:flex; flex-direction:column; gap:10px; }
+#askMore { background:none; border:none; color:var(--steel); align-self:flex-start; padding:2px 4px; font-size:14px; }
 #askText { white-space:pre-wrap; overflow:auto; font-size:14px; border:1px solid var(--line); border-radius:8px;
   padding:10px; background:var(--bg); }
 </style>
@@ -123,6 +124,7 @@ input[type=checkbox] { accent-color:var(--amber); }
   <div class="box">
     <h2 id="askTitle"></h2>
     <div id="askText"></div>
+    <button id="askMore" class="hidden"></button>
     <a id="askLink" class="hidden" target="_blank" rel="noopener noreferrer"></a>
     <div class="row"><button id="askYes" class="go"></button><button id="askNo">Cancel</button></div>
   </div>
@@ -509,6 +511,18 @@ async function skipInLine(t) {
 
 let asking = null;
 
+function showQuestion(d) {
+  // what matters first, the rest behind "Show details", as the PC's window (owner, 2026-12-24)
+  $("askText").textContent = d.text;
+  $("askMore").classList.toggle("hidden", !d.details);
+  $("askMore").textContent = "Show details";
+  $("askMore").onclick = () => {
+    const open = $("askMore").textContent === "Show details";
+    $("askText").textContent = open ? d.text + "\n\n" + d.details : d.text;
+    $("askMore").textContent = open ? "Hide details" : "Show details";
+  };
+}
+
 async function askFor(t, what) {
   $("message").textContent = what === "install" ? "Asking the PC what " + t.name + " needs..." : "";
   try {
@@ -516,8 +530,8 @@ async function askFor(t, what) {
     if (!d.ok) { $("message").textContent = d.text || d.error || "Not possible from here."; return; }
     asking = { id: t.id, what };
     $("askTitle").textContent = (what === "install" ? "Install " : "License: ") + t.name;
-    $("askText").textContent = d.text;
-    const url = (d.text.match(/https:\/\/[^\s)"']+/) || [])[0];
+    showQuestion(d);
+    const url = ((d.text + " " + (d.details || "")).match(/https:\/\/[^\s)"']+/) || [])[0];
     $("askLink").classList.toggle("hidden", !url);
     if (url) { $("askLink").href = url; $("askLink").textContent = "Open " + url; }
     $("askYes").textContent = what === "install" ? "Install" : "I accept";
@@ -540,6 +554,7 @@ function pickInstalls() {
     list.append(row);
   }
   $("askLink").classList.add("hidden");
+  $("askMore").classList.add("hidden");
   $("askYes").textContent = "Next";
   $("askNo").textContent = "Cancel";
   $("ask").classList.remove("hidden");
@@ -552,7 +567,7 @@ async function askMany(ids) {
     if (!d.ok) { $("message").textContent = d.text || d.error || "Not possible from here."; return; }
     asking = { what: "install_many", ids };
     $("askTitle").textContent = "Install " + ids.length + " tests";
-    $("askText").textContent = d.text;
+    showQuestion(d);
     $("askLink").classList.add("hidden");
     $("askYes").textContent = "Install them";
     $("askNo").textContent = "Cancel";

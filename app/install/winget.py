@@ -20,6 +20,8 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
+from app.short_text import with_details
+
 from data.installers import INSTALLERS
 
 SHOW_TIMEOUT_SECONDS = 90
@@ -173,16 +175,21 @@ def size_text(size: Optional[int]) -> str:
 
 
 def confirm_text(pkg: Package) -> str:
-    return (f"Install {pkg.name} {pkg.version} for this test?\n\n"
+    host = urlparse(pkg.url or "").hostname or "its maker's server"
+    emulated = (f"There is no build for this computer's processor: Windows runs the {pkg.architecture} build "
+                "emulated." if pkg.architecture else "")
+    return with_details(
+            f"Install {pkg.name} {pkg.version} for this test?\n\n"
+            + (f"{size_text(pkg.size_bytes)} from {host}." if pkg.size_bytes else
+               f"From {host}, which does not say its size.")
+            + (f" {emulated}" if emulated else "")
+            + " Windows may ask for administrator rights (UAC). By installing you accept the program's license.",
             f"Publisher: {pkg.publisher or 'not given'}\n"
             f"Downloaded from: {pkg.url}\n"
             f"Size: {size_text(pkg.size_bytes)}\n"
             f"SHA256 (winget checks it before installing): {pkg.sha256}\n"
             + (f"License: {pkg.license_url}\n" if pkg.license_url else "")
-            + (f"\nThere is no build for this computer's processor: Windows runs the {pkg.architecture} build "
-               "emulated.\n" if pkg.architecture else "")
-            + "\nWindows Package Manager (winget) downloads it from that address and runs the vendor's installer. "
-              "Windows may ask for administrator rights (UAC). By installing you accept the program's license.")
+            + "\nWindows Package Manager (winget) downloads it from that address and runs the vendor's installer.")
 
 
 def install(pkg: Package, run: Runner = subprocess.run, on_line: Callable[[str], None] = lambda s: None) -> Outcome:

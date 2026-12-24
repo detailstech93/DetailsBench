@@ -33,6 +33,7 @@ from app.automation.plan_text import plan_overview
 from app.automation import journal as plan_journal
 from app.automation.runner import (CV_LIMIT_PERCENT, AutomationRunner, PlanItem, RunSummary, averages_text,
                                    plan_averages)
+from app.short_text import first_sentences, with_details
 from app.telemetry import sources as telemetry_sources
 
 logger = logging.getLogger(__name__)
@@ -478,6 +479,19 @@ class AutomationPanel(QGroupBox):
         if self.reports:
             ReportDialog(f"Reports: session #{self.last_session_id}", self.report_text(), self).exec()
 
+    @staticmethod
+    def short_question(info: dict, workloads, warnings: List[str]) -> str:
+        """What matters before a run; every command, time limit and whole warning is in the details."""
+        lines = [f"Run {len(workloads)} test{'' if len(workloads) == 1 else 's'}\n",
+                 f"{info['total_runs']} run{'' if info['total_runs'] == 1 else 's'}. {info['text'].splitlines()[-1]}",
+                 f"Do not use the computer while they run. Emergency stop: the red button or {STOP_SHORTCUT}."]
+        if info["skipped"]:
+            lines.append("Skipped, not found: " + ", ".join(info["skipped"]))
+        new = [wl.display_name for wl in workloads if not _spec_value(wl, "verified")]
+        if new:
+            lines.append("WARNING: not verified on a real machine yet: " + ", ".join(new))
+        return "\n".join(lines + ["WARNING: " + w for w in first_sentences(warnings)])
+
     def confirm(self, text: str) -> bool:
         from app.ui.long_question import ask_yes_no
         return ask_yes_no(self, "Run automated benchmarks?", text)
@@ -556,14 +570,15 @@ class AutomationPanel(QGroupBox):
         for item in plan:
             item.settings = chosen.get(item.workload.id)      # kept in the journal to resume after a crash
         info = self.overview(plan, int(profile.cooldown_seconds))
-        text = (info["text"] + f"\n\nRun settings from profile {profile.name!r}. A new session is created. "
+        details = (info["text"] + f"\n\nRun settings from profile {profile.name!r}. A new session is created. "
                 f"Emergency stop: the red button or {STOP_SHORTCUT}.")
-        text += ("\n\nA run that fails is stored as failed and run once more."
+        details += ("\n\nA run that fails is stored as failed and run once more."
                  + (f" When the scores of a test vary more than {CV_LIMIT_PERCENT:g}%, up to {extra_runs} extra "
                     "run(s) are added." if extra_runs and any(p.max_extra_runs for p in plan) else ""))
         warnings = [wl.warning for wl in workloads if getattr(wl, "warning", None)]
         if warnings:
-            text += "\n\nWARNING: " + "\n".join(warnings)
+            details += "\n\nWARNING: " + "\n".join(warnings)
+        text = with_details(self.short_question(info, workloads, warnings), details)
         from app.environment import conditions as pc_now
         # owner 2026-12-14: asked BEFORE the 30 s rest check; then it starts by itself when every check is OK, and
         # only a CHECK stops it with a simple window (check_dialog): one Yes, then nobody has to stay at the PC

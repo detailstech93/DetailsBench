@@ -497,14 +497,103 @@ def test_a_model_that_may_not_fit_is_warned_first_and_can_be_left_out(qapp, monk
                         winget.Outcome(True, f"{tid} is ready."))
     flow, win, asked = run_all_for(qapp, None, entries)
     seen = []
-    flow.ask = lambda parent, text, install_only=False, **kw: seen.append((text, kw)) or run_all.INSTALL_FITTING
+    flow.ask = lambda parent, text, install_only=False, cards=(): seen.append((text, cards)) or run_all.INSTALL
     assert flow.start(entries, install_only=True)
-    text, kw = seen[0]
-    assert text.startswith("WARNING: this model most likely does not fit on this computer:\n"
-                           "- llama_benchy_qwen38_27b: It needs 21 GB.")
+    text, (card,) = seen[0]
+    assert "1 AI model most likely does not fit" in card.title
+    assert [(key, name) for key, name, _ in card.ticks] == [("install:llama_benchy_qwen38_27b", "Qwen3.8 27B")]
     assert "llama_benchy_qwen38_27b: Download" in text and "MOST LIKELY DOES NOT FIT" in text
-    assert kw == {"without": "llama_benchy_qwen38_27b"}
-    assert installed == ["llama_benchy_qwen35_4b"] and win.ran == []
+    assert installed == ["llama_benchy_qwen35_4b"] and win.ran == []         # not ticked: not installed
+
+    def tick(parent, text, install_only=False, cards=()):
+        cards[0].ticked = {"install:llama_benchy_qwen38_27b"}
+        return run_all.INSTALL
+    installed.clear()
+    flow, win, asked = run_all_for(qapp, None, entries)
+    flow.ask = tick
+    assert flow.start(entries, install_only=True)
+    assert installed == ["llama_benchy_qwen35_4b", "llama_benchy_qwen38_27b"]
+    # the phone has no cards: there the text itself warns first
+    phone = run_all.question(run_all.collect(entries, None)[0], [], True)
+    assert phone.startswith("WARNING: this model most likely does not fit on this computer:\n"
+                            "- llama_benchy_qwen38_27b: It needs 21 GB.")
+
+
+def _approved_before(qapp, monkeypatch, choose):
+    """Run all with a program to install that has a license, in a window that has the real run's parts."""
+    from app.ui import run_all, run_tests
+    order = []
+
+    class Ref:
+        license = ("k", "GravityMark", lambda: "The whole license. https://example.org/terms")
+        license_short = "Free for evaluation only."
+        ok = False
+
+        def license_ok(self):
+            return self.ok
+
+        def accept_license(self):
+            self.ok = True
+            order.append("accepted")
+    entries = [ready("diskspd"), entry("sevenzip_benchmark"), entry("gravitymark", ref=Ref())]
+    for e in entries:
+        e.source = "workload"
+    pkg = winget.parse_show(SHOW, "sevenzip_benchmark", "7zip.7zip", ["www.7-zip.org"])
+    monkeypatch.setattr(run_all, "collect", lambda es, host: ([run_all.Item(e, {"kind": "winget"}) for e in entries[1:]],
+                                                              []))
+
+    def check(self, items):
+        for i in items:
+            i.package = pkg
+        return items
+    monkeypatch.setattr(run_all.RunAllFlow, "_check", check)
+    monkeypatch.setattr(run_all, "install_key", lambda item: item.entry.id)
+    flow, win, _ = run_all_for(qapp, None, entries, install=lambda p: order.append("install") or
+                               setattr(entries[1], "state", INSTALLED) or setattr(entries[2], "state", INSTALLED) or
+                               winget.Outcome(True, "installed."))
+    win.automation_panel = SimpleNamespace(
+        telemetry_box=SimpleNamespace(isChecked=lambda: True), is_running=lambda: True,
+        lhm=SimpleNamespace(ensure=lambda go: order.append("sensors") or go() or True))
+    monkeypatch.setattr(run_tests, "choose_run", lambda window, tests, others, lone: order.append(
+        ["run dialog"] + [e.id for e in tests]) or choose(tests))
+    monkeypatch.setattr(run_tests, "begin", lambda window, p: order.append(
+        ["run"] + [e.id for e in p.automatic] + [p.confirmed]) or True)
+    return flow, win, entries, order
+
+
+def test_everything_is_asked_before_the_downloads(qapp, monkeypatch):
+    # owner, 2026-12-24 (GMKtec): several windows came after the downloads, then the whole run started
+    from app.ui import run_all, run_tests
+    prepared = lambda tests: run_tests.Prepared(tests, [], None)
+    flow, win, entries, order = _approved_before(qapp, monkeypatch, prepared)
+    seen = []
+
+    def ask(parent, text, install_only=False, cards=()):
+        seen.append(cards)
+        cards[0].ticked = {"license:k"}
+        return run_all.INSTALL
+    flow.ask = ask
+    assert flow.start(entries)
+    assert seen[0][0].title == "GravityMark: license" and seen[0][0].link == "https://example.org/terms"
+    assert "Free for evaluation only." in seen[0][0].lines
+    assert order == ["accepted", ["run dialog", "diskspd", "sevenzip_benchmark", "gravitymark"], "sensors",
+                     "install", "install", ["run", "diskspd", "sevenzip_benchmark", "gravitymark", True]]
+
+
+def test_a_license_not_ticked_is_not_accepted_and_its_test_not_run(qapp, monkeypatch):
+    from app.ui import run_all, run_tests
+    flow, win, entries, order = _approved_before(qapp, monkeypatch, lambda tests: run_tests.Prepared(tests, [], None))
+    flow.ask = lambda parent, text, install_only=False, cards=(): run_all.INSTALL
+    assert flow.start(entries)
+    assert "accepted" not in order and order[-1] == ["run", "diskspd", "sevenzip_benchmark", True]
+
+
+def test_the_run_dialog_closed_before_the_downloads_downloads_nothing(qapp, monkeypatch):
+    from app.ui import run_all
+    flow, win, entries, order = _approved_before(qapp, monkeypatch, lambda tests: None)
+    flow.ask = lambda parent, text, install_only=False, cards=(): run_all.INSTALL
+    flow.start(entries)
+    assert "install" not in order and flow.state.text == "Cancelled; nothing was downloaded or run."
 
 
 def test_stop_ends_a_model_download_and_starts_nothing_after_it(qapp, monkeypatch):

@@ -629,6 +629,7 @@ class MainWindow(QMainWindow):
 
     def queue_install(self, entry, remote: bool = False):
         """Install pressed during an install: asked now (at the PC; on the phone it was asked there), then in line."""
+        from app.short_text import add_note
         from app.ui.install_flow import ask_yes, question_text
         if not self.install_queue_open(entry):
             return False, f"{entry.name} cannot wait in line: wait for the install going on."
@@ -637,8 +638,8 @@ class MainWindow(QMainWindow):
             if text is None:
                 QMessageBox.warning(self, "Install", f"{entry.name} cannot be installed by the app: {why}.")
                 return False, why
-            if not ask_yes(self, "Install", text + "\n\nSomething is installing now: this download waits in line "
-                                                  "and starts after it."):
+            if not ask_yes(self, "Install", add_note(text, "\n\nSomething is installing now: this download waits "
+                                                             "in line and starts after it.")):
                 return False, "Not put in line."
         flow = self._queueing_flow()
         if flow is None:                    # it ended while the question was open

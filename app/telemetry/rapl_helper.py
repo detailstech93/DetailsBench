@@ -77,7 +77,13 @@ def own_copy(path, folder):
 print(json.dumps({"ready": True}), flush=True)
 for line in sys.stdin:
     if line.startswith("{"):
-        argv = json.loads(line).get("run") or []
+        asked = json.loads(line)
+        if asked.get("lock"):                       # the installs are over: from here it only reads, for good
+            allow.clear()
+            files.clear()
+            print(json.dumps({"locked": True}), flush=True)
+            continue
+        argv = asked.get("run") or []
         if not install_ok(argv):
             print(json.dumps({"error": "refused"}), flush=True)
             continue
@@ -181,6 +187,23 @@ class RaplHelper:
         if "code" not in reply:
             return None
         return subprocess.CompletedProcess(argv, reply["code"], reply.get("out", ""), reply.get("err", ""))
+
+    def lock_down(self) -> bool:
+        """The installs are over: its root side forgets every package and file it may install and cannot get them
+        back, so what is left is the reader a run starts (owner 2026-12-24: one password for the installs and the run
+        after them). False: it did not say so, end it."""
+        try:
+            with self.lock:
+                if self.proc is None or self.proc.poll() is not None:
+                    return False
+                self.proc.stdin.write(json.dumps({"lock": True}) + "\n")
+                self.proc.stdin.flush()
+                locked = json.loads(self.proc.stdout.readline() or "{}").get("locked") is True
+        except (OSError, ValueError):
+            return False
+        if locked:
+            self.allow, self.files = [], {}
+        return locked
 
     def stop(self):
         proc, self.proc = self.proc, None
@@ -310,6 +333,16 @@ def begin(helper: Optional[RaplHelper] = None) -> Optional[str]:
     if why is None:
         _session = helper
     return why
+
+
+def adopt(helper: RaplHelper) -> bool:
+    """The installs' helper, locked down, reads the CPU's power in the run that follows. False: that run has or needs
+    none (end it)."""
+    global _session
+    if _session is not None or _asking or not needed() or not helper.lock_down():
+        return False
+    _session = helper
+    return True
 
 
 def current() -> Optional[RaplHelper]:

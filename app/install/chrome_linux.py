@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Callable, Optional, Tuple
 
 from app.install.direct import tools_root
+from app.short_text import with_details
 
 SERVER = "https://dl.google.com/linux/chrome/deb/"
 RPM_SERVER = "https://dl.google.com/linux/chrome/rpm/stable/"
@@ -70,15 +71,18 @@ def parse_index(text: str, package: str = PACKAGE) -> Optional[dict]:
     return None
 
 
-def question(deb: Path) -> str:
+def question(deb: Path, boxed: bool = False) -> str:
     rpm = _source(deb)[0] == "rpm"
     tool, source = ("dnf", "dnf") if rpm else ("apt-get", "apt")
-    return ("Download and install Google Chrome (stable) for the web tests?\n\n"
+    return with_details(
+            "Download and install Google Chrome (stable) for the web tests?\n\n"
+            "From Google's own server. " + ("It goes into the app's own distrobox: no password." if boxed else
+                                            "The system asks for your password once.")
+            + f" By installing it you accept Google Chrome's terms: {TERMS_URL}",
             f"The newest stable package from Google's own server ({RPM_SERVER if rpm else SERVER}): its size and "
             f"SHA-256 are read from Google's package list there and the file is kept only if both match. Then {tool} "
             f"installs it:\n{tool} install -y {deb}\n\n"
-            f"The system asks for your password once. Chrome's package also adds Google's {source} source, so your system "
-            f"updates Chrome later. By installing it you accept Google Chrome's terms: {TERMS_URL}")
+            f"Chrome's package also adds Google's {source} source, so your system updates Chrome later.")
 
 
 def _xml(text: str):
