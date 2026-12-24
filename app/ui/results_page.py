@@ -326,6 +326,11 @@ def _public(f: dict) -> QWidget:
     return both
 
 
+def _ran_as(cell: dict) -> str:
+    """What stands under a result's bar: a game's options and the power mode it ran in."""
+    return " · ".join(x for x in (cell["options"], cell["power_mode"]) if x)
+
+
 def _with_options(widget: QWidget, options: str, playable: Optional[tuple] = None,
                   public: Optional[dict] = None) -> QWidget:
     """A game result's options (ray tracing, upscaler, frame generation) under it: 429 FPS with frame generation x4
@@ -859,7 +864,7 @@ class ResultsPage(QWidget):
             who.setWordWrap(True)          # a long name was cut
             who.setFixedWidth(240)
             grid.addWidget(who, n, 0)
-            grid.addWidget(_with_options(Bar(share, color), cell["options"] if cell else "",
+            grid.addWidget(_with_options(Bar(share, color), _ran_as(cell) if cell else "",
                                          cell["playable"] if cell else None, cell["public"] if cell else None), n, 1)
             value = QLabel(cell["text"] if cell else "-")
             value.setStyleSheet(f"font-family: Consolas, monospace; color: {color if n == 1 else PAPER};")
@@ -1123,7 +1128,7 @@ class ResultsPage(QWidget):
                 name.setFixedWidth(240)
                 name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if me else "")
                 grid.addWidget(name, n, 1)
-                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if me else "#4A5261"), cell["options"],
+                grid.addWidget(_with_options(Bar(share, BAR_COLORS[0] if me else "#4A5261"), _ran_as(cell),
                                              cell["playable"], cell["public"]), n, 2)
                 value = QLabel(cell["text"])
                 value.setStyleSheet("font-family: Consolas, monospace;")

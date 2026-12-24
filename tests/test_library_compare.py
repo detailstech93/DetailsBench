@@ -332,6 +332,19 @@ def test_other_settings_reads_only_real_settings_not_fields_added_later():
         assert "other settings: not the same test" in row["notes"]
 
 
+def test_the_power_mode_stands_beside_each_ranked_result():
+    """Owner 2026-12-24: Balanced and Best performance share a ranking, so each result says its own mode."""
+    results = [pkg("a", "render", 50), pkg("b", "render", 40), pkg("c", "render", 30)]
+    results[0]["result"]["power_mode"], results[1]["result"]["power_mode"] = "Best performance", "Balanced"
+    row, = compare.ranking(results, ("render", "Windows", "points"))["rows"]
+    assert [c["power_mode"] for c in row["cells"]] == ["Power mode: Best performance", "Power mode: Balanced", ""]
+    assert row["cells"][1]["variant"] == "Power mode: Balanced"             # the Advanced table and the report
+    assert "another power mode: Balanced / Best performance" in row["notes"]
+    results[0]["result"]["power_mode"] = "Balanced"
+    row, = compare.ranking(results, ("render", "Windows", "points"))["rows"]
+    assert not [n for n in row["notes"] if "power mode" in n]
+
+
 def test_battery_results_rank_only_with_battery_results_in_the_same_power_mode():
     """Owner 2026-12-13 (replaces 'never on battery', 2026-10-21): battery has its own ranking, by power mode."""
     def on(part, mean, power=None, mode=None, flags=()):

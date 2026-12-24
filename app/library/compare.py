@@ -412,6 +412,13 @@ def _drivers_at_rest(p: Mapping) -> Optional[str]:
     return "busy" if whole > DRIVER_LIMIT or (core or 0) > DRIVER_CORE_LIMIT else "normal"
 
 
+def power_mode(p: Mapping) -> str:
+    """The system's power mode in the runs, "" when not recorded (owner 2026-12-24: said beside each result, no
+    classes). Named in full: "Balanced" alone is an upscaler's setting too."""
+    mode = (p.get("result") or {}).get("power_mode")
+    return "" if not mode else "Power mode changed" if mode == "changed" else f"Power mode: {mode}"
+
+
 def run_notes(present: List[Mapping]) -> List[str]:
     """What the results ran with that is not the same (owner, 2026-11-19): the screen for graphics tests, the power
     plan, an AI test's backend and quantization; since phase 2.3 (2026-12-03) the Windows features, the graphics
@@ -444,6 +451,9 @@ def run_notes(present: List[Mapping]) -> List[str]:
             notes.append(f"another {label}: " + " / ".join(known))
         elif known and None in values:
             notes.append(f"{label} not recorded for some (older results)")
+    modes = sorted({p["result"].get("power_mode") for p in present if p.get("result")} - {None, "", "changed"})
+    if len(modes) > 1:
+        notes.append("another power mode: " + " / ".join(modes))
     rooms = [v for v in (_metric(p, "tel_room_temperature_avg") for p in present if p.get("result")) if v is not None]
     if rooms and max(rooms) - min(rooms) >= ROOM_GAP:
         notes.append(f"another room temperature: {min(rooms):.0f} to {max(rooms):.0f} °C")
@@ -468,8 +478,9 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             cells.append({"mean": mean, "text": view._number(mean), "diff": diff,
                           "difference": _difference(picked[0], p) if diff is not None else None, "runs": r.get("runs"),
                           "accuracy": r.get("accuracy") or "", "software": view.software(p),
-                          "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p))
-                                             if x),
+                          "variant": "; ".join(x for x in (p["attribution"].get("variant"), games.options_text(p),
+                                                         power_mode(p)) if x),
+                          "power_mode": power_mode(p),
                           "options": games.options_text(p), "playable": games.playable(p),
                           "public": blender_public.of(p),
                           "date": (p["session"].get("created_at") or p.get("created_at") or "")[:10],
