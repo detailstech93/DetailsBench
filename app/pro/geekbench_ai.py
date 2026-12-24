@@ -229,6 +229,8 @@ class GeekbenchAIWorkload(Workload):
                  f"Framework: {row.framework}", f"Backend: {row.backend}", f"Device: {row.device}"]
         parts += [f"{label} Score: " + (f"{metrics[key][0]:g}" if key in metrics else "not printed")
                   for key, (_, label) in SCORES.items()]
+        if row.backend == "NPU":        # OpenVINO moves to the CPU what a device has no data type for
+            parts = [p + " (may have run on the CPU)" if p.startswith("Single Precision Score: ") else p for p in parts]
         if outcome.exit_code:
             parts.append(f"Exit code: {outcome.exit_code} (all scores were printed)")
         url = RESULT_URL.findall(text)

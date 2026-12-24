@@ -87,6 +87,13 @@ def test_three_scores_and_the_note(tmp_path, monkeypatch):
     assert "claim" not in result.note and "uploaded" in result.note
 
 
+def test_the_npus_single_precision_may_be_the_processors(tmp_path, monkeypatch):
+    _, npu, _ = _run("geekbench_ai_npu_openvino", tmp_path, monkeypatch)
+    assert "Single Precision Score: 5100 (may have run on the CPU)" in npu.note and npu.note.count("may have") == 1
+    _, cpu, _ = _run("geekbench_ai_cpu_openvino", tmp_path, monkeypatch)
+    assert "may have" not in cpu.note
+
+
 def test_a_device_the_program_does_not_offer_is_skipped(tmp_path, monkeypatch):
     wl, result, seen = _run("geekbench_ai_cpu_tflite", tmp_path, monkeypatch)
     assert result.status == "skipped" and not seen
