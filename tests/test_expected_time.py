@@ -1,5 +1,5 @@
 """Owner's plan 4.1 (2026-12-03): the expected time before a run, from this PC's past runs of each test."""
-from app.automation.plan_text import expected_text, expected_total, plan_overview
+from app.automation.plan_text import expected_text, expected_total, plan_overview, short_time
 from app.catalog import minutes_text, run_minutes
 from app.database import Database
 
@@ -38,6 +38,8 @@ def test_the_plans_expected_time():
     assert "with the 30 s rest check" in expected_text(with_rest)
     assert expected_text(expected_total([(None, 4, "")], 30)).startswith("Expected: unknown")
     assert "some rough" in expected_text(expected_total([(60, 1, "rough")], 0))
+    assert short_time(total) == "about 22 min, plus 1 test with no known time"
+    assert short_time(expected_total([(None, 4, "")], 30)) == "time not known yet"
     info = plan_overview([{"display_name": "7-Zip", "command": "7z b", "warmup_runs": 1, "repetitions": 3,
                            "timeout_seconds": 600, "expected_seconds": 60, "time_source": "this PC"}], 10)
     assert info["expected_seconds"] == 4 * 60 + 3 * 10

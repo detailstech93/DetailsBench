@@ -177,6 +177,7 @@ LHM_TILES = ("CPU temperature", "CPU clock", "CPU power", "Drive temperature")  
 
 
 WHOLE_CHIP = "whole chip, with the GPU"
+WITH_PASSWORD = "read during tests, with the password"      # Linux: the kernel keeps these counters for root
 
 
 def missing_notes(result) -> Dict[str, str]:
@@ -188,6 +189,13 @@ def missing_notes(result) -> Dict[str, str]:
         notes["Whole PC"] = "no smart plug set up"
     if "NVMe drives" in result.unavailable:
         notes["Drive temperature"] = "this drive reports none"
+    if "root only" in str(result.unavailable.get("RAPL", "")):
+        notes["CPU power"] = WITH_PASSWORD
+    intel = str(result.available.get("Intel graphics", ""))
+    if "in the processor" in intel:                     # one chip: no sensor and no memory of its own (GMKtec, 2026-12-24)
+        notes.update({"GPU temperature": "same chip as the CPU", "VRAM in use": "uses the RAM"})
+    if "needs the password" in intel:
+        notes["GPU power"] = WITH_PASSWORD
     pi = result.available.get("Raspberry Pi")           # one chip, one sensor, no memory of its own (2026-12-23)
     if pi:
         notes.update({"GPU temperature": "same chip as the CPU", "VRAM in use": "uses the RAM"})

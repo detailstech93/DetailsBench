@@ -386,7 +386,7 @@ def test_intel_graphics_on_linux_load_clock_and_power():
     src = IntelGpuSource(root="/drm", rapl_root="/rapl", clock=lambda: t[0], listdir=lambda d: dirs[d],
                          read_text=read, driver_of=lambda card: "i915", clients=clients)
     src.pdev_of = lambda card: "0000:00:02.0"
-    assert src.available() == (True, "Intel graphics: load, clock, power")
+    assert src.available() == (True, "Intel graphics: load, clock, power, in the processor")
     assert src.read() == {"gpu0_sm_clock": (1350.0, "MHz")}           # the first read starts the window
     t[0], engine[0] = 1.0, 600_000_000
     files["/rapl/intel-rapl:0:1/energy_uj"] = "4000000"

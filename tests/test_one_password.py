@@ -253,6 +253,31 @@ def test_the_tiles_say_why_a_raspberry_pi_has_no_value():
     assert tiles["Drive temperature"] == ("—", "this drive reports none")
 
 
+def test_the_tiles_say_why_intel_graphics_and_rootonly_power_have_no_value():
+    """Owner 2026-12-24, GMKtec (Intel N150, Ubuntu): four tiles said "not read on this PC" for values its tests do
+    read, or that its one chip does not have."""
+    from app.telemetry.sources import IntelGpuSource
+    from app.ui.this_pc_page import WITH_PASSWORD, missing_notes
+
+    def refused(path):
+        if path.endswith("/name"):
+            return "uncore"
+        raise PermissionError(path)
+    dirs = {"/drm": ["card0"], "/rapl": ["intel-rapl:0:1"]}
+
+    def source(pdev):
+        src = IntelGpuSource(root="/drm", rapl_root="/rapl", listdir=lambda d: dirs[d], read_text=refused,
+                             driver_of=lambda card: "i915", clients=dict)
+        src.pdev_of = lambda card: pdev
+        return src.available()[1]
+    rapl = {"RAPL": "RAPL energy counters are readable by root only on this kernel (CVE-2020-8694 fix)"}
+    notes = missing_notes(SimpleNamespace(available={"Intel graphics": source("0000:00:02.0")}, unavailable=rapl))
+    assert notes["CPU power"] == notes["GPU power"] == WITH_PASSWORD
+    assert notes["GPU temperature"] == "same chip as the CPU" and notes["VRAM in use"] == "uses the RAM"
+    card = missing_notes(SimpleNamespace(available={"Intel graphics": source("0000:03:00.0")}, unavailable={}))
+    assert "GPU temperature" not in card and "VRAM in use" not in card and "CPU power" not in card
+
+
 # ---- the installs' password also reads the run that follows (owner 2026-12-24) ----------------------------------
 def test_a_locked_helper_installs_nothing_any_more():
     """Its real root code, without root: after "lock" the names it was started with are refused."""

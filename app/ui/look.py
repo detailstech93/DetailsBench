@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QApplication
 from pathlib import Path
 
 ARROW = (Path(__file__).with_name("arrow_down.svg")).as_posix()   # list boxes showed no arrow (2026-12-14)
+ARROW_UP = (Path(__file__).with_name("arrow_up.svg")).as_posix()
 
 DARK = {"g": "#0F1114", "c": "#1A1D22", "l": "#2A2F36", "p": "#F2F0EB", "m": "#9BA1A9", "a": "#FFA51F",
         "s": "#7FA7C9", "r": "#E5484D", "b": "#22262C", "ok": "#5BB974"}
@@ -87,6 +88,11 @@ QComboBox, QLineEdit, QSpinBox {{ background: {t['b']}; color: {t['p']}; border:
                                   border-radius: 6px; padding: 4px 10px; }}
 QComboBox::drop-down {{ border: none; width: 22px; }}
 QComboBox::down-arrow {{ image: url("{ARROW}"); width: 10px; height: 6px; }}
+QSpinBox::up-button, QSpinBox::down-button {{ border: none; width: 22px; }}
+QSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right; }}
+QSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right; }}
+QSpinBox::up-arrow {{ image: url("{ARROW_UP}"); width: 10px; height: 6px; }}
+QSpinBox::down-arrow {{ image: url("{ARROW}"); width: 10px; height: 6px; }}
 QComboBox QAbstractItemView {{ background: {t['c']}; color: {t['p']}; border: 1px solid {t['l']};
                                selection-background-color: {t['l']}; }}
 QTreeWidget, QTableWidget, QListWidget, QTextEdit {{ background: {t['c']}; border: 1px solid {t['l']};

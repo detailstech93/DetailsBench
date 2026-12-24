@@ -481,20 +481,24 @@ class AutomationPanel(QGroupBox):
 
     @staticmethod
     def short_question(info: dict, workloads, warnings: List[str]) -> str:
-        """What matters before a run; every command, time limit and whole warning is in the details."""
-        lines = [f"Run {len(workloads)} test{'' if len(workloads) == 1 else 's'}\n",
-                 f"{info['total_runs']} run{'' if info['total_runs'] == 1 else 's'}. {info['text'].splitlines()[-1]}",
-                 f"Do not use the computer while they run. Emergency stop: the red button or {STOP_SHORTCUT}."]
+        """What matters before a run; every command, time limit and whole warning is in the details, and so are the
+        names of the tests not verified yet (owner 2026-12-24: one wall of WARNING lines)."""
+        parts = [f"Run {len(workloads)} test{'' if len(workloads) == 1 else 's'}",
+                 f"{info['total_runs']} run{'' if info['total_runs'] == 1 else 's'}, {info['short_time']}.\n"
+                 f"Do not use the computer while they run. To stop: the red button or {STOP_SHORTCUT}."]
+        points = first_sentences(warnings)
         if info["skipped"]:
-            lines.append("Skipped, not found: " + ", ".join(info["skipped"]))
-        new = [wl.display_name for wl in workloads if not _spec_value(wl, "verified")]
+            points.append("Skipped, not found: " + ", ".join(info["skipped"]))
+        new = sum(1 for wl in workloads if not _spec_value(wl, "verified"))
         if new:
-            lines.append("WARNING: not verified on a real machine yet: " + ", ".join(new))
-        return "\n".join(lines + ["WARNING: " + w for w in first_sentences(warnings)])
+            points.append(f"{new} test{' is' if new == 1 else 's are'} not verified on a real computer yet.")
+        if points:
+            parts.append("Before you start:\n" + "\n".join("• " + p for p in points))
+        return "\n\n".join(parts)
 
     def confirm(self, text: str) -> bool:
-        from app.ui.long_question import ask_yes_no
-        return ask_yes_no(self, "Run automated benchmarks?", text)
+        from app.ui.long_question import ask_buttons
+        return ask_buttons(self, "Run tests", text, [("Start", True), ("Cancel", False)], default=1) is True
 
     def _benchmarks_used(self, workloads) -> List[dict]:
         from app.emulation import program_arch

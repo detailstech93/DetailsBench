@@ -43,6 +43,15 @@ def expected_total(parts: List[tuple], cooldown_seconds: int, rest_seconds: int 
             "rest": rest_seconds}
 
 
+def short_time(total: Dict[str, Any]) -> str:
+    """'about 5 h 46 min, plus 5 tests with no known time': what a run's windows show first (owner 2026-12-24)."""
+    if not total["known"]:
+        return "time not known yet"
+    n = total["unknown"]
+    more = f", plus {n} test{'' if n == 1 else 's'} with no known time" if n else ""
+    return f"about {format_duration(total['seconds'])}{more}"
+
+
 def expected_text(total: Dict[str, Any]) -> str:
     """'Expected: about 25 min (this PC's past runs; ...)'."""
     if not total["known"]:
@@ -114,6 +123,7 @@ def plan_overview(items: List[Item], cooldown_seconds: int) -> Dict[str, Any]:
         "total_runs": total_runs,
         "max_seconds": max_seconds,
         "expected_seconds": expected["seconds"],
+        "short_time": short_time(expected),
         "skipped": skipped,
         "text": "\n".join(lines),
     }

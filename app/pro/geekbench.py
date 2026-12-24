@@ -71,7 +71,7 @@ RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|comput
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
 ROW = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*$")
 WARNING = ("Geekbench 7's free version uploads every result to the Geekbench Browser (browser.geekbench.com) and needs "
-           "the internet; you allowed this on 2026-10-20.")
+           "the internet.")
 
 
 def windows_arm() -> bool:

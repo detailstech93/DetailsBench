@@ -753,9 +753,12 @@ class IntelGpuSource:
                     power = ", power"
                 else:
                     self._uncore = None         # root-only and no reader: graphics power not recorded
+                    power = ", power needs the password"
             except (OSError, ValueError):
                 self._uncore = None
-        return True, f"Intel graphics: load, clock{power}"
+        # Intel's graphics inside the processor sit on the first bus, a graphics card behind a bridge on another
+        inside = ", in the processor" if self._card[1].startswith("0000:00:") else ""
+        return True, f"Intel graphics: load, clock{power}{inside}"
 
     def _energy(self) -> int:
         return int(self.read_energy(f"{self.rapl_root}/{self._uncore}/energy_uj").strip())

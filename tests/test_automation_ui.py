@@ -157,7 +157,7 @@ def test_llama_benchy_asks_settings_warns_and_shows_report(qapp, tmp_path):
                                        "concurrency": [1, 2], "prefix_caching": True}
     assert not panel.report_btn.isEnabled()
     assert panel.start_plan() is True
-    assert "WARNING: Do not use LM Studio for anything else" in panel.asked[0]
+    assert "• Do not use LM Studio for anything else" in panel.asked[0]
     assert "--concurrency 1 2 --enable-prefix-caching" in panel.asked[0]
     finish(qapp, panel)
     runs = db.get_runs(panel.last_session_id, include_test=True)

@@ -18,12 +18,13 @@ from pathlib import Path
 from typing import Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout,
-                               QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
+from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
+                               QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
 from app.catalog import TestEntry
 from app.games import presets
+from app.ui.look import mark
 from app.ui.tests_page import RunState, elapsed_text
 
 logger = logging.getLogger(__name__)
@@ -481,6 +482,13 @@ def game_presets(data_dir, games: List[Tuple[str, str]]) -> Dict[str, "presets.G
     return {a: presets.GamePreset.from_dict(mine[a]) if isinstance(mine.get(a), dict) else shared for a, _ in games}
 
 
+def kinds_text(entries: List[TestEntry]) -> str:
+    """'CPU 8 · GPU 7 · Stress tests 6': what a long line of tests is made of."""
+    from app.catalog import GROUPS
+    count = {g: sum(1 for e in entries if getattr(e, "group", "other") == g) for g, _ in GROUPS}
+    return " · ".join(f"{name} {count[g]}" for g, name in GROUPS if count[g])
+
+
 class RunTestsDialog(QDialog):
     def __init__(self, entries: List[TestEntry], profile, others: List[TestEntry], parent=None,
                  games: Optional[List[Tuple[str, str]]] = None, offered: Optional[Offered] = None,
@@ -496,17 +504,38 @@ class RunTestsDialog(QDialog):
         body = QWidget()
         layout = QVBoxLayout(body)
         layout.setContentsMargins(0, 0, 0, 0)
-        names = "\n".join(f"  • {e.name}" for e in entries)
-        head = QLabel(f"<b>{len(entries)} test{'s' if len(entries) != 1 else ''}</b>")
-        head.setProperty("look", "h2")
-        layout.addWidget(head)
-        layout.addWidget(QLabel(names.replace("  • ", "• ")))
-        layout.addSpacing(6)
+        layout.setSpacing(12)
+        # owner 2026-12-24: the count, the kinds and the time first; the list and what the time leaves out on a click
+        layout.addWidget(mark(QLabel(f"{len(entries)} tests" if len(entries) != 1 else entries[0].name), "big"))
+        self.time = QLabel()
+        self.time.setWordWrap(True)
+        layout.addWidget(self.time)
+        kinds = QHBoxLayout()
+        if len(entries) > 1:
+            kinds.addWidget(mark(QLabel(kinds_text(entries)), "sub"))
+        self.more = mark(QPushButton("Show details"), "link")
+        self.more.setAutoDefault(False)
+        self.more.clicked.connect(self._toggle)
+        kinds.addWidget(self.more)
+        kinds.addStretch(1)
+        layout.addLayout(kinds)
+        self.details = mark(QFrame(), "card")
+        inside = QVBoxLayout(self.details)
+        inside.setContentsMargins(16, 12, 16, 12)
+        if len(entries) > 1:
+            inside.addWidget(QLabel("\n".join(f"• {e.name}" for e in entries)))
+        self.expected = mark(QLabel(), "sub")
+        self.expected.setWordWrap(True)
+        inside.addWidget(self.expected)
+        self.details.setVisible(False)
+        layout.addWidget(self.details)
         if saved is not None:
             layout.addWidget(QLabel(f"Numbers from the saved plan ({saved.get('created') or 'no date'}); you can "
                                     "still change them."))
         form = QFormLayout()
         form.setVerticalSpacing(10)
+        options = QVBoxLayout()
+        options.setSpacing(6)
         self.repetitions = QSpinBox()
         self.repetitions.setRange(1, 50)
         self.repetitions.setValue(max(1, int(profile.repetitions)))
@@ -517,8 +546,8 @@ class RunTestsDialog(QDialog):
         self.cooldown.setRange(0, 3600)
         self.cooldown.setSuffix(" s")
         self.cooldown.setValue(int(profile.cooldown_seconds))
-        form.addRow("How many times (measured runs):", self.repetitions)
-        form.addRow("Warm-up runs before them (not counted):", self.warmup)
+        form.addRow("Measured runs of each test:", self.repetitions)
+        form.addRow("Warm-up runs (not counted):", self.warmup)
         form.addRow("Pause between runs:", self.cooldown)
         from app.automation.runner import CV_LIMIT_PERCENT
         from app.ui.automation_panel import EXTRA_RUNS
@@ -526,22 +555,23 @@ class RunTestsDialog(QDialog):
                                     f"{CV_LIMIT_PERCENT:g}%")
         self.extra_runs.setChecked(True if saved is None else saved.get("extra_runs", 0) > 0)
         self.extra_runs_count = EXTRA_RUNS
-        form.addRow("Uneven scores:", self.extra_runs)
+        options.addWidget(self.extra_runs)
         failed = QLabel("Needs 3 runs or more. A run that fails is stored as failed and run once more by itself.")
         failed.setProperty("look", "sub")
         failed.setWordWrap(True)
-        form.addRow("", failed)
+        options.addWidget(failed)
+        options.addSpacing(6)
         from app.ui import shutdown_after
         self.shutdown_after = QCheckBox("Shut down the computer when the run ends")
         not_offered = shutdown_after.why_not_offered()
         if not_offered:
             self.shutdown_after.setEnabled(False)
             self.shutdown_after.setToolTip(not_offered.capitalize() + ".")
-        form.addRow("When it ends:", self.shutdown_after)
+        options.addWidget(self.shutdown_after)
         after = QLabel("Only once every result and report is saved; 60 s to cancel.")
         after.setProperty("look", "sub")
         after.setWordWrap(True)
-        form.addRow("", after)
+        options.addWidget(after)
         self.stress_minutes = None
         if any(e.id.startswith("stress_") for e in entries):
             from app.stress.workload import MINUTE_CHOICES, stress_minutes
@@ -552,17 +582,18 @@ class RunTestsDialog(QDialog):
             # not chosen for this plan yet: 10 minutes in a run of several tests (owner, 2026-10-20), else the last
             current = (saved or {}).get("stress_minutes") or (DEFAULT_MINUTES if len(entries) > 1 else stress_minutes())
             self.stress_minutes.setCurrentIndex(max(0, self.stress_minutes.findData(current)))
-            form.addRow("Stress test length (each run):", self.stress_minutes)
+            form.addRow("Length of a stress test run:", self.stress_minutes)
         self.entries = entries
-        self.expected = QLabel()
-        self.expected.setWordWrap(True)
-        form.addRow("Time:", self.expected)
         for box in (self.repetitions, self.warmup, self.cooldown):
             box.valueChanged.connect(self.update_expected)
         if self.stress_minutes is not None:
             self.stress_minutes.currentIndexChanged.connect(self.update_expected)
         self.update_expected()
-        layout.addLayout(form)
+        for content in (form, options):
+            content.setContentsMargins(16, 12, 16, 12)
+            card = mark(QFrame(), "card")
+            card.setLayout(content)
+            layout.addWidget(card)
         self.preset_box = None
         self.page_box, self.page_games = None, []
         page_box = getattr(getattr(parent, "tests_page", None), "game_box", None)
@@ -596,13 +627,22 @@ class RunTestsDialog(QDialog):
 
     def update_expected(self, *_):
         """The plan's expected time from this PC's past runs (owner's plan 4.1); follows the numbers chosen."""
-        from app.automation.plan_text import expected_text, expected_total
+        from app.automation.plan_text import expected_text, expected_total, short_time
         runs = self.warmup.value() + self.repetitions.value()
         parts = [((self.stress_minutes.currentData() * 60, 1, "set") if e.id.startswith("stress_") and
                   self.stress_minutes is not None else
                   ((getattr(e, "expected_minutes", None) or 0) * 60 or None, runs, getattr(e, "time_source", ""))) for e in self.entries]
         from app.environment.conditions import IDLE_READS        # the rest check comes after this dialog
-        self.expected.setText(expected_text(expected_total(parts, self.cooldown.value(), IDLE_READS)))
+        total = expected_total(parts, self.cooldown.value(), IDLE_READS)
+        text = short_time(total)
+        self.time.setText(text[0].upper() + text[1:])
+        self.expected.setText(expected_text(total))
+
+    def _toggle(self):
+        show = self.details.isHidden()
+        self.details.setVisible(show)
+        self.more.setText("Hide details" if show else "Show details")
+        QTimer.singleShot(0, self._fit)
 
     def _fit_screen(self, body: QWidget):
         """As tall as the content, but never taller than the screen (then the content scrolls)."""
@@ -618,6 +658,9 @@ class RunTestsDialog(QDialog):
         """Owner 2026-12-08: no scrollbar when it fits: the height is measured at the width it really has, with the
         long lines wrapped (before it shows, the wrapped lines are not known and it came out too short)."""
         super().showEvent(event)
+        self._fit()
+
+    def _fit(self):
         body, view = self._body, self.scroll.viewport()
         layout = body.layout()
         need = layout.totalHeightForWidth(view.width()) if layout.hasHeightForWidth() else -1

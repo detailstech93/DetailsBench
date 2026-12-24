@@ -26,6 +26,33 @@ def test_a_long_question_fits_the_screen_and_its_buttons_answer(qapp):
     assert short.value is None
 
 
+def test_the_run_dialog_is_short_and_the_list_opens_on_a_click(qapp):
+    """Owner 2026-12-24 (GMKtec): 26 names and a long time line stood before the settings."""
+    entries = [TestEntry(id=f"t{i}", name=f"Test {i}", group="cpu" if i < 2 else "gpu", mode="automatic",
+                         state=INSTALLED, state_reason="", compatible=True, compatibility_reason="", verified=True,
+                         expected_minutes=1 if i else None, time_source="this PC") for i in range(5)]
+    d = RunTestsDialog(entries, SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0), [])
+    assert d.time.text() == "About 16 min 30 s, plus 1 test with no known time"
+    assert d.details.isHidden() and "cooling waits" in d.expected.text()
+    from PySide6.QtWidgets import QLabel
+    seen = [w.text() for w in d.findChildren(QLabel) if w.isVisibleTo(d)]
+    assert "5 tests" in seen and "CPU 2 · GPU 3" in seen and not any("Test 3" in t for t in seen)
+    d.more.click()
+    assert any("• Test 3" in w.text() for w in d.findChildren(QLabel) if w.isVisibleTo(d))
+    d.more.click()
+    assert d.details.isHidden()
+
+
+def test_the_start_question_lists_what_to_know_and_counts_the_unverified(qapp):
+    from app.ui.automation_panel import AutomationPanel
+    tools = [SimpleNamespace(display_name=n, spec=SimpleNamespace(verified=v)) for n, v in (("A", True), ("B", False))]
+    info = {"total_runs": 8, "short_time": "about 5 min", "skipped": [], "text": "x"}
+    text = AutomationPanel.short_question(info, tools, ["Uploads the result (there). More.", "Uploads the result."])
+    assert text.startswith("Run 2 tests\n\n8 runs, about 5 min.\n") and "WARNING" not in text
+    assert text.endswith("Before you start:\n• Uploads the result.\n"
+                         "• 1 test is not verified on a real computer yet.")
+
+
 def test_the_run_dialog_scrolls_instead_of_hiding_its_buttons(qapp):
     entries = [TestEntry(id=f"t{i}", name=f"Test {i}", group="cpu", mode="automatic", state=INSTALLED,
                          state_reason="", compatible=True, compatibility_reason="", verified=True)
