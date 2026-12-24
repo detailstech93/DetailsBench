@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 BLENDER_VERSION = "5.2.0"          # newest in `blender list` on 2026-10-18
 SCENES = ("monster", "junkshop", "classroom")
 CACHE_NAME = "blender-benchmark-launcher"
+SCRIPTS = "benchmark-scripts"      # the launcher's folder for the script Blender runs (16 KB); no run without it
 GPU_TYPES = ("OPTIX", "CUDA", "HIP", "ONEAPI", "METAL")      # preferred first
 DOWNLOAD_TIMEOUT = 3 * 3600.0
 DOWNLOAD_TRIES = 3                 # a dropped connection is tried again (seen 2026-10-18: a read timeout at 48 %)
@@ -86,6 +87,8 @@ def _downloaded(folder: Path, prefix: str) -> bool:
 def missing_downloads(version: str = BLENDER_VERSION, scenes=SCENES, parent: Optional[Path] = None) -> List[str]:
     cache = (parent or cache_parent()) / CACHE_NAME
     missing = [] if _downloaded(cache / "blender-versions", f"blender-{version}") else [f"Blender {version}"]
+    if not _downloaded(cache / SCRIPTS, "blender_benchmark_script"):
+        missing.append("Blender's test script")
     return missing + [s for s in scenes if not _downloaded(cache / "scenes", s)]
 
 
@@ -165,8 +168,8 @@ def _arch() -> str:
 
 
 def fast_items(metadata: dict, version: str, scenes, os_key: str, arch: str) -> List[Tuple[str, str, str, int]]:
-    """(folder, url, sha256, size) of Blender and the scenes on download.blender.org: the same files the launcher
-    takes from opendata.blender.org/cdn, which gave 285 KB/s against 57 MB/s here (owner 2026-12-15, BC-250)."""
+    """(folder, url, sha256, size) of Blender, its test script and the scenes on download.blender.org: the same files
+    the launcher takes from opendata.blender.org/cdn, which gave 285 KB/s against 57 MB/s here (owner 2026-12-15, BC-250)."""
     entry = next((v for v in metadata["message"]["blender_versions"] if v.get("label") == version
                   and v.get("operating_system") == os_key and v.get("architecture") == arch), None)
     if entry is None:
@@ -174,7 +177,11 @@ def fast_items(metadata: dict, version: str, scenes, os_key: str, arch: str) -> 
     out = [("blender-versions", entry["url"], entry["checksum"], int(entry["size"]))]
     out += [("scenes", sc["url"], sc["checksum"], int(sc["size"]))
             for sc in entry.get("available_scenes") or [] if sc.get("label") in scenes]
-    return [(f, FAST + url[len(SLOW_CDN):], sha, size) for f, url, sha, size in out if url.startswith(SLOW_CDN)]
+    script = entry.get("benchmark_script")
+    if script:
+        out.insert(1, (SCRIPTS, script["url"], script["checksum"], int(script["size"])))
+    out = [(f, url.replace(SLOW_CDN, FAST, 1), sha, size) for f, url, sha, size in out]
+    return [item for item in out if item[1].startswith(FAST)]      # the script's address is there already
 
 
 def unpack(archive: Path, dest: Path) -> None:

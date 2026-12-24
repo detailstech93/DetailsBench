@@ -14,7 +14,8 @@ REAL = (DATA / "blender_optix_monster.txt").read_text(encoding="utf-8")
 
 def _cache(tmp_path, version="5.2.0", scenes=bb.SCENES):
     root = tmp_path / "cache" / bb.CACHE_NAME
-    for folder, name in [("blender-versions", f"blender-{version}-windows-x64")] + [("scenes", s) for s in scenes]:
+    for folder, name in [("blender-versions", f"blender-{version}-windows-x64"),
+                         ("benchmark-scripts", "blender_benchmark_script-3.1.2")] + [("scenes", s) for s in scenes]:
         d = root / folder / ("h" + name)
         (d / (name + "-windows-x64" if folder == "blender-versions" else name)).mkdir(parents=True)
         (d / "valid.launcher").write_text("", encoding="utf-8")
@@ -59,7 +60,8 @@ def test_unavailable_until_blender_and_every_scene_are_downloaded(tmp_path):
     w = bb.BlenderBenchmarkWorkload("CPU", exe=_exe(tmp_path), cache=cache)
     ok, why = w.availability()
     assert not ok and "classroom" in why and "Blender" not in why.split(":")[-1] and "not installed" in why
-    assert bb.missing_downloads(parent=tmp_path / "nothing") == ["Blender 5.2.0", *bb.SCENES]
+    assert bb.missing_downloads(parent=tmp_path / "nothing") == ["Blender 5.2.0", "Blender's test script",
+                                                                      *bb.SCENES]
     assert not bb.BlenderBenchmarkWorkload("CPU", exe=None, cache=cache).availability()[0]
 
 
@@ -251,12 +253,16 @@ def test_linux_fetches_blender_and_scenes_from_download_blender_org(tmp_path):
                 t.addfile(ln)
         return buf.getvalue()
     files = {"Blender5.2/blender-5.2.0-linux-x64.tar.xz": tar("blender-5.2.0-linux-x64", "file"),
-             "BlenderBenchmark2.0/scenes/monster.tar.bz2": tar("monster")}
+             "BlenderBenchmark2.0/scenes/monster.tar.bz2": tar("monster"),
+             "BlenderBenchmark2.0/script/blender-benchmark-script-3.1.2.tar.gz": tar("blender_benchmark_script-3.1.2")}
+    script = "BlenderBenchmark2.0/script/blender-benchmark-script-3.1.2.tar.gz"
     sha = {k: hashlib.sha256(v).hexdigest() for k, v in files.items()}
     meta = {"message": {"blender_versions": [{
         "label": "5.2.0", "operating_system": "linux", "architecture": "x64",
         "url": bb.SLOW_CDN + "Blender5.2/blender-5.2.0-linux-x64.tar.xz",
         "checksum": sha["Blender5.2/blender-5.2.0-linux-x64.tar.xz"], "size": len(files["Blender5.2/blender-5.2.0-linux-x64.tar.xz"]),
+        "benchmark_script": {"label": "3.1.2", "url": bb.FAST + script, "checksum": sha[script],
+                             "size": len(files[script])},
         "available_scenes": [{"label": "monster", "url": bb.SLOW_CDN + "BlenderBenchmark2.0/scenes/monster.tar.bz2",
                               "checksum": sha["BlenderBenchmark2.0/scenes/monster.tar.bz2"],
                               "size": len(files["BlenderBenchmark2.0/scenes/monster.tar.bz2"])}]}]}}
@@ -269,9 +275,17 @@ def test_linux_fetches_blender_and_scenes_from_download_blender_org(tmp_path):
         return io.BytesIO(body)
     shown = []
     why = bb.fast_download("5.2.0", ["monster"], tmp_path, shown.append, opener=opener, os_key="linux", arch="x64")
-    assert why is None and all(u.startswith(bb.FAST) for u in asked[1:]) and len(asked) == 3
+    assert why is None and all(u.startswith(bb.FAST) for u in asked[1:]) and len(asked) == 4
+    # GMKtec G2 Plus, 2026-12-24: without the script the launcher refused every run ("missing valid flag file")
+    kept = tmp_path / bb.CACHE_NAME / "benchmark-scripts" / sha[script]
+    assert (kept / "valid.launcher").is_file() and (kept / "blender_benchmark_script-3.1.2" / "file").is_file()
     assert bb.missing_downloads("5.2.0", ["monster"], tmp_path) == []
     assert any("100 %" in t for t in shown)
+    (kept / "valid.launcher").unlink()          # a PC set up before the fix: only the script is fetched
+    assert bb.missing_downloads("5.2.0", ["monster"], tmp_path) == ["Blender's test script"]
+    asked.clear()
+    assert bb.fast_download("5.2.0", ["monster"], tmp_path, shown.append, opener=opener, os_key="linux", arch="x64") is None
+    assert asked == [bb.METADATA_URL, bb.FAST + script]
 
     def stop(text):
         raise KeyboardInterrupt
