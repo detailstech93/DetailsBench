@@ -349,6 +349,12 @@ class ThisPcPage(QWidget):
         self.sensors_btn.clicked.connect(self.start_sensors)
         self.sensors_btn.hide()
         plug_row.addWidget(self.sensors_btn)
+        self.power_btn = QPushButton("Read power...")
+        self.power_btn.setToolTip("Asks for your password once, then shows the CPU's and the built-in graphics' power "
+                                  "until the app closes.\nLinux lets only root read them. Tests then do not ask again.")
+        self.power_btn.clicked.connect(self.read_power)
+        self.power_btn.hide()
+        plug_row.addWidget(self.power_btn)
         plug_row.addStretch(1)
         self.plug_btn = QPushButton("Plug and room...")
         self.plug_btn.setToolTip("Read this PC's power from a smart plug and the room's temperature, through Home "
@@ -481,6 +487,7 @@ class ThisPcPage(QWidget):
             self.stop_live()                    # never an extra reader while a test runs
             self.live_note.setText("Paused while tests run.")
             self.sensors_btn.hide()
+            self.power_btn.hide()
             return
         if self.sampler is None:
             factory = self.sampler_factory
@@ -497,6 +504,7 @@ class ThisPcPage(QWidget):
                                    if "LibreHardwareMonitor" in unavailable else "")
             self.sensors_btn.setVisible("LibreHardwareMonitor" in unavailable
                                         and not (self.lhm and (self.lhm.busy() or self.lhm.declined)))
+            self.power_btn.setVisible("root only" in str(unavailable.get("RAPL", "")))
         samples = self.sampler.result.samples
         if samples:
             reading = samples[-1][1]
@@ -514,6 +522,20 @@ class ThisPcPage(QWidget):
             self.lhm = LhmPreflight(self.live_note.setText, self)
         self.sensors_btn.hide()
         self.lhm.ensure(self.stop_live)         # the next tick starts a sampler that finds it
+
+    def read_power(self):
+        """Linux: one password, then the power counters are read here and by the runs until the app closes."""
+        from app.telemetry import rapl_helper
+        self.power_btn.setEnabled(False)
+        self.live_note.setText("Waiting for your password...")
+        try:
+            why = rapl_helper.hold()
+        finally:
+            self.power_btn.setEnabled(True)
+        self.live_note.setText(f"Power is not read: {why}." if why else "")
+        if why is None:
+            self.power_btn.hide()
+            self.stop_live()                    # the next tick starts a sampler that reads it
 
     def choose_plug(self) -> None:
         from app.paths import get_data_dir

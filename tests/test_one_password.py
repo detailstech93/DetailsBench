@@ -314,3 +314,89 @@ def test_the_installs_helper_stays_for_the_run_only_when_one_follows(helper, mon
     one_password.begin(commands("debian", "glmark2")[0])
     one_password.end()                                  # no run follows
     assert helper.stops == 3
+
+
+# ---- This PC > Read power: the password before any test (owner 2026-12-24) --------------------------------------
+class Reader:
+    def __init__(self, allow=(), why=None):
+        self.allow, self.why, self.stopped, self.starts = set(allow), why, False, 0
+
+    def start(self):
+        self.starts += 1
+        return self.why
+
+    def lock_down(self):
+        self.allow = set()
+        return True
+
+    def stop(self):
+        self.stopped = True
+
+
+@pytest.fixture
+def readers(monkeypatch):
+    made = []
+    monkeypatch.setattr(rapl_helper, "_session", None)
+    monkeypatch.setattr(rapl_helper, "_kept", False)
+    monkeypatch.setattr(rapl_helper, "_held", False)
+    monkeypatch.setattr(rapl_helper, "_older", [])
+    monkeypatch.setattr(rapl_helper, "wanted", lambda: True)
+    monkeypatch.setattr(rapl_helper, "allowed_packages", lambda: {"mangohud"})
+    monkeypatch.setattr(rapl_helper, "RaplHelper", lambda allow=(), files=None: made.append(Reader(allow)) or made[-1])
+    return made
+
+
+def test_the_power_reader_stays_past_each_run_until_the_app_closes(readers):
+    assert rapl_helper.hold() is None
+    rapl_helper.end()                                       # a run is over
+    assert rapl_helper.hold() is None and len(readers) == 1  # nothing asks again
+    assert rapl_helper.current() is readers[0] and not readers[0].stopped
+    rapl_helper.end(force=True)
+    assert readers[0].stopped and rapl_helper.current() is None
+
+
+def test_remote_mode_gets_its_own_helper_and_leaves_only_a_reader(readers):
+    rapl_helper.hold()
+    assert rapl_helper.keep(True) is None
+    assert len(readers) == 2 and rapl_helper.current().allow == {"mangohud"} and not readers[0].stopped
+    rapl_helper.keep(False)
+    assert rapl_helper.current() is readers[1] and not readers[1].allow     # it may install nothing any more
+    rapl_helper.end(force=True)
+    assert readers[0].stopped and readers[1].stopped
+
+
+def test_a_reader_that_ended_by_itself_is_asked_for_again(readers):
+    rapl_helper.hold()
+    readers[0].proc = SimpleNamespace(poll=lambda: 1)
+    assert rapl_helper.current() is None
+    assert rapl_helper.hold() is None and len(readers) == 2
+
+
+def test_this_pc_offers_read_power_only_where_root_alone_reads_it(qapp, monkeypatch):
+    from app.ui.this_pc_page import ThisPcPage
+    unavailable = {"RAPL": "RAPL energy counters are readable by root only on this kernel"}
+    made, busy, answers = [], [False], [rapl_helper.NOT_GIVEN, None]
+
+    class Sampler:
+        def __init__(self):
+            self.result = SimpleNamespace(samples=[], available={}, unavailable=dict(unavailable))
+
+        def start(self):
+            return self
+
+        def stop(self, timeout=None):
+            pass
+    page = ThisPcPage({}, sampler_factory=lambda interval: made.append(Sampler()) or made[-1], busy=lambda: busy[0])
+    monkeypatch.setattr(rapl_helper, "hold", lambda: answers.pop(0))
+    page.tick()
+    assert not page.power_btn.isHidden()
+    page.power_btn.click()                                  # the password window was closed
+    assert "not given" in page.live_note.text() and not page.power_btn.isHidden() and page.power_btn.isEnabled()
+    page.power_btn.click()
+    unavailable.clear()
+    page.tick()
+    assert page.power_btn.isHidden() and len(made) == 2     # a new sampler, that reads it
+    unavailable["RAPL"] = "no RAPL package energy counters"
+    page.stop_live()
+    page.tick()
+    assert page.power_btn.isHidden()                        # nothing a password would open

@@ -11,6 +11,9 @@ never a file the user could change; each path is checked against the RAPL file n
 /sys/devices (no link elsewhere); it reads, never writes. Declined or no pkexec: the run goes on and CPU package
 power is not recorded, as before.
 
+This PC > Read power (owner 2026-12-24): the same reader, started by the user before any test for the live tiles, and
+kept until the app closes, so the runs after it do not ask again (hold()).
+
 Remote mode (owner 2026-12-13): started once as Remote is switched on, the same helper also runs the app's own
 installs from the phone, no prompt at the PC. Only the system's package manager (root-owned, in /usr/bin or
 /usr/sbin: dnf, apt-get, zypper, pacman), only the app's install forms, only package names from the app's own list
@@ -221,6 +224,8 @@ _session: Optional[RaplHelper] = None
 # Remote mode asks once as it is switched on (the owner is at the PC then) and keeps the reader while it is on;
 # declined there: runs do not ask again until Remote is switched off.
 _kept = False
+_held = False               # started by This PC's Read power: kept until the app closes
+_older = []                 # readers a wider one took over from: the live tiles may still read through them
 
 
 def allowed_packages() -> set:
@@ -265,13 +270,30 @@ def wanted(platform: str = sys.platform) -> bool:
 def keep(on: bool, running: bool = False) -> Optional[str]:
     """Remote mode on: ask now (once) and keep the helper past each run: CPU power and the app's own installs from
     the phone. Off: stopped now, or by the end of the run going on (running), which still reads it."""
-    global _kept
+    global _kept, _session
     _kept = on
+    if on and _held and _session is not None and not _session.allow:
+        reader, _session = _session, None       # This PC's reader installs nothing: Remote needs one that may
+        why = begin(RaplHelper(allow=allowed_packages()))
+        if why:
+            _session = reader
+        else:
+            _older.append(reader)
+        return why
     if on and _session is None and wanted():
         return begin(RaplHelper(allow=allowed_packages()))
     if not on and not running:
         end()
     return None
+
+
+def hold() -> Optional[str]:
+    """This PC's Read power: ask now and keep the reader until the app closes. None when it reads, else why not."""
+    global _held
+    why = begin() if current() is None else None
+    if why is None:
+        _held = True
+    return why
 
 
 def kept() -> bool:
@@ -346,14 +368,23 @@ def adopt(helper: RaplHelper) -> bool:
 
 
 def current() -> Optional[RaplHelper]:
+    global _session
+    proc = getattr(_session, "proc", None)
+    if proc is not None and proc.poll() is not None:
+        _session = None                     # it ended by itself: the next run asks again
     return _session
 
 
 def end(force: bool = False):
     """The run is over (kept while Remote mode is on), or force: the app closes."""
-    global _session
+    global _session, _held
     if _kept and not force:
         return
+    if _held and not force and _session is not None and (not _session.allow or _session.lock_down()):
+        return                              # Remote's helper stays as a reader only
+    _held = False
+    while _older:
+        _older.pop().stop()
     helper, _session = _session, None
     if helper is not None:
         helper.stop()
