@@ -351,7 +351,9 @@ class GeekbenchWorkload(Workload):
         if not self.exe:
             return False, f"Geekbench {self.major} is not installed (geekbench{self.major} not found)"
         if self._opencl_linux and not self._opencl_present() and not self._opencl_plan().prefix:
-            package = " and ".join(opencl.packages(_family())) or "one"
+            package = " and ".join(opencl.packages(_family()))
+            if not package:
+                return False, self._opencl_plan().blocked or "it needs an OpenCL driver, which is not installed"
             return False, f"it needs an OpenCL driver, which is not installed: the Install button installs {package}"
         if self._opencl_linux:
             from app.paths import get_data_dir, load_settings

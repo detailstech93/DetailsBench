@@ -73,7 +73,31 @@ def test_nvidia_uses_its_own_driver_or_says_why(tmp_path):
     icds = _icds(tmp_path, "intel.icd", "nvidia.icd", "rusticl.icd")
     p = opencl.plan({}, [], icds, tmp_path / "data", maker="nvidia")
     assert [f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir()] == ["nvidia.icd"]
-    assert "comes with the packages of the NVIDIA driver" in opencl.plan({}, [], icds[2:], tmp_path, maker="nvidia").blocked
+    blocked = lambda packages: opencl.plan({}, [], icds[2:], tmp_path, maker="nvidia", family="arch",
+                                           wanted=lambda f: packages).blocked
+    assert "Install button installs opencl-nvidia" in blocked(["opencl-nvidia"])
+    assert "no package that matches the running NVIDIA driver" in blocked([])
+
+
+def test_nvidias_opencl_is_installed_only_in_the_running_drivers_version():
+    """A separate package on Arch, Debian and Fedora (2026-12-25); another version does not work with the driver."""
+    asked = []
+    def ask(answers):
+        def run(command):
+            asked.append(command)
+            return answers.get(command[-1], "")
+        return run
+    def names(family, answers, version="620.85.02"):
+        return opencl.nvidia_packages(family, version, ask(answers))
+    assert names("arch", {"opencl-nvidia": "Name : opencl-nvidia\nVersion : 620.85.02-1\n"}) == ["opencl-nvidia"]
+    assert names("arch", {"opencl-nvidia": "Version : 625.10-1\n"}) == []                   # the driver is older
+    assert names("debian", {"nvidia-opencl-icd": "  Installed: (none)\n  Candidate: 620.85.02-1\n"}) == ["nvidia-opencl-icd"]
+    assert names("debian", {"libnvidia-compute-620": "  Candidate: 620.85.02-0ubuntu0.26.04.1\n"}) == ["libnvidia-compute-620"]
+    assert names("debian", {"libnvidia-compute-620": "  Candidate: 620.99-0ubuntu1\n     620.85.02-0ubuntu1 500\n"}) == []
+    assert names("fedora", {"xorg-x11-drv-nvidia": "620.85.02"}) == ["xorg-x11-drv-nvidia-cuda-libs-620.85.02"]
+    assert names("fedora", {}) == [] and names("suse", {}) == []
+    assert opencl.nvidia_packages("arch", None, ask({"opencl-nvidia": "Version : 1"})) == []
+    assert all(c[0] in ("pacman", "apt-cache", "rpm") for c in asked)                        # only questions
 
 
 def test_the_packages_are_the_cards_own():
@@ -84,7 +108,7 @@ def test_the_packages_are_the_cards_own():
     assert names("debian", "intel", has=lambda p: False) == ["mesa-opencl-icd"]
     assert names("fedora", "intel") == ["intel-opencl"] and names("arch", "intel") == ["intel-compute-runtime"]
     assert names("fedora", "intel", boxed=True) == ["mesa-libOpenCL"]
-    assert names("debian", "nvidia") == []
+    assert opencl.packages("arch", "nvidia", nvidia=lambda family: ["opencl-nvidia"]) == ["opencl-nvidia"]
     amd = lambda family, driver, has=lambda p: True: opencl.packages(family, "amd", False, has, lambda: driver)
     assert amd("fedora", "rusticl") == ["mesa-libOpenCL"] and amd("fedora", "rocm") == ["rocm-opencl"]
     assert amd("debian", "rocm", lambda p: False) == ["mesa-opencl-icd"]

@@ -54,7 +54,7 @@ def opencl_text() -> Optional[str]:
     where = " in the app's distrobox" if p.prefix else ""
     missing = "; not installed yet: the Install button of an OpenCL test installs it" if p.blocked else ""
     if p.driver == "nvidia" and p.blocked:
-        missing = "; not installed: it comes with the packages of the NVIDIA driver"
+        missing = "; " + p.blocked.split(" driver is ", 1)[1]       # installable, or why not
     why = f" ({p.why})" if p.why else ""
     return f"{name}{where}{why}{missing}"
 

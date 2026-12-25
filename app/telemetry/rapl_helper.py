@@ -234,12 +234,15 @@ def allowed_packages() -> set:
     from data.installers import HANDBRAKE_CLI, INSTALLERS
     from app.pro.handbrake import FLATPAK_ID
     from app.pro.passmark import NCURSES5_PACKAGES
-    from app.pro.opencl import INTEL_PACKAGES, MESA_PACKAGES, ROCM_PACKAGES
+    from app.pro.opencl import INTEL_PACKAGES, MESA_PACKAGES, ROCM_PACKAGES, card_maker, packages
     from app.pro.linux_gl import WAYLAND_BUILDS
     from app.ui.run_all import LIBATOMIC
     names = {"mangohud", *NCURSES5_PACKAGES.values(), *MESA_PACKAGES.values(),
              *(p for names in (*INTEL_PACKAGES.values(), *ROCM_PACKAGES.values()) for p in names), *WAYLAND_BUILDS.values(),
              *LIBATOMIC.values(), *HANDBRAKE_CLI["linux"].values(), FLATPAK_ID, "flatpak"}
+    if card_maker() == "nvidia":            # its name carries the running driver's version
+        from app.install.plans import this_host
+        names.update(packages(this_host().family, "nvidia"))
     for entry in INSTALLERS.values():
         linux = entry.get("linux") if isinstance(entry, dict) else None
         if isinstance(linux, dict):

@@ -1,7 +1,7 @@
 """Linux: which OpenCL driver a test uses (AMD: owner 2026-12-15, BC-250; every maker: owner 2026-12-25).
 
 One card is tested, through its maker's own driver, and only that driver's .icd is given to the test:
-- NVIDIA's driver loaded -> NVIDIA's OpenCL (it comes with the driver);
+- NVIDIA's driver loaded -> NVIDIA's OpenCL (a package of its own on most distributions, in the driver's version);
 - an AMD card -> ROCm or Rusticl, below;
 - an Intel card -> Intel's own (compute runtime), installed by the Install button. GMKtec N150, 2026-12-25: the test
   ran on Mesa's Rusticl instead, 3 workloads failed in it, and still did with Intel's installed beside it, as
@@ -22,6 +22,7 @@ Read-only Fedora (Bazzite): Rusticl is installed in the app's distrobox and the 
 """
 
 import os
+import re
 import shutil
 import subprocess
 from datetime import date
@@ -99,19 +100,56 @@ def in_apt(package: str) -> bool:
         return False
 
 
+def _ask(command: List[str]) -> str:
+    try:
+        return subprocess.run(command, capture_output=True, text=True, timeout=30,
+                              env={**os.environ, "LC_ALL": "C"}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return ""
+
+
+def nvidia_version(path: str = "/sys/module/nvidia/version") -> Optional[str]:
+    try:
+        return Path(path).read_text().strip() or None
+    except OSError:
+        return None
+
+
+def nvidia_packages(family: Optional[str], version: Optional[str], ask=_ask) -> List[str]:
+    """NVIDIA's OpenCL package, only in the version of the driver that runs (its libraries work with no other):
+    Arch opencl-nvidia, Debian nvidia-opencl-icd, Ubuntu libnvidia-compute-<branch>, RPM Fusion ...-cuda-libs
+    (archlinux.org, packages.debian.org, apt on Ubuntu 26.04, RPM Fusion's spec file, 2026-12-25)."""
+    if not version:
+        return []
+    fits = lambda label, text: re.search(rf"^\s*{label}\s*:\s*(?:\d+:)?{re.escape(version)}(?![\d.])", text, re.M)
+    if family == "arch":
+        return ["opencl-nvidia"] if fits("Version", ask(["pacman", "-Si", "opencl-nvidia"])) else []
+    if family == "debian":
+        return [p for p in ("nvidia-opencl-icd", f"libnvidia-compute-{version.split('.')[0]}")
+                if fits("Candidate", ask(["apt-cache", "policy", p]))][:1]
+    if family == "fedora" and ask(["rpm", "-q", "--qf", "%{version}", "xorg-x11-drv-nvidia"]).strip() == version:
+        return [f"xorg-x11-drv-nvidia-cuda-libs-{version}"]
+    return []
+
+
+@lru_cache(maxsize=None)
+def _nvidia_here(family: Optional[str]) -> tuple:
+    return tuple(nvidia_packages(family, nvidia_version()))
+
+
 def _chosen_for_amd() -> str:
     from app.paths import get_data_dir, load_settings
     return decide(load_settings(get_data_dir())[0], amd_targets())[0]
 
 
 def packages(family: Optional[str], maker=None, boxed: Optional[bool] = None, has=in_apt,
-             amd=_chosen_for_amd) -> List[str]:
+             amd=_chosen_for_amd, nvidia=_nvidia_here) -> List[str]:
     """The packages that give this PC's card its OpenCL driver; [] when the app knows none."""
     family = family or ""
     mesa = [MESA_PACKAGES[family]] if family in MESA_PACKAGES else []
     maker = card_maker() if maker is None else maker
     if maker == "nvidia":
-        return []                       # it must match the installed NVIDIA driver: the driver's own packages bring it
+        return list(nvidia(family))
     own = INTEL_PACKAGES if maker == "intel" else ROCM_PACKAGES if maker == "amd" and amd() == "rocm" else {}
     if not own:
         return mesa
@@ -188,12 +226,14 @@ def plan(settings: Optional[dict] = None, targets=None, icds=None, data_dir: Opt
     if maker in ("nvidia", "intel") and not unseen and any(maker in f.name for f in icds):
         folder = vendors_dir(icds, lambda n: maker in n, data_dir)
         return Plan(maker, "the card's own driver", env={"OCL_ICD_VENDORS": str(folder)})
-    if maker == "nvidia":
-        return Plan(maker, "", blocked="NVIDIA's own OpenCL driver is not installed: it comes with the packages of the "
-                                       "NVIDIA driver")
     if family is None:
         from app.install.plans import this_host
         family = this_host().family
+    if maker == "nvidia":
+        own = wanted(family)
+        return Plan(maker, "", blocked="NVIDIA's own OpenCL driver is not installed: " + (
+            f"the Install button installs {own[0]}" if own else "this system has no package that matches the running "
+            "NVIDIA driver; update the system, restart, then check again"))
     if maker == "intel":
         own = [p for p in wanted(family) if p in INTEL_PACKAGES.get(family or "", ())]
         if own and not unseen:
