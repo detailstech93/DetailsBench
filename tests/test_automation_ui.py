@@ -377,3 +377,47 @@ def test_asked_before_the_rest_check_and_a_check_asks_again(qapp, tmp_path, monk
     finish(qapp, panel)
     assert check_dialog.title(seen[0]) == "1 thing to check before the run"
     assert check_dialog.phone_text(seen[0], 1).startswith("⚠ Background load: 5% CPU in use\n→ Close other programs")
+
+
+def test_the_password_comes_before_the_rest_check_and_ends_with_a_cancel(qapp, tmp_path, monkeypatch):
+    """Owner 2026-12-25 (G2 Plus): the password window came after the 30 s rest check, with nobody at the PC."""
+    from app.environment import conditions
+    from app.telemetry import rapl_helper
+    from app.ui.tests_page import RestStopped
+    order = []
+    monkeypatch.setattr(rapl_helper, "needed", lambda: True)
+    monkeypatch.setattr(rapl_helper, "begin", lambda: order.append("password"))
+    monkeypatch.setattr(rapl_helper, "end", lambda force=False: order.append("end"))
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: order.append("check") or {"items": []})
+    panel, _ = make_panel(tmp_path, [workload("tool", "print('SCORE=1')")])
+    panel.telemetry_box.setChecked(True)
+    assert panel.start_plan(tools_ready=True, workloads=panel.workloads)
+    finish(qapp, panel)
+    assert order == ["password", "check", "end"]
+
+    def stopped(**kw):
+        raise RestStopped()
+    order.clear()
+    monkeypatch.setattr(conditions, "timed_check", stopped)
+    assert not panel.start_plan(tools_ready=True, workloads=panel.workloads)
+    assert order == ["password", "end"]                 # nothing runs: nothing reads as root any more
+    order.clear()
+    panel.line_password = True                          # a line of tests and games asked at its start
+    assert not panel.start_plan(tools_ready=True, workloads=panel.workloads)
+    assert order == []
+
+
+def test_a_line_with_games_asks_the_password_once_and_ends_it_with_the_line(monkeypatch):
+    from types import SimpleNamespace
+    import app.ui.run_tests as rt
+    from app.telemetry import rapl_helper
+    order = []
+    monkeypatch.setattr(rapl_helper, "end", lambda force=False: order.append("end"))
+    monkeypatch.setattr("app.frames.admin_helper.end", lambda: None)
+    panel = SimpleNamespace(line_password=False, ask_password=lambda: order.append("password"))
+    w = SimpleNamespace(automation_panel=panel)
+    rt._one_password_for_line(w)
+    rt._one_password_for_line(w)
+    rt._end_helper(w)
+    rt._end_helper(w)
+    assert order == ["password", "end"]

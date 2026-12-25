@@ -1101,6 +1101,7 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
         # ask Windows now, while the owner is here: with a plan test first it was asked only when the first game
         # came, and nobody answered it (2026-11-11: Cyberpunk then RDR2)
         _one_prompt_for_games(window)
+        _one_password_for_line(window)
         if not begin(window, steps[0].prepared, opener, after):
             line[:] = [w for w in line if w not in steps]
             _end_helper(window)
@@ -1211,6 +1212,8 @@ def queue_tests(window, entries: List[TestEntry], licenses=check_licenses, ask=a
             continue
         line.append(Waiting(e, prepared))
         later.append(e.name)
+        if e.source == "workload":
+            _one_password_for_line(window)      # now, while the owner is here
     if later and getattr(window, "line_sessions", None) is None:
         # owner 2026-12-18 (BC-250): one game run, games queued after it: a line like the one started together,
         # one general report at its end (the run going on now joins it when it ends)
@@ -1257,11 +1260,24 @@ def _one_prompt_for_games(window, platform: str = sys.platform) -> str:
     return f"No administrator helper ({why}): each game asks for itself." if why else ""
 
 
+def _one_password_for_line(window):
+    """Linux, tests in a line with games: the password for the CPU's power once, now, not at each test's turn."""
+    panel = getattr(window, "automation_panel", None)
+    if panel is not None and not panel.line_password:
+        panel.line_password = True              # asked once per line, even when declined
+        panel.ask_password()
+
+
 def _end_helper(window=None):
     from app.frames import admin_helper
     admin_helper.end()
     if window is not None:
         window.helper_asked = False
+        panel = getattr(window, "automation_panel", None)
+        if getattr(panel, "line_password", False):
+            from app.telemetry import rapl_helper
+            panel.line_password = False
+            rapl_helper.end()
 
 
 def line_count(window, running: bool) -> Tuple[int, int]:
@@ -1377,6 +1393,8 @@ def start_waiting(window, opener=open_report) -> bool:
             line_next(window, stopped=True)     # owner 2026-12-15: Stop in its rest check ends the line, not one game
             return False
         window.status_label.setText(f"{w.entry.name} (in line) did not start.")
+    if not line and not running(window):
+        _end_helper(window)
     return False
 
 

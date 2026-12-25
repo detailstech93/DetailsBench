@@ -217,6 +217,7 @@ class AutomationPanel(QGroupBox):
         self.output_root = output_root
         self.workloads: list = []
         self.worker: Optional[AutomationWorker] = None
+        self.line_password = False             # a line of tests and games asked for it at its start (run_tests)
         self.last_session_id: Optional[int] = None
         self.last_summary = None
         self.reports: list = []
@@ -361,15 +362,17 @@ class AutomationPanel(QGroupBox):
             return False
         sid = int(data["session_id"])
         self.last_session_id, self.last_summary = sid, None
+        self.ask_permissions([item.workload for item in plan])
         self.plan_profile = None                # a resumed plan takes no queued tests (its counts are not known)
         self._start_worker(sid, plan, float(data.get("cooldown_seconds") or 0),
                            done=done, interrupted=interrupted, stamp=data["stamp"])
         self.status_label.setText(f"Resuming session #{sid}...")
         return True
 
-    def _start_worker(self, sid: int, plan, cooldown: float, **resume):
-        self.plan_workloads = [item.workload for item in plan]
-        if any(getattr(wl, "needs_admin", False) for wl in self.plan_workloads):
+    def ask_permissions(self, workloads):
+        """What the run needs from the system, asked before its 30 s rest check (owner 2026-12-25, G2 Plus: the
+        password came after it, with nobody at the PC any more)."""
+        if any(getattr(wl, "needs_admin", False) for wl in workloads):
             # one UAC prompt now for the whole run, so nobody has to stay at the PC (declined: each such test
             # asks for itself)
             from app.frames import admin_helper
@@ -379,14 +382,31 @@ class AutomationPanel(QGroupBox):
                 self._own_helper = why is None
                 if why:
                     self.status_label.setText(f"No administrator helper ({why}); each test that needs it will ask.")
-        if self.telemetry_box.isChecked():
-            # Linux: CPU package power needs root since the CVE-2020-8694 fix: one password for the whole run
+        if not self.line_password:              # a line asked at its start, for all its tests
+            self.ask_password()
+
+    def ask_password(self):
+        """Linux: CPU package power needs root since the CVE-2020-8694 fix: one password for the whole run."""
+        from app.telemetry import rapl_helper
+        if (self.telemetry_box.isChecked() and rapl_helper.current() is None and not rapl_helper.kept()
+                and rapl_helper.needed()):
+            self.status_label.setText("Asking once for your password to read the CPU's power during this run...")
+            why = rapl_helper.begin()
+            if why:
+                self.status_label.setText(f"CPU package power is not recorded in this run ({why}).")
+
+    def _end_permissions(self):
+        """The run is over, or was cancelled in its rest check: what it asked for ends with it (a line's stays)."""
+        from app.frames import admin_helper
+        if getattr(self, "_own_helper", False):
+            admin_helper.end()
+        self._own_helper = False
+        if not self.line_password:
             from app.telemetry import rapl_helper
-            if rapl_helper.current() is None and not rapl_helper.kept() and rapl_helper.needed():
-                self.status_label.setText("Asking once for your password to read the CPU's power during this run...")
-                why = rapl_helper.begin()
-                if why:
-                    self.status_label.setText(f"CPU package power is not recorded in this run ({why}).")
+            rapl_helper.end()                   # the CPU power reader (Linux)
+
+    def _start_worker(self, sid: int, plan, cooldown: float, **resume):
+        self.plan_workloads = [item.workload for item in plan]
         self.worker = AutomationWorker(self.db, sid, plan, self.output_root, cooldown,
                                        self.screenshot_box.isChecked(),
                                        telemetry_sources.new_sampler if self.telemetry_box.isChecked() else None,
@@ -591,6 +611,8 @@ class AutomationPanel(QGroupBox):
         self.asking = True
         try:
             confirmed = (confirm or self.confirm)(text)
+            if confirmed:
+                self.ask_permissions(workloads)
             now = None
             self.check_timed_out = False          # a new run: its own 4 + 4 minutes when nobody answers
             while confirmed:
@@ -622,6 +644,7 @@ class AutomationPanel(QGroupBox):
         if not confirmed:
             from app.ui.tests_page import rested
             rested(self.window(), False)
+            self._end_permissions()
             self.status_label.setText("Cancelled; nothing was run.")
             return False
         sid = self._create_session(workloads, profile, now)
@@ -808,12 +831,7 @@ class AutomationPanel(QGroupBox):
     @Slot(object)
     def _on_finished(self, summary):
         self.answer_long(False)                 # stopped while it asked: the question goes away
-        from app.frames import admin_helper
-        if getattr(self, "_own_helper", False):
-            admin_helper.end()              # the helper this run started ends with it (a line's own one stays)
-        self._own_helper = False
-        from app.telemetry import rapl_helper
-        rapl_helper.end()                   # the CPU power reader ends with the run (Linux)
+        self._end_permissions()
         self.plan_ended_at = time.monotonic()
         self._set_running(False)
         self.last_summary = summary
