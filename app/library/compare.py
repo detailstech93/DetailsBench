@@ -18,6 +18,7 @@ from app import blender_public
 from app.library import games, view
 from app.library.index import device_name
 from app.library.package import fingerprint_of
+from app.trust import uneven
 from app.stats import CLOSE, MIN_RUNS, REAL, SMALLEST_PERCENT, difference, difference_text, interval_text
 
 LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
@@ -488,7 +489,8 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
             if r.get("runs") == 1 or "low confidence" in (r.get("accuracy") or ""):
                 one_run.append(part["name"])
             if r.get("noisy"):
-                notes.append(f"{part['name']}: noisy (spread over 3%)")
+                why = uneven(r.get("cv_percent"), r.get("runs") or 0, bool(r.get("trust_rule")))
+                notes.append(f"{part['name']}: noisy ({why or 'spread over 3%'})")
             if p.get("old_session"):
                 old.append(part["name"])
         present = [p for p in picked if p]

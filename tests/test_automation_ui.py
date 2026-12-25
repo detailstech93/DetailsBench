@@ -88,6 +88,7 @@ def test_plan_runs_in_new_test_session(qapp, tmp_path):
     assert session["is_test"] and not session["is_manual"]
     manifest = db.get_session_manifest(sid)
     assert manifest["benchmarks"][0]["name"] == "selftest_a"
+    assert manifest["trust_rule"] == "average"         # extra runs can make its average surer (owner 2026-12-25)
     assert panel.status_label.text() == f"Session #{sid} done: 3 completed.\nselftest_a: mean 7.5 points over 2 run(s), CV 0.0%"
     assert not (tmp_path / "runs" / "unfinished_plan.json").exists() and not panel.resume_btn.isVisible()
     assert panel.run_btn.isEnabled() and not panel.stop_btn.isEnabled()

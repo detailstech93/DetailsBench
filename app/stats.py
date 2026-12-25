@@ -162,6 +162,17 @@ def t_critical(df: float) -> float:
     return hi
 
 
+# ---- Is the average sure enough? (vault "Plan - extra runs and the trust rule (2026-12-25)", with its sources) ----
+# The 95 % interval of the average, as Georges et al. 2007 and Hoefler & Belli 2015 stop their runs by. The 5 % is this
+# app's own choice, not theirs.
+AVERAGE_WITHIN = 5.0
+
+
+def average_margin(cv: Optional[float], runs: int) -> Optional[float]:
+    """How far, in % either way, the true average can be from this one (95 %), from the runs' spread; None under 3 runs."""
+    return t_critical(runs - 1) * abs(cv) / math.sqrt(runs) if cv is not None and runs >= MIN_RUNS else None
+
+
 def _logs(values: Optional[Sequence[float]]) -> Optional[list]:
     values = list(values or [])
     return [math.log(v) for v in values] if all(_is_real_number(v) and v > 0 for v in values) else None

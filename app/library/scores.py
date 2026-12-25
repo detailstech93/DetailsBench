@@ -6,7 +6,7 @@ import re
 import statistics
 from typing import Dict, List, Mapping, Optional, Tuple
 
-DIFFER = re.compile(r"(?:.+: )?runs differ [\d.]+%")    # app/trust.py's reason for a spread
+DIFFER = re.compile(r"(?:.+: )?(?:runs differ|average known only to) ±?[\d.]+%")    # app/trust.py's reason for a spread
 FIRST = ("other programs were using", "a frame limit held")     # said before the spread, as app/trust.py does
 STEPS = ("Lowest", "Middle", "Highest")
 
@@ -23,7 +23,7 @@ def split(results: List[Mapping]) -> List[Mapping]:
         r, name = p["result"], p["test"].get("name") or p["test"]["id"]
         cv = r.get("cv_percent")
         out.append(dict(p, test=dict(p["test"], name=f"{name}: {_wanted(p)[0][1]}"),
-                        result=dict(r, trust=_trust(r, cv, cv))))
+                        result=dict(r, trust=_trust(r, r.get("runs") or 0, cv, cv))))
         out += [_one(p, name, label, unit, numbers) for label, unit, numbers in found]
     return out
 
@@ -80,13 +80,16 @@ def _rebuilt(m: Mapping, scale: float) -> dict:
     return dict(out, scores=[], low=_spread(near), high=_spread(far), tiles=[("Lowest", low), ("Highest", high)])
 
 
-def _trust(r: Mapping, low: Optional[float], high: Optional[float]) -> str:
+def _trust(r: Mapping, runs: int, low: Optional[float], high: Optional[float]) -> str:
     """The whole test's verdict without the other scores' spreads, with this one's own (between low and high %)."""
     from app.automation.runner import CV_LIMIT_PERCENT
+    from app.trust import uneven
     head, _, said = (r.get("trust") or "").partition(": ")
     reasons = [x for x in r.get("trust_reasons") or said.split("; ") if x and not DIFFER.fullmatch(x)]
     own = None
-    if (low or 0) > CV_LIMIT_PERCENT:
+    if r.get("trust_rule"):                 # such a result kept every run of every score
+        own = uneven(low, runs, True)
+    elif (low or 0) > CV_LIMIT_PERCENT:
         own = f"runs differ {low:.1f}%" + ("" if low == high else " or more")
     elif (high or 0) > CV_LIMIT_PERCENT:
         own = f"runs may differ up to {high:.1f}%"
@@ -98,7 +101,8 @@ def _trust(r: Mapping, low: Optional[float], high: Optional[float]) -> str:
 
 
 def _one(p: Mapping, name: str, label: str, unit: str, numbers: Dict) -> dict:
-    from app.library.package import NOISY_CV, accuracy
+    from app.library.package import accuracy
+    from app.trust import uneven
     r, test_id, cv = p["result"], f"{p['test']['id']}/{label}", numbers["low"]
     exact = cv == numbers["high"]
     return dict(p, package_id=f"{p['package_id']}/{label}",
@@ -109,6 +113,6 @@ def _one(p: Mapping, name: str, label: str, unit: str, numbers: Dict) -> dict:
                             median=statistics.median(numbers["scores"]) if numbers["scores"] else None,
                             stdev=statistics.stdev(numbers["scores"]) if len(numbers["scores"]) > 1 else None,
                             cv_percent=cv if exact else None, runs=numbers["runs"], scores=numbers["scores"],
-                            tiles=numbers.get("tiles"), noisy=(cv or 0) > NOISY_CV,
+                            tiles=numbers.get("tiles"), noisy=bool(uneven(cv, numbers["runs"], bool(r.get("trust_rule")))),
                             accuracy=accuracy(numbers["runs"], cv if exact else None),
-                            trust=_trust(r, cv, numbers["high"])))
+                            trust=_trust(r, numbers["runs"], cv, numbers["high"])))

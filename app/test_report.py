@@ -18,7 +18,7 @@ from typing import List, Optional
 
 from app import blender_public
 from app.report import BLENDER_TESTS, TEST_PARTS_SHOWN, _emulated, _mtp_badges, esc
-from app.stats import MIN_RUNS, REAL, difference_text
+from app.stats import AVERAGE_WITHIN, MIN_RUNS, REAL, average_margin, difference_text
 
 OWN_LAYOUT_NOT = ()                         # games joined 2026-12-07, stress tests too (app/stress_report.py)
 FONTS = Path(__file__).parent / "assets" / "fonts"
@@ -210,6 +210,8 @@ class _Test:
         self.mean = stats.get("mean") if _num(stats.get("mean")) else None
         self.cv = stats.get("cv_percent") if _num(stats.get("cv_percent")) else None
         self.scores = scores(self.name, self.runs)          # every result of a test that gives several, else []
+        from app.trust import by_average
+        self.average = by_average(export)                   # judged by how sure the average is, else by the spread
         self.spread = max((s["cv"] or 0 for s in self.scores), default=0) if self.scores and self.cv is not None else self.cv
         if any(s["lower"] for s in self.scores):
             self.better = "more tok/s and a shorter time are faster"
@@ -262,7 +264,10 @@ def _header(t: _Test) -> str:
         shown = _shown_items(t)        # owner 2026-12-13: the same count as "PC and conditions" (8 vs 7)
         checks = f" · all {len(shown)} checks OK" if shown else ""
         every = "all scores: " if t.scores else ""
-        why = f"{every}{len(t.done)} runs within {t.spread or 0:.1f}% · nothing else busy{checks}"
+        margin = average_margin(t.spread, len(t.done)) if t.average else None
+        sure = f"{len(t.done)} runs within {t.spread or 0:.1f}%" if margin is None else \
+            f"{len(t.done)} runs, average known to ±{margin:.1f}%"
+        why = f"{every}{sure} · nothing else busy{checks}"
     else:
         why = "; ".join(t.verdict["reasons"][:3])
         if level == "again":            # which program, in which run (app/report_set.busy_runs)
@@ -279,6 +284,9 @@ def _header(t: _Test) -> str:
         facts = _compare_facts(t)
         if t.cv is not None and len(t.done) > 1:
             facts.append(f"<span>Runs differ <b>{t.cv:.1f}%</b></span>")
+            margin = average_margin(t.cv, len(t.done)) if t.average else None
+            if margin is not None:
+                facts.append(f"<span>Average known to <b>±{margin:.1f}%</b></span>")
     else:
         score = '<div class="score none">No result</div>'
     session = t.export.get("session") or {}
@@ -307,8 +315,8 @@ def _header(t: _Test) -> str:
 def _score_cells(t: _Test) -> str:
     """Every result of the test side by side (owner 2026-12-25), each with its own spread and last session; the parts of
     an official total in a second, smaller row."""
-    from app.automation.runner import CV_LIMIT_PERCENT
     from app.stats import difference
+    from app.trust import uneven
     earlier = _earlier_means(t)
     blocked = t.verdict["level"] == "again" or ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable"
     before = {} if blocked or not earlier else earlier[0].get("scores") or {}
@@ -316,7 +324,11 @@ def _score_cells(t: _Test) -> str:
     def cell(s: Mapping) -> str:
         said = []
         if s["cv"] is not None:
-            said.append(f'Runs differ <b{" class=warn" if s["cv"] > CV_LIMIT_PERCENT else ""}>{s["cv"]:.1f}%</b>')
+            n = len(s["values"])
+            warn, margin = " class=warn" if uneven(s["cv"], n, t.average) else "", average_margin(s["cv"], n)
+            said.append(f'Runs differ <b{"" if t.average else warn}>{s["cv"]:.1f}%</b>')
+            if t.average and margin is not None:
+                said.append(f'Average known to <b{warn}>±{margin:.1f}%</b>')
         old = before.get(s["label"])
         if old:
             last = statistics.mean(old)
@@ -474,8 +486,15 @@ def _why(t: _Test) -> str:
     return '<h2>Why this result</h2><div class="card">' + "".join(lines) + "</div>"
 
 
-def _spread_tile(cv: float) -> str:
+def _spread_tile(cv: float, runs: int, average: bool) -> str:
     from app.automation.runner import CV_LIMIT_PERCENT
+    margin = average_margin(cv, runs) if average else None
+    if average:
+        if margin is None:                          # under 3 runs: nothing to hold against the limit
+            return f'<div class="tile"><div class="k">Runs differ</div><div class="v">{cv:.1f}%</div></div>'
+        ok = margin <= AVERAGE_WITHIN
+        return (f'<div class="tile spread{"" if ok else " over"}"><div class="k">Average known to</div><div class="v">'
+                f'±{margin:.1f}%</div><div class="k">{"OK up to" if ok else "over"} ±{AVERAGE_WITHIN:g}%</div></div>')
     ok = cv <= CV_LIMIT_PERCENT
     return (f'<div class="tile spread{"" if ok else " over"}"><div class="k">Runs differ</div>'
             f'<div class="v">{cv:.1f}%</div><div class="k">{"OK up to" if ok else "over"} {CV_LIMIT_PERCENT:g}%</div></div>')
@@ -513,7 +532,7 @@ def run_tiles(t: _Test) -> str:
                          f'{"stopped" if stop else "failed"}</div>'
                          f'<div class="k">{esc(failure_reason(r.get("note") or r.get("status")))}</div></div>')
     if t.cv is not None and len(t.done) > 1:
-        tiles.append(_spread_tile(t.cv))
+        tiles.append(_spread_tile(t.cv, len(t.done), t.average))
     for x in (key_numbers(t.export, t.name).split(" · ") if t.done and t.kind != "ai" and not t.scores else []):   # AI: its own section
         m = re.match(r"^(.*?)\s([\d,.]+)\s*(.*)$", x)
         if m:
@@ -529,7 +548,7 @@ def run_tiles(t: _Test) -> str:
                           f'</div><div class="k">{_than(faster_percent(v, s["mean"], s["lower"])) if len(s["values"]) > 1 else "&nbsp;"}'
                           "</div></div>" for r, v in s["values"])
             if s["cv"] is not None:
-                row += _spread_tile(s["cv"])
+                row += _spread_tile(s["cv"], len(s["values"]), t.average)
             out += _score_block(s["label"], row, s["mean"], s["unit"])
     elif t.mean is not None:
         out += f'<p class="line">Average <b class="mono">{esc(number(t.mean, t.unit))}</b></p>'

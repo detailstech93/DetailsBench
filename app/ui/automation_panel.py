@@ -31,7 +31,8 @@ from PySide6.QtWidgets import (
 from app.all_workloads import load_workloads
 from app.automation.plan_text import plan_overview
 from app.automation import journal as plan_journal
-from app.automation.runner import (CV_LIMIT_PERCENT, AutomationRunner, PlanItem, RunSummary, averages_text,
+from app.stats import AVERAGE_WITHIN
+from app.automation.runner import (AutomationRunner, PlanItem, RunSummary, averages_text,
                                    plan_averages)
 from app.short_text import first_sentences, with_details
 from app.telemetry import sources as telemetry_sources
@@ -516,7 +517,7 @@ class AutomationPanel(QGroupBox):
                 for wl in workloads]
 
     def _create_session(self, workloads, profile, conditions: Optional[dict] = None) -> int:
-        from app.manifest import build_manifest, git_commit
+        from app.manifest import TRUST_RULE, build_manifest, git_commit
         name = f"Automated {datetime.now().strftime('%Y-%m-%d %H:%M')}"
         is_test = all(wl.is_test for wl in workloads)
         sid = self.db.create_session(name, "Automated command-line runs", is_test=is_test, is_manual=False)
@@ -524,7 +525,7 @@ class AutomationPanel(QGroupBox):
             {"id": sid, "name": name, "is_test": is_test, "is_manual": False},
             run_settings=profile.settings(), environment=self.get_environment(),
             benchmarks_used=self._benchmarks_used(workloads),
-            commit=git_commit(), conditions=conditions)
+            commit=git_commit(), conditions=conditions, trust_rule=TRUST_RULE)
         try:
             self.db.save_session_manifest(sid, manifest)
         except Exception:
@@ -578,8 +579,8 @@ class AutomationPanel(QGroupBox):
         details = (info["text"] + f"\n\nRun settings from profile {profile.name!r}. A new session is created. "
                 f"Emergency stop: the red button or {STOP_SHORTCUT}.")
         details += ("\n\nA run that fails is stored as failed and run once more."
-                 + (f" When the scores of a test vary more than {CV_LIMIT_PERCENT:g}%, up to {extra_runs} extra "
-                    "run(s) are added." if extra_runs and any(p.max_extra_runs for p in plan) else ""))
+                 + (f" Up to {extra_runs} extra run(s) are added until the average of every score is known to "
+                    f"±{AVERAGE_WITHIN:g}%." if extra_runs and any(p.max_extra_runs for p in plan) else ""))
         warnings = [wl.warning for wl in workloads if getattr(wl, "warning", None)]
         if warnings:
             details += "\n\nWARNING: " + "\n".join(warnings)

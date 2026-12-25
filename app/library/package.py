@@ -19,7 +19,7 @@ from app import blender_public
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
 from app.report_set import scores as each_score
-from app.trust import power, verdict
+from app.trust import by_average, power, uneven, verdict
 
 FORMAT = "detailsbench.library.package"
 FORMAT_VERSION = 1
@@ -28,7 +28,6 @@ FORMAT_VERSION = 1
 # becomes median, another unit) does READABLE_BY go up: an older app then leaves those packages out and says how
 # many need a newer app, instead of comparing numbers that do not mean the same.
 READABLE_BY = 1
-NOISY_CV = 3.0                  # spread above this gets a warning (plan: "CV over 3% gets a warning")
 
 
 def accuracy(n: int, cv: Optional[float]) -> str:
@@ -278,7 +277,8 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "trust": judged["text"], "trust_reasons": judged["reasons"],
                        "power": power(export, test_id)["source"],          # battery / charger / mixed
                        "power_mode": power(export, test_id)["mode"],       # Balanced... / changed / None
-                       "noisy": cv is not None and cv > NOISY_CV,
+                       "trust_rule": (export.get("manifest") or {}).get("trust_rule"),
+                       "noisy": bool(uneven(cv, len(measured), by_average(export))),
                        "scores": [r["score"] for r in measured],
                        "measured_at": [r.get("timestamp") for r in measured],
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},

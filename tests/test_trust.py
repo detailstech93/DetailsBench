@@ -136,3 +136,24 @@ def test_a_game_held_by_a_frame_limit_is_said():
         assert verdict(e, "t")["level"] == TRUSTED
         page = render_test_report(e)
         assert "frame limit" not in page and "GPU: at its power limit (166 W)" in page
+
+
+def test_a_new_session_is_judged_by_how_sure_its_average_is_an_old_one_by_its_spread():
+    """Vault plan 2026-12-25: 3 runs pass up to 2.0 % spread, 4 up to 3.1 %, 5 up to 4.0 %."""
+    def said(n, cv, new=True):
+        e = export([run(i) for i in range(1, n + 1)], cv=cv)
+        if new:
+            e["manifest"]["trust_rule"] = "average"
+        return verdict(e, "t")["text"]
+    assert [said(3, 2.0), said(4, 3.1), said(5, 4.0)] == ["Trusted"] * 3
+    assert said(3, 2.5) == "Use with care: average known only to ±6.2%"
+    assert said(5, 4.5) == "Use with care: average known only to ±5.6%"
+    assert said(3, 2.5, new=False) == "Trusted" and said(5, 3.5, new=False) == "Use with care: runs differ 3.5%"
+    assert said(2, 0.1) == "Use with care: 2 runs only"
+
+
+def test_the_runs_tile_shows_the_rule_its_session_was_judged_by():
+    from app.test_report import _spread_tile
+    assert "±1.2%" in _spread_tile(0.5, 3, True) and "OK up to ±5%" in _spread_tile(0.5, 3, True)
+    assert "over ±5%" in _spread_tile(7.2, 3, True) and "OK up to" not in _spread_tile(0.5, 2, True)
+    assert "OK up to 3%" in _spread_tile(0.5, 3, False)

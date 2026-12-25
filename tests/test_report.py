@@ -162,7 +162,7 @@ def test_runs_that_differ_more_than_the_limit_are_marked_uneven():
     def html(cv):
         return render_session_report({"summaries": {"bench": {"included": 3, "excluded": {}, "mixed_sources": False,
                                                               "stats": {"count": 3, "mean": 100, "cv_percent": cv}}}})
-    assert "uneven: the runs differ more than 3%" in html(4.2)
+    assert "uneven: runs differ 4.2%" in html(4.2)
     assert 'class="uneven"' not in html(2.9) and 'class="uneven"' not in html(None)
 
 

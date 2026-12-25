@@ -7,7 +7,7 @@ from typing import List, Mapping, Tuple
 
 from app.automation.runner import CV_LIMIT_PERCENT
 from app.report import _note_parts, esc
-from app.stats import MIN_RUNS, SMALLEST_PERCENT
+from app.stats import AVERAGE_WITHIN, MIN_RUNS, SMALLEST_PERCENT
 
 Row = Tuple[str, str]
 
@@ -30,9 +30,11 @@ def _changes(kinds) -> Row:
     return "Can change it", ANY + (f", {more}" if more else "")
 
 
-def _judged() -> List[Row]:
-    return [("Trusted means", f"{MIN_RUNS} or more runs that differ {CV_LIMIT_PERCENT:g}% or less (standard deviation), "
-                              "the PC check OK, other programs quiet, not slowed by heat"),
+def _judged(average: bool) -> List[Row]:
+    sure = (f"{MIN_RUNS} or more runs whose average is known to ±{AVERAGE_WITHIN:g}% (95% confidence; the "
+            f"{AVERAGE_WITHIN:g}% is this app's choice), " if average else
+            f"{MIN_RUNS} or more runs that differ {CV_LIMIT_PERCENT:g}% or less (standard deviation), ")
+    return [("Trusted means", sure + "the PC check OK, other programs quiet, not slowed by heat"),
             ("Real difference", f"the gap between two averages is over {SMALLEST_PERCENT:g}% with 95% confidence, "
                                 f"from {MIN_RUNS} or more runs on each side")]
 
@@ -72,7 +74,9 @@ def rows_of(t) -> List[Row]:
     rows.append(("Warm-up", f"{len(t.warmups)} run{'s' if len(t.warmups) > 1 else ''} first, not counted"
                  if t.warmups else "none"))
     if extra:
-        rows.append(("Extra runs", f"{extra} added, because the runs differed over {CV_LIMIT_PERCENT:g}%"))
+        rows.append(("Extra runs", f"{extra} added, because " + (
+            f"the average was not known to ±{AVERAGE_WITHIN:g}%" if t.average else
+            f"the runs differed over {CV_LIMIT_PERCENT:g}%")))
     if again:
         rows.append(("Failed runs", f"{again} run once more; a failed run is never counted"))
     rows += [("Left out", str(r.get("note"))) for r in t.measured if r.get("status") == "skipped" and r.get("note")]
@@ -90,7 +94,7 @@ def rows_of(t) -> List[Row]:
     if t.playable:
         from app import playable
         rows += playable.rows()
-    return rows + _judged() + [_changes([t.kind])]
+    return rows + _judged(t.average) + [_changes([t.kind])]
 
 
 def _stress_rows(t) -> List[Row]:
@@ -120,7 +124,7 @@ def _idle_rows(t) -> List[Row]:
             ("Counted runs", f"{n} of {MINUTES} minutes, the result is their average" if n else "none finished")]
     rows += [(key, said) for key, sep, said in notes if sep]
     rows.append(("Graphics card", "not read during the test: reading it can keep it awake"))
-    return rows + _watched(t.done) + _judged() + [
+    return rows + _watched(t.done) + _judged(t.average) + [
         ("Can change it", "screen brightness, connected devices, network, power mode, other programs, room temperature"),
         ("Method after", "SPEC Power and Performance Methodology 2.3, section 3.2 (active idle)")]
 
@@ -130,7 +134,7 @@ def summary_rows(tests) -> List[Row]:
     kinds = list(dict.fromkeys(t.kind for t in tests if t.kind != "stress"))
     if not kinds:
         return [("Stress tests", "one long run each; what stable or pass means is in each test's own report")]
-    return [("Result", "the average of the counted runs; warm-up and failed runs are left out")] + _judged() + \
+    return [("Result", "the average of the counted runs; warm-up and failed runs are left out")] + _judged(all(t.average for t in tests)) + \
         [_changes(kinds), ("More", "each test's own report says how that test was measured")]
 
 

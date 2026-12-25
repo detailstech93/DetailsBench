@@ -12,9 +12,9 @@ Reliability (ReBench's ideas, owner 2026-10-19), both only when the plan item as
 - retries: a measured run that ends "failed" or "timed_out" is stored as it is (never hidden) and then run once
   more with the same run number, its note starting "Retry after a failed try". Not for warmups, "could not start"
   (the program is missing: a second try ends the same), "invalid", "skipped" or "cancelled".
-- max_extra_runs: when an item's measured runs are done and their scores vary more than CV_LIMIT_PERCENT (at least
-  3 scores), one more measured run is added, again until the spread is below the limit or the extra runs are used
-  up. Each one's note says why.
+- max_extra_runs: when an item's measured runs are done (at least 3) and the average of any of its scores is not known to
+  +-AVERAGE_WITHIN % (app/stats.average_margin), one more measured run is added, again until it is or the extra runs are
+  used up. Each one's note says why.
 
 Screen (overnight run, 2026-10-20): the whole run holds keep_awake() (app/automation/awake.py) so the screen does
 not go off and lock; a workload with needs_desktop (it draws on the screen or needs its window in front) is not
@@ -44,6 +44,7 @@ from app.automation import awake
 from app.automation.diagnostics import write_snapshot
 from app.automation.journal import INTERRUPTED_ERROR
 from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.stats import AVERAGE_WITHIN
 
 
 @dataclass
@@ -105,10 +106,15 @@ def should_retry(result: WorkloadResult) -> bool:
             and not any(str(result.error or "").startswith(e) for e in NO_RETRY_ERRORS))
 
 
-def spread_percent(scores: List[float]) -> Optional[float]:
-    """Coefficient of variation in percent (sample standard deviation / mean), or None below 3 scores."""
-    from app.stats import compute_stats
-    return compute_stats(scores)["cv_percent"] if len(scores) >= 3 else None
+def least_sure(name: str, results: List[WorkloadResult]) -> Tuple[str, float]:
+    """(label, margin %) of the least sure average among a test's results (app/stats.average_margin); 0 under 3 runs."""
+    from app.report_set import scores
+    from app.stats import average_margin, compute_stats
+    runs = [{"status": "completed", "score": r.score, "unit": r.unit,
+             "metrics": {k: {"value": v[0], "unit": v[1]} for k, v in (r.metrics or {}).items()}} for r in results]
+    found = [(s["label"], s["cv"], len(s["values"])) for s in scores(name, runs)] or \
+        [("", compute_stats([r.score for r in results])["cv_percent"], len(results))]
+    return max(((label, average_margin(cv, n) or 0.0) for label, cv, n in found), key=lambda x: x[1])
 
 
 @dataclass
@@ -342,7 +348,7 @@ class AutomationRunner:
         return target
 
     def _skip_note(self, summary: "RunSummary", item: "PlanItem") -> str:
-        done = len(self._scores(summary, item.workload.id))
+        done = len(self._counted(summary, item.workload.id))
         return (f"{SKIPPED_BY_USER} after {done} of {item.repetitions} runs" if done
                 else f"{SKIPPED_BY_USER} before any result")
 
@@ -511,8 +517,8 @@ class AutomationRunner:
             self.journal.finish()           # ended normally or stopped by the user: nothing to resume
         return summary
 
-    def _scores(self, summary: RunSummary, wid: str) -> List[float]:
-        return [r.result.score for r in summary.records if r.workload_id == wid and not r.is_warmup
+    def _counted(self, summary: RunSummary, wid: str) -> List[WorkloadResult]:
+        return [r.result for r in summary.records if r.workload_id == wid and not r.is_warmup
                 and r.result.status == "completed" and r.result.score is not None]
 
     def _run_schedule(self, summary: RunSummary, schedule: list, stamp: str) -> RunSummary:
@@ -697,15 +703,15 @@ class AutomationRunner:
                 continue
             later = any(s[0] is item for s in schedule[position + 1:])
             if not later and extra.get(wl.id, 0) < item.max_extra_runs:
-                cv = spread_percent(self._scores(summary, wl.id))
-                if cv is not None and cv > CV_LIMIT_PERCENT:
+                label, margin = least_sure(wl.id, self._counted(summary, wl.id))
+                if margin > AVERAGE_WITHIN:
+                    known = f"{label + ': ' if label else ''}average known only to ±{margin:.1f}%"
                     extra[wl.id] = extra.get(wl.id, 0) + 1
                     nxt = max(r.run_index for r in summary.records if r.workload_id == wl.id and not r.is_warmup) + 1
                     schedule.insert(position + 1, (item, nxt, False,
-                                                   f"Extra run: the scores varied {cv:.1f}% (above "
-                                                   f"{CV_LIMIT_PERCENT:g}%), extra run {extra[wl.id]} of "
-                                                   f"{item.max_extra_runs}"))
-                    self.on_progress(f"{wl.display_name}: scores vary {cv:.1f}%; one more run")
+                                                   f"Extra run: {known} (limit ±{AVERAGE_WITHIN:g}%), extra run "
+                                                   f"{extra[wl.id]} of {item.max_extra_runs}"))
+                    self.on_progress(f"{wl.display_name}: {known}; one more run")
         return summary
 
 

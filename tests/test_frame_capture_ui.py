@@ -125,6 +125,7 @@ def test_capture_stores_fps_and_low(qapp, panel):
     assert len(calls) == 2 and "1% low 25.0" in p.status_label.text()
     manifest = db.get_session_manifest(p.last_session_id)
     assert manifest["benchmarks"][0]["version"] == "2.3.0"
+    assert not manifest["trust_rule"]                  # a game's runs are fixed: judged by their spread, 3 %
 
 
 def test_declined_uac_cancels_the_rest(qapp, panel):
@@ -583,6 +584,7 @@ def test_forced_settings_are_applied_checked_and_recorded(qapp, panel):
     assert "steam://run/1091500//--launcher-skip -skipStartScreen/ is opened" in p.asked[0]
     assert fake.log == ["apply", "finish"]
     sid = db.get_sessions(include_test=True)[0]["id"]
+    assert not db.get_session_manifest(sid)["trust_rule"]
     gs = db.get_session_manifest(sid)["run_settings"]["game_settings"]
     assert gs["requested"] == {"ray_tracing": False, "dlss_mode": "Quality"} and gs["verified"] is True
     assert all(r["status"] == "completed" for r in db.get_runs(session_id=sid, include_test=True))

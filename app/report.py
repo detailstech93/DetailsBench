@@ -105,13 +105,11 @@ def _format_percent(value: Any) -> str:
     return formatted + " %"
 
 
-def _cv_text(cv) -> str:
+def _cv_text(cv, runs: int = 0, average: bool = False) -> str:
     """The spread, with a word when the runs differ more than the limit (their average is less sure)."""
-    from app.automation.runner import CV_LIMIT_PERCENT
-    text = _format_percent(cv)
-    if isinstance(cv, (int, float)) and not isinstance(cv, bool) and cv > CV_LIMIT_PERCENT:
-        text += f' <span class="uneven">uneven: the runs differ more than {CV_LIMIT_PERCENT:g}%</span>'
-    return text
+    from app.trust import uneven
+    why = "" if isinstance(cv, bool) else uneven(cv, runs, average)
+    return _format_percent(cv) + (f' <span class="uneven">uneven: {why}</span>' if why else "")
 
 
 def _format_excluded(value: Any) -> str:
@@ -1313,7 +1311,7 @@ def _tiles_section(export: Mapping, heading: str, tests, explanation: str, readi
         if retried:
             details["Run again after a failure"] = f"{retried} (the failed tries are in the runs table, not in the score)"
         if extra:
-            details["Extra runs"] = f"{extra} (the scores varied a lot, so more runs were added)"
+            details["Extra runs"] = f"{extra} (the average was not sure enough, so more runs were added)"
         if ai:
             details = _ai_settings(details, _mapping(metrics.get(name)) or {})
         model = model_memory_text(_mapping(metrics.get(name)) or {})
@@ -1482,6 +1480,7 @@ def _run_lines(export: Mapping, name: Any) -> list:
 def _summary_section(export: Mapping) -> str:
     """One card per benchmark, readable on a phone: each run on its own line, then the average (mean) and the
     other numbers under it."""
+    from app.trust import by_average
     emulated = _emulated(export)
     summaries = _mapping(export.get("summaries"))
     if summaries is None or not summaries:
@@ -1518,7 +1517,8 @@ def _summary_section(export: Mapping) -> str:
                    + (unit if mean != "-" else "") + "</td></tr>")
         numbers = [("Median", _format_number(stats.get("median"))), ("Min", _format_number(stats.get("min"))),
                    ("Max", _format_number(stats.get("max"))), ("Std dev", _format_number(stats.get("stdev"))),
-                   ("CV %", _cv_text(stats.get("cv_percent"))), ("Runs used", runs_used),
+                   ("CV %", _cv_text(stats.get("cv_percent"), stats.get("count") or 0,
+                                    by_average(export))), ("Runs used", runs_used),
                    ("Excluded", _format_excluded(data.get("excluded")))]
         stat_rows = "".join(f"<tr><th>{k}</th><td>{v}</td></tr>" for k, v in numbers)
         cards.append(

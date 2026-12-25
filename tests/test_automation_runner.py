@@ -177,8 +177,8 @@ def test_uneven_scores_get_extra_runs_until_even_or_used_up(db, tmp_path):
                      tmp_path / "out", on_progress=progress.append).run()
     runs = database.get_runs(sid, "tool_a", include_test=True)
     assert [r["run_index"] for r in runs] == [1, 2, 3, 4, 5]        # 2 extra runs, the 6th score is never asked
-    assert runs[3]["note"].startswith("Extra run: the scores varied 15.7% (above 3%), extra run 1 of 2")
-    assert runs[4]["note"].startswith("Extra run: the scores varied 14.0%")
+    assert runs[3]["note"].startswith("Extra run: average known only to ±39.1% (limit ±5%), extra run 1 of 2")
+    assert runs[4]["note"].startswith("Extra run: average known only to ±22.")
     assert len(wl.results) == 1 and len(other.contexts) == 1         # then the next test as planned
     even = Scripted("tool_c", [ok(100.0), ok(101.0), ok(100.0)])
     AutomationRunner(database, sid, [PlanItem(even, repetitions=3, warmup_runs=0, max_extra_runs=2)],
@@ -532,3 +532,18 @@ def test_a_game_that_cannot_start_as_asked_is_tried_once(db, tmp_path, why):
     AutomationRunner(database, sid, [PlanItem(wl, repetitions=3, warmup_runs=1, retries=1),
                                      PlanItem(after, repetitions=1, warmup_runs=0)], tmp_path / "o").run()
     assert len(wl.contexts) == 1 and len(after.contexts) == 1
+
+
+def test_an_extra_run_when_a_score_besides_the_main_one_is_not_sure(db, tmp_path):
+    """Owner 2026-12-25: DiskSpd's 4K read counts as much as its sequential read, and more runs make it surer."""
+    database, sid = db
+
+    def disk(read4k):
+        return WorkloadResult("completed", score=6750.0, unit="MiB/s",
+                              metrics={"rnd4k_q32t1_read_iops": (read4k, "IOPS")})
+    wl = Scripted("diskspd", [disk(100.0), disk(104.0), disk(106.0), disk(103.0), disk(103.0)])
+    AutomationRunner(database, sid, [PlanItem(wl, repetitions=3, warmup_runs=0, max_extra_runs=2)],
+                     tmp_path / "out").run()
+    runs = database.get_runs(sid, "diskspd", include_test=True)
+    assert [r["run_index"] for r in runs] == [1, 2, 3, 4]           # known to 7.3 %, then to 3.8 %: enough
+    assert runs[3]["note"].startswith("Extra run: 4K read: average known only to ±7.3% (limit ±5%), extra run 1 of 2")

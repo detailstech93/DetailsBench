@@ -1,9 +1,9 @@
 """One trust line per test (owner's plan 4.2, 2026-12-03): every check the app already makes, joined into one verdict,
 the worst first, with at most three short reasons.
 
-- Trusted: 3+ measured runs done, spread within the limit, no Run again, every rest-check row OK (a busy rest before the
+- Trusted: 3+ measured runs done, the average sure enough (uneven() below), no Run again, every rest-check row OK (a busy rest before the
   runs is forgiven when the runs themselves were measured quiet), not slowed by heat.
-- Use with care: runs of any of its results differ over the limit; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
+- Use with care: the average of any of its results is not sure enough; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
   ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on; a game held by a frame
   limit (the score is the limit, not the PC).
@@ -85,9 +85,26 @@ def power_html(text: str) -> str:
     return pattern.sub(lambda m: f'<b style="color:{colors[m.group(1)]}">{m.group(1)}</b>', html.escape(text))
 
 
+def by_average(export: Mapping) -> bool:
+    """Judged by how sure the average is (owner 2026-12-25). An older session keeps the rule of its day, and
+    a game goes by its spread: its runs are fixed, so the average rule would only be a tighter limit, not a surer one."""
+    return bool((export.get("manifest") or {}).get("trust_rule"))
+
+
+def uneven(cv, runs: int, average: bool) -> str:
+    """Why the runs of one result are too uneven to trust their average, or ""."""
+    from app.automation.runner import CV_LIMIT_PERCENT
+    from app.stats import AVERAGE_WITHIN, average_margin
+    if not isinstance(cv, (int, float)):
+        return ""
+    if average:
+        margin = average_margin(cv, runs)           # None under 3 runs: "2 runs only" says it
+        return f"average known only to ±{margin:.1f}%" if margin is not None and margin > AVERAGE_WITHIN else ""
+    return f"runs differ {cv:.1f}%" if cv > CV_LIMIT_PERCENT else ""
+
+
 def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
-    from app.automation.runner import CV_LIMIT_PERCENT
     from app.report import TEST_PARTS_SHOWN, _emulated
     from app.report_set import busy_runs, busy_what, scores, skipped_note
     runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
@@ -110,10 +127,11 @@ def verdict(export: Mapping, name: str) -> dict:
         reasons.append(f"a frame limit held it at {limit:.0f} FPS")
     cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")
     several = scores(name, runs)         # owner 2026-12-25: each of its results is judged, not only the main one
+    average = by_average(export)
     if several:
-        reasons += [f"{s['label']}: runs differ {s['cv']:.1f}%" for s in several if (s["cv"] or 0) > CV_LIMIT_PERCENT]
-    elif isinstance(cv, (int, float)) and cv > CV_LIMIT_PERCENT:
-        reasons.append(f"runs differ {cv:.1f}%")
+        reasons += [f"{s['label']}: {why}" for s in several for why in [uneven(s["cv"], len(s["values"]), average)] if why]
+    elif uneven(cv, len(done), average):
+        reasons.append(uneven(cv, len(done), average))
     if len(done) < 3 and not name.startswith(ONE_RUN_BY_DESIGN):
         reasons.append(f"{len(done)} run{'s' if len(done) > 1 else ''} only")
     # a run stopped with Stop is no failure (owner 2026-12-15, BC-250: the second extra run, stopped, read "1 run failed")

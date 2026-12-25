@@ -549,10 +549,10 @@ class RunTestsDialog(QDialog):
         form.addRow("Measured runs of each test:", self.repetitions)
         form.addRow("Warm-up runs (not counted):", self.warmup)
         form.addRow("Pause between runs:", self.cooldown)
-        from app.automation.runner import CV_LIMIT_PERCENT
+        from app.stats import AVERAGE_WITHIN
         from app.ui.automation_panel import EXTRA_RUNS
-        self.extra_runs = QCheckBox(f"Up to {EXTRA_RUNS} more runs when the scores vary more than "
-                                    f"{CV_LIMIT_PERCENT:g}%")
+        self.extra_runs = QCheckBox(f"Up to {EXTRA_RUNS} more runs until the average is known to "
+                                    f"±{AVERAGE_WITHIN:g}%")
         self.extra_runs.setChecked(True if saved is None else saved.get("extra_runs", 0) > 0)
         self.extra_runs_count = EXTRA_RUNS
         options.addWidget(self.extra_runs)

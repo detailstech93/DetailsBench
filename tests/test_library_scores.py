@@ -165,3 +165,15 @@ def test_a_geekbench_ai_score_is_not_judged_by_the_other_two(tmp_path):
     whole, _ = _each_score(export)
     text = {k: trust.verdict(whole, f"geekbench_ai_cpu_onnx_{k}")["text"] for k in ("quantized", "half")}
     assert "runs differ" not in text["quantized"] and "runs differ 47.1%" in text["half"]
+
+
+def test_a_result_judged_by_its_average_keeps_that_rule_on_every_line():
+    p = disk("Use with care: 4K read: average known only to ±17.7%; typed score", main=(100, 102, 105))
+    p["result"].update(trust_rule="average", each={"Sequential write": [100, 100, 101], "4K write": [100, 102, 105],
+                                                   "4K read": [182843, 207951, 207105]},
+                       trust_reasons=["4K read: average known only to ±17.7%", "typed score"])
+    assert trust_of(split([p])) == {
+        "Sequential read": "Use with care: average known only to ±6.1%; typed score",      # they differ 2.5 % only
+        "Sequential write": "Use with care: typed score",
+        "4K read": "Use with care: average known only to ±17.8%; typed score",
+        "4K write": "Use with care: average known only to ±6.1%; typed score"}

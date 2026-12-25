@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFrame, QGridLayo
 
 from app.blender_public import HIGH, LOW, said as public_said
 from app.library.compare import IDLE_POWER, with_word
-from app.stats import difference_text, interval_text
+from app.stats import MIN_RUNS, average_margin, difference_text, interval_text
 from app.ui import look
 
 logger = logging.getLogger(__name__)
@@ -73,7 +73,7 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
                 t = _Test(one_test(export, name))
                 tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
                               "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"],
-                              "scores": [float(r["score"]) for r in t.done], "cv": t.spread,
+                              "scores": [float(r["score"]) for r in t.done], "cv": t.spread, "average": t.average,
                               "warmups": len(t.warmups), "playable": t.playable or _kept(export, name, t)})
                 kind = KIND.get(t.kind.lower(), t.kind[:1].upper() + t.kind[1:])
                 if kind and kind not in kinds:
@@ -104,7 +104,7 @@ def runs_stamp(db):
         return None
 
 
-def plain_words(scores: List[float], cv: Optional[float]) -> str:
+def plain_words(scores: List[float], cv: Optional[float], average: bool = False) -> str:
     """One sentence anyone understands: how often it ran and whether the runs agree."""
     if not scores:
         return "No run gave a score."
@@ -112,6 +112,11 @@ def plain_words(scores: List[float], cv: Optional[float]) -> str:
         return "It ran once. Run it again to be sure of the number."
     if cv is None:
         return f"It ran {len(scores)} times."
+    from app.trust import uneven
+    if average and len(scores) >= MIN_RUNS:
+        known = f"its average is known to ±{average_margin(cv, len(scores)):.1f}%"
+        return f"It ran {len(scores)} times and {known}" + (
+            ": use the number with care." if uneven(cv, len(scores), True) else ".")
     if cv <= 3:
         return f"It ran {len(scores)} times and the runs agree: they differ by {cv:.1f}%."
     return f"It ran {len(scores)} times and the runs differ by {cv:.1f}%: use the number with care."
@@ -171,7 +176,7 @@ class ResultDialog(QDialog):
                     box.addWidget(PublicBar(f["at"]))
                 text = public_said(f)
                 box.addWidget(_label(f"{text[0].upper()}{text[1:]}. Blender Open Data, {f['date']}.", "sub"))
-            words = plain_words(r.get("scores") or [], r.get("cv")) if r.get("scores") or not r.get("tiles") else \
+            words = plain_words(r.get("scores") or [], r.get("cv"), r.get("average")) if r.get("scores") or not r.get("tiles") else \
                 f"It ran {r['runs']} times. Only the lowest and the highest run were kept."
             if r.get("warmups"):
                 words += f" {r['warmups']} warm-up run{'s' if r['warmups'] != 1 else ''} came first and "                          f"{'are' if r['warmups'] != 1 else 'is'} not counted."
@@ -791,7 +796,7 @@ class ResultsPage(QWidget):
                               "word": res.get("trust") or "", "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
                               "tiles": res.get("tiles"), "runs": res.get("runs"),
-                              "cv": res.get("cv_percent")})
+                              "cv": res.get("cv_percent"), "average": bool(res.get("trust_rule"))})
             for w in (title, value):
                 w.setCursor(Qt.PointingHandCursor)
                 w.mousePressEvent = lambda _e, t=f"{test} · {part['name']}", x=shown: self.show_dialog(
