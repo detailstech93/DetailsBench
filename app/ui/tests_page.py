@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHea
                                QPushButton, QScrollArea, QSizePolicy,
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
+from app.database import current_sql
 from app.catalog import ASSISTED, AUTOMATIC, GROUPS, INSTALLED, MISSING, TYPED_GROUP, TestEntry, counts, minutes_text
 
 SCANNING_TEXT = "Scanning this PC for tests and programs... Tests can start when the scan ends."
@@ -78,12 +79,13 @@ def last_result(db, test_id: str, app_id: Optional[str] = None,
         cur.execute("SELECT session_id, benchmark_name, note FROM results WHERE (benchmark_name = ? OR "
                     "(? IS NOT NULL AND benchmark_name LIKE 'frames_%' AND note LIKE ?)) AND passed = 1 AND "
                     "score IS NOT NULL AND COALESCE(is_warmup, 0) = 0 AND COALESCE(is_test, 0) = 0 "
-                    "ORDER BY id DESC", (test_id, like, like))
+                    f"AND {current_sql()} ORDER BY id DESC", (test_id, like, like))
         row = next((r for r in cur.fetchall() if wanted is None or forced_matches(r[2], wanted)), None)
         if not row:
             return None
         cur.execute("SELECT AVG(score), MAX(unit), MAX(timestamp) FROM results WHERE session_id = ? AND "
-                    "benchmark_name = ? AND passed = 1 AND score IS NOT NULL AND COALESCE(is_warmup, 0) = 0",
+                    "benchmark_name = ? AND passed = 1 AND score IS NOT NULL AND COALESCE(is_warmup, 0) = 0 "
+                    f"AND {current_sql()}",
                     (row[0], row[1]))
         mean, unit, when = cur.fetchone()
     except Exception:                       # no database (or an older one): no result shown
@@ -957,11 +959,14 @@ class TestsPage(QWidget):
 
     def offer_record(self, text: str, record: Callable[[], object],
                      after: Optional[Callable[[bool], object]] = None):
-        """A manual test was started: the bar waits, the score is typed in when it ends. after(stopped): once
-        the scores are typed (or Stop pressed), e.g. the next test in line."""
+        """A manual test was started: the bar waits, the score is typed in when it ends (record() gives False when it
+        was not: the bar keeps waiting). after(stopped): once the scores are typed, or Skip or Stop is pressed, e.g.
+        the next test in line."""
         self.record_fn, self.after_manual = record, after
         self.record_btn.setVisible(True)
-        self.watch(lambda: RunState(True, 0, None, text), lambda: self._end_manual(stopped=True))
+        self.watch(lambda: RunState(True, 0, None, text), lambda: self._end_manual(stopped=True),
+                   self._end_manual)
+        self.skip_btn.setToolTip("Goes on without the scores.")
 
     def offer_report(self, open_report: Callable[[], object]):
         """The run's report is written: a button opens it again (the browser may have opened behind)."""
@@ -978,7 +983,8 @@ class TestsPage(QWidget):
 
     def _record(self):
         if self.record_fn is not None:
-            self.record_fn()
+            if self.record_fn() is False:       # Cancel: the scores can still be entered (owner 2026-12-25)
+                return
             self._end_manual()
             self.refresh_progress()
 

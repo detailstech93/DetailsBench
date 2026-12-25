@@ -160,10 +160,13 @@ class ScoresDialog(QDialog):
 
     def __init__(self, benchmark_label: str, session_label: str, count: int, default_unit: str = "points",
                  links=(), puget: bool = False, puget_version=None, parent=None,
-                 metric: Optional[Tuple[str, str]] = None, score_label: str = "score", earlier: Optional[dict] = None):
+                 metric: Optional[Tuple[str, str]] = None, score_label: str = "score", earlier: Optional[dict] = None,
+                 saved: Optional[dict] = None, checked: bool = False):
         """metric: (name, label) of a second number typed beside each run's score (Geekbench CPU: Single-Core next
         to the Multi-Core score); stored as that run's metric. Several: a tuple of them (Geekbench AI's three scores).
-        earlier: {metric name, or "" for the score: [scores of the runs typed before these]}."""
+        earlier: {metric name, or "" for the score: [scores of the runs typed before these]}.
+        saved: {(run, metric name or ""): score} already in, to correct. checked: they were typed twice, so they are
+        shown and only a changed one is typed again; else each is typed once more and compared with the saved one."""
         super().__init__(parent)
         # not "metric": that name is QWidget.metric(), which Qt calls on every paint
         self.second_metrics = [metric] if metric and isinstance(metric[0], str) else list(metric or ())
@@ -171,11 +174,14 @@ class ScoresDialog(QDialog):
         self.puget_version = puget_version
         self.labels = {**dict(self.second_metrics), "": score_label[0].upper() + score_label[1:]}
         self.earlier = earlier
-        self.first: Optional[dict] = None       # what was typed before; the scores count once two typings agree
+        self.saved = dict(saved or {})
+        self.first: Optional[dict] = self.saved or None     # typed before; the scores count once two typings agree
         self.said_right = set()                 # odd scores the owner said are on the page like that
         layout = QVBoxLayout(self)
-        self.head = QLabel(f"Session: {session_label}\nType each score exactly as displayed, then once more to check. "
-                           "Leave a run that did not finish empty.")
+        self.head = QLabel(f"Session: {session_label}\n" + (
+            "Change the wrong score, then press OK." if checked else
+            "Type every score from the page: each is compared with the saved one." if saved else
+            "Type each score exactly as displayed, then once more to check. Leave a run that did not finish empty."))
         layout.addWidget(self.head)
         form = QFormLayout()
         self.application = self.app_version = self.preset = None
@@ -226,6 +232,9 @@ class ScoresDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
         self.values: Optional[dict] = None
+        for key, field in self._fields().items():
+            if checked and key in self.saved:
+                field.setText(f"{self.saved[key]:.10g}")
 
     def _fields(self) -> dict:
         """(run, metric name or "" for the score): its field, in the order they are typed."""
@@ -239,6 +248,11 @@ class ScoresDialog(QDialog):
             return
         typed = {(n, ""): s for n, s in values["runs"]}
         typed.update({(n, key): v for n, m in values["metrics"].items() for key, v in m.items()})
+        empty = [f"Run {n + 1}, {self.labels[key]}: still empty" for n, key in self._fields()
+                 if (n, key) in self.saved and (n, key) not in typed]
+        if empty:
+            self.error.setText("\n".join(empty))
+            return
         odd = [x for x in odd_scores(typed, self.labels, self.earlier) if x[0] not in self.said_right]
         if odd:
             text = "\n".join(line for _, line in odd)
@@ -251,8 +265,9 @@ class ScoresDialog(QDialog):
             self.accept()
             return
         fields, again = self._fields(), self.first is not None
+        before = "saved" if self.first == self.saved else "first"
         wrong = [k for k in fields if again and self.first.get(k) != typed.get(k)]
-        lines = [f"Run {n + 1}, {self.labels[key]}: {_said(self.first.get((n, key)))} first, "
+        lines = [f"Run {n + 1}, {self.labels[key]}: {_said(self.first.get((n, key)))} {before}, "
                  f"{_said(typed.get((n, key)))} now. Type the one on the page" for n, key in wrong]
         self.first = typed
         for k in wrong or fields:

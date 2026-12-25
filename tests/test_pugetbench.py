@@ -70,7 +70,7 @@ def test_typed_scores_go_into_the_report_with_their_own_section(qapp, tmp_path):
         assert path.name.startswith("pugetbench_premiere_pro_") or path.name.startswith("PugetBench")
         assert "Over time" not in html          # typed in: no readings were taken
         with patch.object(run_tests, "_ask_scores", return_value=None):         # cancelled: nothing, no report
-            assert run_tests.record_and_report(w, library(), opener=opened.append) is None
+            assert run_tests.record_and_report(w, library(), opener=opened.append) is False     # still waits
     finally:
         with patch.object(w.automation_panel, "shutdown"):
             w.close()

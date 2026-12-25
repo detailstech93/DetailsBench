@@ -64,6 +64,7 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
     from app.export import build_session_export
     from app.report_set import one_test, tested_names
     from app.test_report import _Test
+    from app.ui.run_tests import RESULT_PAGE
     try:
         cur = db._get_connection().cursor()
         cur.execute("SELECT s.id FROM sessions s JOIN results r ON r.session_id = s.id "
@@ -79,7 +80,8 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
             tests, kinds = [], []
             for name in tested_names(export):
                 t = _Test(one_test(export, name))
-                tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
+                page = not t.done and next((r for r in t.measured if RESULT_PAGE.search(str(r.get("note")))), None)
+                tests.append({"id": name, "page": bool(page), "name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
                               "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"], "typed": is_typed(t.done),
                               "scores": [float(r["score"]) for r in t.done], "cv": t.spread, "average": t.average,
                               "warmups": len(t.warmups), "playable": t.playable or _kept(export, name, t)})
@@ -206,18 +208,27 @@ class ResultDialog(QDialog):
                 t.addWidget(num)
                 tiles.addWidget(tile)
             tiles.addStretch(1)
+            if r.get("scores_text"):
+                btn = look.mark(QPushButton(r["scores_text"]), "outline")
+                btn.clicked.connect(lambda _=False, r=r: (self.accept(), r["enter_scores"]()))
+                tiles.addWidget(btn, 0, Qt.AlignBottom)
             box.addLayout(tiles)
             col.addWidget(card)
             self.cards.append(words)
         col.addStretch(1)
         area.setWidget(body)
-        area.setFixedHeight(min(body.sizeHint().height(), 600))     # as tall as the cards, no empty space under them
+        self.area = area
         outer.addWidget(area)
 
     def showEvent(self, event):
         top = self.parent().window() if self.parent() is not None else None
         if top is not None:
             self.setGeometry(top.geometry())    # over the whole app window
+        # as tall as the cards, no empty space under them; only now: a button has its full size once the style is on
+        body = self.area.widget()
+        for w in body.findChildren(QWidget):
+            w.ensurePolished()
+        self.area.setFixedHeight(min(body.sizeHint().height(), 600))
         super().showEvent(event)
 
     def paintEvent(self, _event):
@@ -413,10 +424,12 @@ class ViewCard(QFrame):
 class RunCard(QFrame):
     """A run of My runs: title, date, kinds, trust counts, Open report; a click opens its tests."""
 
-    def __init__(self, run: dict, report: Callable[[int], None], opened: bool = False):
+    def __init__(self, run: dict, report: Callable[[int], None], opened: bool = False,
+                 scores: Optional[Callable[[int, str, str], None]] = None, typed_ids=()):
+        """scores(session id, test id, title): typed scores entered or corrected; typed_ids: the tests that have them."""
         super().__init__()
         look.mark(self, "card")
-        self.run, self.report = run, report
+        self.run, self.report, self.scores = run, report, scores
         self.setCursor(Qt.PointingHandCursor)
         box = QVBoxLayout(self)
         box.setContentsMargins(16, 10, 16, 10)
@@ -461,7 +474,9 @@ class RunCard(QFrame):
             rows.addWidget(value, n, 1)
             if t.get("playable"):
                 rows.addWidget(_playable(t["playable"]), n, 2)
-            rows.addWidget(word, n, 3)
+            # its run ended and its scores were never typed (Cancel, Stop, or the app was closed)
+            t["enter"] = bool(scores and t.get("page") and t["id"] in typed_ids)
+            rows.addWidget(_link("Enter the scores ›", lambda _=False, x=t: self.ask_scores(x)) if t["enter"] else word, n, 3)
             rows.addWidget(_link("Report ›", self.ask_report), n, 4)
         rows.setHorizontalSpacing(16)
         rows.setColumnMinimumWidth(3, 120)
@@ -471,8 +486,14 @@ class RunCard(QFrame):
     def ask_report(self):
         self.report(self.run["id"])
 
+    def ask_scores(self, t: dict):
+        self.scores(self.run["id"], t["id"], t["name"])
+
     def show_result(self, t: dict):
         title = t["name"] + (f" {t['detail']}" if t.get("detail") else "")
+        if self.scores and (t.get("typed") or t.get("enter")):
+            t = {**t, "scores_text": "Correct the scores..." if t.get("typed") else "Enter the scores...",
+                 "enter_scores": lambda t=t: self.ask_scores(t)}
         self.show_dialog(ResultDialog(title, [{**t, "when": self.run["when"], "who": "This PC",
                                                 "word": _word(LEVEL.get(t["level"], t["level"]), t.get("typed"))}], self))
 
@@ -483,10 +504,12 @@ class RunCard(QFrame):
 
 class ResultsPage(QWidget):
     report_requested = Signal(int)          # a run's session id: write its report again and open it
+    scores_requested = Signal(int, str, str)        # a run's typed scores, to enter or correct: session, test, title
     folder_requested = Signal()             # Open reports: the folder itself
 
     def __init__(self, library, db_fn: Callable[[], object], parent=None):
         super().__init__(parent)
+        self.typed_ids: Callable[[], set] = set         # the tests whose score is typed (the main window knows them)
         self.library, self.db_fn = library, db_fn       # the library tab reads the index (load) and keeps it
         self.kind, self.opened, self.chosen, self.rank_key = "system", None, [], None
         self.rank_options = None                # the game options ranked (games.option_set)
@@ -539,6 +562,9 @@ class ResultsPage(QWidget):
     def ask_report(self, session_id: int):
         self.report_requested.emit(session_id)
 
+    def ask_scores(self, session_id: int, test_id: str, title: str):
+        self.scores_requested.emit(session_id, test_id, title)
+
     def show_view(self, n: int, fill: bool = True):
         self.view = n
         for i, card in enumerate(self.cards):
@@ -584,7 +610,7 @@ class ResultsPage(QWidget):
         runs = my_runs(db) if db is not None else []
         if not runs:
             col.addWidget(_label("No run on this PC yet.", "sub"))
-        self.run_cards = [RunCard(run, self.ask_report, opened=n == 0) for n, run in enumerate(runs)]
+        self.run_cards = [RunCard(run, self.ask_report, n == 0, self.ask_scores, self.typed_ids()) for n, run in enumerate(runs)]
         for card in self.run_cards:
             col.addWidget(card)
         col.addStretch(1)

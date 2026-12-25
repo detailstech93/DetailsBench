@@ -1574,6 +1574,52 @@ def run_more(window, entry: TestEntry, session_id: int, why: str, nth: int, open
     window.tests_page.watch(lambda: plan_state(panel, result), panel.emergency_stop)
 
 
+def _result_pages(db, session_id: int, test_id: str, run: Optional[int] = None) -> dict:
+    """{result page: run number} of the counted runs of a test (of one run)."""
+    try:
+        rows = db.get_runs(session_id, test_id, include_test=True)
+    except Exception:
+        logger.exception("Could not read the run back")
+        rows = []
+    return {m: r.get("run_index") for r in rows if not r.get("is_warmup") and run in (None, r.get("run_index"))
+            for m in RESULT_PAGE.findall(" ".join(str(v) for v in dict(r).values() if v))}
+
+
+def _ask_typed(window, entry: TestEntry, session_id: int, pages: List[str], ask=None, **more):
+    metric = getattr(entry.ref, "typed_metric", None)
+    main = getattr(entry.ref, "typed_main", None)       # (metric, label) of the score itself, when it has a name
+    return (ask or _ask_scores)(window, entry.name, f"#{session_id}", len(pages), pages, **more,
+                                **({"metric": metric} if metric else {}), **({"score_label": main[1]} if main else {}))
+
+
+def _store_typed(window, entry: TestEntry, session_id: int, run_of: dict, values: dict, said: str = "") -> bool:
+    """One typed score per run, as manual entries next to the runs, with what was read during them."""
+    from app.trust import TWICE
+    pages, main = list(run_of), getattr(entry.ref, "typed_main", None)
+    try:
+        for n, score in values.get("runs") or list(enumerate(values["scores"])):
+            result_id = window.db.create_result(
+                session_id, entry.id, getattr(entry.ref, "benchmark_type", "cpu"), score, values["unit"],
+                benchmark_version=entry.ref.version(), is_manual=True, status="completed", is_warmup=False,
+                run_index=run_of[pages[n]] or n + 1, note="; ".join(x for x in (
+                    said, values["note"], getattr(entry.ref, "typed_note", None), values.get("twice") and TWICE,
+                    f"typed from {pages[n]}") if x))
+            extra = dict((values.get("metrics") or {}).get(n) or {}, **({main[0]: score} if main else {}))
+            if extra:
+                window.db.save_result_metrics(result_id, {k: (v, values["unit"]) for k, v in extra.items()})
+    except Exception as e:
+        logger.exception("Could not save the typed score")
+        window.status_label.setText(f"The score was NOT saved: {e}")
+        return False
+    try:
+        from app.library import readings
+        readings.add_to_typed(window.db, session_id, entry.id,
+                              getattr(getattr(window, "automation_panel", None), "output_root", None))
+    except Exception:                       # the scores are in: a report without readings beats none
+        logger.exception("Could not store the readings of the typed runs")
+    return True
+
+
 def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=None, after=None,
                    run: Optional[int] = None, nth: int = 0, why: str = "",
                    earlier=None) -> Optional[List[str]]:
@@ -1582,54 +1628,25 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
     the report again (with their average). The result pages, or None when the runs left none. While the average is
     not sure enough, one more run is offered, twice at most (owner 2026-12-25); run, nth, why: that run's number, which
     extra run it is and why it was added; earlier(): the report of the scores typed before it."""
-    try:
-        rows = window.db.get_runs(session_id, entry.id, include_test=True)
-    except Exception:
-        logger.exception("Could not read the run back")
-        rows = []
-    run_of = {m: r.get("run_index") for r in rows if not r.get("is_warmup") and run in (None, r.get("run_index"))
-              for m in RESULT_PAGE.findall(" ".join(str(v) for v in dict(r).values() if v))}
+    run_of = _result_pages(window.db, session_id, entry.id, run)
     pages = list(run_of)
     if not pages:
         window.status_label.setText(f"{entry.name} left no result page to read its score from.")
         return None
-    from app.trust import TWICE
     from app.ui.automation_panel import EXTRA_RUNS
     for page in pages:
         window.tests_page.open_url(page)
     more = {}                               # typed: the scores are in; why: one more run is needed
 
     def record():
-        metric = getattr(entry.ref, "typed_metric", None)
-        main = getattr(entry.ref, "typed_main", None)       # (metric, label) of the score itself, when it has a name
         # an extra run's scores are checked against the runs typed before it
         before = {} if not nth else {"earlier": _typed_before(window.db, session_id, entry.id)}
-        values = (ask or _ask_scores)(window, entry.name, f"#{session_id}", len(pages), pages, **before,
-                                      **({"metric": metric} if metric else {}), **({"score_label": main[1]} if main else {}))
+        values = _ask_typed(window, entry, session_id, pages, ask, **before)
         if values is None:
+            return False                    # Cancel: they can still be entered
+        if not _store_typed(window, entry, session_id, run_of, values,
+                            f"Extra run: {why}, extra run {nth} of {EXTRA_RUNS}" if nth else ""):
             return None
-        try:
-            for k, (n, score) in enumerate(values.get("runs") or list(enumerate(values["scores"]))):
-                result_id = window.db.create_result(
-                    session_id, entry.id, getattr(entry.ref, "benchmark_type", "cpu"), score, values["unit"],
-                    benchmark_version=entry.ref.version(), is_manual=True, status="completed", is_warmup=False,
-                    run_index=run_of[pages[n]] or n + 1, note="; ".join(x for x in (
-                        nth and f"Extra run: {why}, extra run {nth} of {EXTRA_RUNS}", values["note"],
-                        getattr(entry.ref, "typed_note", None), values.get("twice") and TWICE,
-                        f"typed from {pages[n]}") if x))
-                extra = dict((values.get("metrics") or {}).get(n) or {}, **({main[0]: score} if main else {}))
-                if extra:
-                    window.db.save_result_metrics(result_id, {k: (v, values["unit"]) for k, v in extra.items()})
-        except Exception as e:
-            logger.exception("Could not save the typed score")
-            window.status_label.setText(f"The score was NOT saved: {e}")
-            return None
-        try:
-            from app.library import readings
-            readings.add_to_typed(window.db, session_id, entry.id,
-                                  getattr(getattr(window, "automation_panel", None), "output_root", None))
-        except Exception:                   # the scores are in: a report without readings beats none
-            logger.exception("Could not store the readings of the typed runs")
         if nth < EXTRA_RUNS:
             try:
                 more["why"] = not_sure_enough(window.db, session_id, entry.id)
@@ -1639,17 +1656,8 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
         return None if more.get("why") else show()      # else once the question below is answered
 
     def show():
-        """The scores into the library and the report, once no other run follows: written with all of them."""
-        from app.library.sync import after_run
-        after_run(window, session_id)       # typed after the run ended: sent again (GEEKOM s31, 2026-11-18)
-        from app.ui import reports_folder
-        folder = reports_folder.folder(window)
-        if folder is None:
-            return None
-        path = write_report(window.db, session_id, folder, only=entry.id, again=True)    # the run's report, again
-        window.tests_page.offer_report(lambda: (opener or open_report)(path))
-        (opener or open_report)(path)
-        return path
+        """Once no other run follows: written with all of them."""
+        return show_typed(window, session_id, entry.id, opener)
 
     def then(stopped: bool):
         if more.get("why") and not stopped and ask_more(window, entry.name, more["why"], nth + 1):
@@ -1662,8 +1670,83 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
         if after is not None:
             after(stopped)
     window.tests_page.offer_record(f"{entry.name} finished: the score of each run is on the page that opened "
-                                   f"({len(pages)} page(s)). Enter them.", record, then)
+                                   f"({len(pages)} page(s)). Enter them now, or skip and enter them later in "
+                                   "Results > My runs.", record, then)
     return pages
+
+
+def show_typed(window, session_id: int, test_id: str, opener=None):
+    """Typed scores into the library, and the run's report written again and opened."""
+    from app.library.sync import after_run
+    after_run(window, session_id)       # typed after the run ended: sent again (GEEKOM s31, 2026-11-18)
+    from app.ui import reports_folder
+    folder = reports_folder.folder(window)
+    if folder is None:
+        return None
+    path = write_report(window.db, session_id, folder, only=test_id, again=True)    # the run's report, again
+    window.tests_page.offer_report(lambda: (opener or open_report)(path))
+    (opener or open_report)(path)
+    return path
+
+
+def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, name: Optional[str] = None):
+    """Results > My runs (owner 2026-12-25): the typed scores of a test corrected, or entered when they were not. The
+    report's path (True without one); None when nothing changed. A saved score is never overwritten: the right one is a new row that
+    names the row it replaces and what it said, so the first number can always be read."""
+    db = window.db
+    entry = next((e for e in window.tests_page.entries if e.id == test_id), None)
+    ref = getattr(entry, "ref", None)
+    typed = [r for r in db.get_runs(session_id, test_id, include_test=True)
+             if r["is_manual"] and r["status"] == "completed" and r["score"] is not None]
+    if not typed:
+        run_of = _result_pages(db, session_id, test_id)         # never typed: Cancel, Stop, or the app was closed
+        values = _ask_typed(window, entry, session_id, list(run_of), ask) if entry and run_of else None
+        saved = values is not None and _store_typed(window, entry, session_id, run_of, values)
+        return (show_typed(window, session_id, test_id, opener) or True) if saved else None
+    from datetime import date
+    from app.trust import TWICE
+    metric, main = getattr(ref, "typed_metric", None), getattr(ref, "typed_main", None)
+    keys = [k for k, _ in ([metric] if metric and isinstance(metric[0], str) else metric or ())]
+    kept = [db.get_result_metrics(r["id"]) for r in typed]
+    saved = {(n, ""): r["score"] for n, r in enumerate(typed)}
+    saved.update({(n, k): m[k][0] for n, m in enumerate(kept) for k in keys if k in m})
+    checked = all(TWICE in str(r["note"] or "") for r in typed)
+    pages = [(RESULT_PAGE.findall(str(r["note"] or "")) or [None])[-1] for r in typed]
+    values = (ask or _ask_scores)(window, entry.name if entry else name or test_id, f"#{session_id}", len(typed), pages,
+                                  saved=saved, checked=checked, unit=typed[0]["unit"], **({"metric": metric} if metric else {}),
+                                  **({"score_label": main[1]} if main else {}))
+    if values is None:
+        return None
+    labels, changed = {**{k: name for k, name in ([metric] if keys and isinstance(metric[0], str) else metric or ())},
+                       "": main[1] if main else "Multi-Core" if keys == ["single_core_score"] else "Score"}, 0
+    today = date.today().isoformat()
+    for n, score in values["runs"]:
+        r, new = typed[n], {"": score, **((values.get("metrics") or {}).get(n) or {})}
+        was = [f"{labels[k]} was {saved[n, k]:,.10g}" if (n, k) in saved else f"{labels[k]} was empty"
+               for k, v in new.items() if saved.get((n, k)) != v]
+        old = str(r["note"] or "")
+        if not was and TWICE in old and values["unit"] == r["unit"]:
+            continue
+        if values["unit"] != r["unit"]:
+            was.append(f"the unit was {r['unit']}")
+        page = f"typed from {pages[n]}" if pages[n] else None
+        note = "; ".join(x for x in (
+            *(p for p in old.split("; ") if p and p not in (TWICE, page)), values["note"],
+            (f"Corrected {today}: {', '.join(was)}" if was else f"Typed again {today}: the same")
+            + f" (replaces result {r['id']})", TWICE, page) if x)
+        numbers = {**kept[n], **{k: (v, values["unit"]) for k, v in new.items() if k}}
+        if main:
+            numbers[main[0]] = (score, values["unit"])
+        series = db.get_result_series(r["id"])
+        result_id = db.create_result(session_id, test_id, r["benchmark_type"], score, values["unit"],
+                                     benchmark_version=r["benchmark_version"], is_manual=True, status="completed",
+                                     is_warmup=False, run_index=r["run_index"], note=note,
+                                     duration_seconds=r["duration_seconds"])
+        # the same run, only its typed numbers change: what was read during it stays with it
+        db.save_result_metrics(result_id, numbers)
+        db.save_result_series(result_id, {k: (s["unit"], s["points"]) for k, s in series.items()})
+        changed += 1
+    return (show_typed(window, session_id, test_id, opener) or True) if changed else None
 
 
 def record_scores(window, bm, count: int, ask=None) -> Optional[int]:
@@ -1706,11 +1789,12 @@ def ask_count(window, name: str) -> Optional[int]:
 
 
 def _ask_scores(window, name: str, session_label: str, count: int, links=(), puget=False, puget_version=None,
-                metric=None, score_label=None, earlier=None):
+                metric=None, score_label=None, earlier=None, unit="points", saved=None, checked=False):
     from app.ui.record_dialog import ScoresDialog
-    dialog = ScoresDialog(name, session_label, count, "points", links, puget, puget_version, window, metric=metric,
+    dialog = ScoresDialog(name, session_label, count, unit or "points", links, puget, puget_version, window, metric=metric,
                           score_label=score_label or ("Multi-Core" if metric and metric[0] == "single_core_score"
-                                                         else "score"), earlier=earlier)
+                                                         else "score"), earlier=earlier, saved=saved,
+                          checked=checked)
     return dialog.values if dialog.exec() == QDialog.Accepted else None
 
 
@@ -1721,7 +1805,9 @@ def record_and_report(window, entry: TestEntry, opener=None, count: int = 1) -> 
     reports_folder.choose(window)                  # the first time: where all reports go
     sid = record_scores(window, entry.ref, count)
     folder = reports_folder.folder(window)
-    if sid is None or folder is None:
+    if sid is None:
+        return False                    # Cancel, or not saved: the scores can still be entered
+    if folder is None:
         return None
     try:
         from datetime import datetime

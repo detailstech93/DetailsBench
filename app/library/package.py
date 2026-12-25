@@ -21,7 +21,7 @@ from app.library import failures
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
 from app.report_set import scores as each_score
-from app.trust import by_average, is_typed, power, uneven, verdict
+from app.trust import by_average, corrections, is_typed, power, uneven, verdict
 
 FORMAT = "detailsbench.library.package"
 FORMAT_VERSION = 1
@@ -296,6 +296,9 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         }
         if is_typed(measured):                      # said beside the verdict
             pkg["result"]["typed"] = True
+        fixed = [part for r in measured for part in corrections(r.get("note"))]
+        if fixed:                                   # typed scores put right later, and what they were
+            pkg["result"]["corrected"] = fixed
         if dead:                                    # no number: in no ranking, average or comparison
             pkg["result"] = {"mean": None, "runs": 0, "scores": [], "trust": "Did not work", **dead}
         elif failures.left_out(runs):               # why it has fewer runs than it should
@@ -375,10 +378,14 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
 
 
 def completes(new: Mapping, old: Mapping) -> bool:
-    """`new` is `old` with runs it missed: more runs, and every score of `old` still in it. The only way a result
-    in the library may change (0df42f7 packaged llama-benchy after 2 of its 3 runs)."""
+    """`new` is `old` with runs it missed: more runs, and every score of `old` still in it; or `old` with a typed score
+    corrected, which it says beside what the score was. The only ways a result in the library may change (0df42f7
+    packaged llama-benchy after 2 of its 3 runs; typed scores 2026-12-25)."""
     before, after = ((p.get("result") or {}).get("scores") or [] for p in (old, new))
-    return len(after) > len(before) and not Counter(before) - Counter(after)
+    was, now = (set((p.get("result") or {}).get("corrected") or ()) for p in (old, new))
+    if now > was and len(after) >= len(before):
+        return True
+    return now >= was and len(after) > len(before) and not Counter(before) - Counter(after)
 
 
 def check(package: Mapping, newest: int = FORMAT_VERSION) -> Optional[str]:

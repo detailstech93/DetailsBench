@@ -940,10 +940,11 @@ def _notes(t: _Test) -> list:
     """What the program said about its last run ("Test: Pi, 1 billion digits; Tuning profile: ..."), as rows."""
     last = (t.done or t.measured or [{}])[-1]
     from app.stress.workload import said
+    from app.trust import corrections
     out = []
     for part in said(last.get("note")).split("; "):
         key, sep, value = part.partition(": ")
-        if sep and key and value and len(key) <= 40:
+        if sep and key and value and len(key) <= 40 and not corrections(part):      # those: How it was measured
             out.append((key, value))
     return out[:12]
 

@@ -57,7 +57,7 @@ def _watched(done: List[Mapping]) -> List[Row]:
 
 def rows_of(t) -> List[Row]:
     """t: app/test_report._Test."""
-    from app.trust import ONE_RUN_BY_DESIGN
+    from app.trust import ONE_RUN_BY_DESIGN, corrections
     if t.kind == "stress":
         return _stress_rows(t)
     if t.kind == "idle":
@@ -71,6 +71,9 @@ def rows_of(t) -> List[Row]:
              "1, so how much runs differ is not known")]
     if any(r.get("is_manual") for r in t.done):
         rows.append(("Score", "typed in from the program's own screen, not read by the app"))
+        rows += [(f"Run {n}, typed again" if part.startswith("Typed") else f"Run {n}, corrected",
+                  part.split(" ", 2 if part.startswith("Typed") else 1)[-1].partition(" (replaces ")[0])
+                 for n, r in enumerate(t.done, 1) for part in corrections(r.get("note"))]
     rows.append(("Warm-up", f"{len(t.warmups)} run{'s' if len(t.warmups) > 1 else ''} first, not counted"
                  if t.warmups else "none"))
     if extra:

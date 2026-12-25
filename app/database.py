@@ -16,6 +16,14 @@ RESULT_STATUSES = ("completed", "failed", "timed_out", "cancelled", "skipped",
                    "invalid", "awaiting_manual_input")
 
 
+def current_sql(r: str = "results") -> str:
+    """Only the rows of `r` that count: a typed score that was corrected stays in the database as it was, and the row
+    typed after it says "(replaces result <id>)" (owner 2026-12-25)."""
+    return (f"NOT (COALESCE({r}.is_manual, 0) AND EXISTS (SELECT 1 FROM results newer WHERE newer.is_manual = 1 "
+            f"AND newer.session_id = {r}.session_id AND newer.benchmark_name = {r}.benchmark_name "
+            f"AND newer.note LIKE '%(replaces result ' || {r}.id || ')%'))")
+
+
 class Database:
     """Thread-safe database manager with connection pooling support."""
     
@@ -280,7 +288,7 @@ class Database:
         Old rows (status NULL) count as "completed" if passed else "failed".
         is_test is true when either the result or its session is a test.
         """
-        where, params = [], []
+        where, params = [current_sql("r")], []
         if session_id is not None:
             where.append("r.session_id = ?")
             params.append(session_id)
@@ -436,7 +444,7 @@ class Database:
             SELECT s.id, s.name, s.description, s.created_at,
                    COALESCE(s.is_test, 0), COALESCE(s.is_manual, 0),
                    (SELECT GROUP_CONCAT(DISTINCT r.benchmark_name) FROM results r WHERE r.session_id = s.id),
-                   (SELECT COUNT(*) FROM results r WHERE r.session_id = s.id),
+                   (SELECT COUNT(*) FROM results r WHERE r.session_id = s.id AND {current_sql("r")}),
                    EXISTS (SELECT 1 FROM session_manifests m WHERE m.session_id = s.id)
             FROM sessions s {clause}
             ORDER BY s.created_at DESC, s.id DESC
@@ -625,7 +633,7 @@ class Database:
         
         # Load results for this session
         cursor.execute(
-            "SELECT * FROM results WHERE session_id = ?", 
+            f"SELECT * FROM results WHERE session_id = ? AND {current_sql()}",
             (session_id,)
         )
         result_rows = cursor.fetchall()
@@ -662,7 +670,7 @@ class Database:
             # Load results
             r_where = "AND is_test = 0" if not include_test else ""
             cursor.execute(
-                f"SELECT benchmark_name, benchmark_type, score, {unit_sql('unit')} AS unit, passed, benchmark_version, is_test, is_manual FROM results WHERE session_id = ? {r_where}",
+                f"SELECT benchmark_name, benchmark_type, score, {unit_sql('unit')} AS unit, passed, benchmark_version, is_test, is_manual FROM results WHERE session_id = ? AND {current_sql()} {r_where}",
                 (session_id,)
             )
             result_rows = cursor.fetchall()
@@ -699,7 +707,7 @@ class Database:
         conn = self._get_connection()
         cursor = conn.cursor()
 
-        test_filter = "WHERE s.is_test = 0 AND r.is_test = 0" if not include_test else ""
+        test_filter = f"WHERE {current_sql('r')}" + (" AND s.is_test = 0 AND r.is_test = 0" if not include_test else "")
 
         cursor.execute(f"""
             SELECT s.id, s.name, r.benchmark_name, r.benchmark_type, r.score,

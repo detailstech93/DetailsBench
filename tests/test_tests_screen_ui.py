@@ -194,6 +194,19 @@ def test_manual_test_waits_for_the_score(qapp):
     assert recorded == [1] and not page.busy and not page.record_btn.isVisibleTo(page)
 
 
+def test_cancel_in_the_score_window_keeps_the_button_and_skip_goes_on(qapp):
+    """Owner 2026-12-25: after Cancel the scores of a finished test could never be typed."""
+    page, answers, after = TestsPage(), [False, "report"], []
+    page.offer_record("Finished.", lambda: answers.pop(0), after.append)
+    page.record_btn.click()
+    assert page.busy and page.record_btn.isVisibleTo(page) and after == []
+    page.record_btn.click()
+    assert not page.busy and after == [False]
+    page.offer_record("Finished.", lambda: False, after.append)
+    page._record()
+    assert page.skip() and after == [False, False] and not page.record_btn.isVisibleTo(page)
+
+
 def test_plan_state_waits_for_the_finished_signal():
     from types import SimpleNamespace
     from app.ui.run_tests import plan_state
@@ -1358,7 +1371,7 @@ def test_a_game_card_shows_its_last_run_with_the_settings_shown():
     from app.ui.tests_page import forced_matches, last_result
     con = sqlite3.connect(":memory:")
     con.execute("CREATE TABLE results (id INTEGER PRIMARY KEY, session_id, benchmark_name, score, unit, passed, "
-                "is_warmup, is_test, timestamp, note)")
+                "is_warmup, is_test, timestamp, note, is_manual)")
     note = "Proof screenshot: /x/automation_runs/game_2369390_20261215_210538/run_1/a.png; Forced: resolution {r}, preset Ultra"
     rows = [(1, "frames_farcry6", 58.0, note.format(r="2560x1440"), "2026-12-15 19:27:04"),
             (2, "frames_farcry6", 90.0, note.format(r="1920x1080"), "2026-12-16 10:00:00")]

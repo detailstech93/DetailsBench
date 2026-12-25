@@ -105,6 +105,12 @@ def uneven(cv, runs: int, average: bool) -> str:
     return f"runs differ {cv:.1f}%" if cv > CV_LIMIT_PERCENT else ""
 
 
+def corrections(note) -> List[str]:
+    """What a run's note says about typed scores that were put right later: ["Corrected 2026-12-25: Score was 2,210
+    (replaces result 45)"]."""
+    return [p for p in str(note or "").split("; ") if p.startswith(("Corrected ", "Typed again "))]
+
+
 def is_typed(done: List[Mapping]) -> bool:
     return any(r.get("is_manual") for r in done)
 

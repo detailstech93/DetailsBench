@@ -531,6 +531,8 @@ class MainWindow(QMainWindow):
         from app.ui.results_page import ResultsPage
         self.results_page = ResultsPage(self.results_library_tab, lambda: self.db)
         self.results_page.report_requested.connect(self.open_run_report)
+        self.results_page.scores_requested.connect(self.enter_run_scores)
+        self.results_page.typed_ids = lambda: {e.id for e in self.tests_page.entries if e.waits_for_typed_score()}
         self.results_page.folder_requested.connect(self.open_reports_folder)
         self.tabs.addTab(self.run_tab, "Measure any game (FPS)")  # PresentMon frame rate of any game or program
         self.tabs.addTab(self.updates_tab, "Updates")                     # the last tab (owner, 2026-10-25)
@@ -803,6 +805,36 @@ class MainWindow(QMainWindow):
         except Exception as e:
             logger.exception("Could not open the run's report")
             QMessageBox.warning(self, "Open report", f"The report could not be written: {e}")
+
+    def enter_run_scores(self, session_id: int, test_id: str, title: str):
+        """Results > My runs: a run's typed scores entered, or corrected (owner 2026-12-25)."""
+        from pathlib import Path
+        from app.library import sync
+        from app.ui.long_question import ask_buttons
+        from app.ui.run_tests import enter_scores
+        if self._tests_running():               # typing would disturb it, or the scores are asked on that screen now
+            QMessageBox.information(self, title, "A test is running or waits for its scores. Finish it first, on the "
+                                                 "Tests screen.")
+            return
+        try:
+            if enter_scores(self, session_id, test_id, name=title) is None:
+                return
+        except Exception as e:
+            logger.exception("Could not store the typed scores")
+            QMessageBox.warning(self, title, f"The scores were not saved: {e}")
+            return
+        self.results_page.refresh()
+        try:
+            data, runs = Path(self.frame_panel.data_dir), getattr(self.automation_panel, "output_root", None)
+            # every write to the library is the owner's choice when automatic adding is off
+            if sync.behind(self.db, session_id, test_id, data) and ask_buttons(
+                    self, "Results library", f"{title}\n\nThe results library still has the old scores.",
+                    [("Correct them there", True), ("Not now", False)]):
+                import threading
+                threading.Thread(target=lambda: logger.info("Results library: %s", sync.add_session(
+                    self.db, session_id, data, runs, only=test_id)), name="results-library", daemon=True).start()
+        except Exception:
+            logger.exception("Results library: the corrected scores were not added")
 
     def open_reports_folder(self):
         """Open the folder the reports are saved in (app/ui/reports_folder.py)."""

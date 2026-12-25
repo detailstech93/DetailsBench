@@ -77,11 +77,11 @@ def relative_path(package: Mapping) -> Path:
 
 
 def to_outbox(outbox: Path, packages: List[dict]) -> int:
-    """Each package into this PC's outbox; one already there (or already sent, same id) is kept as it is."""
+    """Each package into this PC's outbox; one already there is kept as it is, unless this one completes it."""
     n = 0
     for pkg in packages:
         path = outbox / relative_path(pkg)
-        if not path.exists():
+        if not path.exists() or completes(pkg, _read(path) or {}):
             _write_once(path, pkg)
             n += 1
     return n
@@ -119,7 +119,7 @@ def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
                 continue
             elif completes(pkg, there):
                 # the same test of the same session from this PC, with more runs: the earlier one missed some
-                # (0df42f7 packaged llama-benchy after 2 of its 3 runs). Only this PC writes this path.
+                # (0df42f7 packaged llama-benchy after 2 of its 3 runs), or a typed score was corrected. Only this PC writes this path.
                 _write_once(dest, pkg)
                 sent += 1
             # else: this test of this session is in the library already (added again, e.g. "Add earlier
