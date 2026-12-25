@@ -100,6 +100,54 @@ def _number(value: float) -> str:
     return f"{value:,.0f}" if abs(value) >= 1000 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
+# the tests that give several results in each run (owner 2026-12-25: every one of them stands at the top, with its own
+# runs and its own trust): (test id pattern, [(metric name pattern, None = the run's score; label; how it is shown)]).
+# part: the test has one official total, this is a part of it. A {} in the label is the pattern's group
+DISK = [(None, "Sequential read"), (r"seq1m_q8t1_write_mib_s", "Sequential write"),
+        (r"rnd4k_q32t1_read_iops", "4K read"), (r"rnd4k_q32t1_write_iops", "4K write")]
+SCORES = [
+    (r"geekbench\d*_cpu", [(None, "Multi-Core"), (r"single_core_score", "Single-Core")]),
+    (r"geekbench_ai_.*", [(None, "Quantized"), (r"half_precision_score", "Half Precision"),
+                          (r"single_precision_score", "Single Precision")]),
+    (r"diskspd|fio", DISK),
+    (r"llama_benchy.*", [(None, "Token generation"), (r"pp_tok_s@d0_c1", "Prompt processing")]),
+    (r"mlperf_client.*", [(None, "Token generation"),
+                          (r"ttft_s", "Time to first token", {"scale": 1000, "unit": "ms", "lower": True})]),
+    (r"sevenzip_fm_benchmark", [(None, "Total rating"), (r"compress_rating", "Compress", {"part": True}),
+                                (r"decompress_rating", "Decompress", {"part": True})]),
+    (r"blender_benchmark.*", [(None, "Total"), (r"samples_per_minute@(\w+)", "{}", {"part": True})]),
+]
+
+
+def scores(name: str, runs) -> List[dict]:
+    """Every result of a test that gives several in each run, the main one first: {label, unit, lower, part, values:
+    [(run, value)], mean, cv} over its counted runs. [] for a test with one result."""
+    from app.stats import compute_stats
+    wanted = next((w for test, w in SCORES if re.fullmatch(test, name)), [])
+
+    def value(run, metric):
+        v = run.get("score") if metric is None else ((run.get("metrics") or {}).get(metric) or {}).get("value")
+        return v if isinstance(v, (int, float)) and not isinstance(v, bool) else None
+    done = [r for r in runs if not r.get("is_warmup") and r.get("status") == "completed" and value(r, None) is not None]
+    out = []
+    for pattern, label, *how in wanted:
+        how = how[0] if how else {}
+        found = [None] if pattern is None else sorted({k for r in done for k in r.get("metrics") or {}
+                                                       if re.fullmatch(pattern, k)})
+        for metric in found:
+            values = [(r, value(r, metric) * how.get("scale", 1)) for r in done if value(r, metric) is not None]
+            if not values:
+                continue
+            first = values[0][0]
+            unit = how.get("unit") or (first.get("unit") if metric is None else first["metrics"][metric].get("unit"))
+            stats = compute_stats([v for _, v in values])
+            named = label.format(*(g.capitalize() for g in re.fullmatch(pattern, metric).groups())) if metric else label
+            out.append({"label": named, "unit": unit or "", "lower": how.get("lower", False),
+                        "part": how.get("part", False), "values": values, "mean": stats["mean"],
+                        "cv": stats["cv_percent"]})
+    return out if len(out) > 1 else []
+
+
 def key_numbers(export: Mapping, name: str) -> str:
     """"Multi-Core 19,963 points · Single-Core 2,033 points": a test's main numbers besides its score (the mean of
     its measured runs), or ""."""

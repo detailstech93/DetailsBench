@@ -220,7 +220,7 @@ def test_default_sources_per_platform():
                                                           "GPU memory", "other programs", "GPU other programs"]
     assert [s.name for s in default_sources("linux")] == ["thermal zones", "Raspberry Pi", "psutil", "Intel graphics", "amdgpu", "nvidia-smi",
                                                           "GPU memory", "other programs", "GPU other programs", "RAPL",
-                                                          "CPU heat limit", "NVMe drives"]
+                                                          "CPU heat limit", "NVMe drives", "Intel NPU"]
 
 
 def _heat_source(tmp_path, chips=None):

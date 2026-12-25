@@ -7,10 +7,12 @@ program), on the adapter with the most dedicated memory:
   gpu_windows            Windows' own share (dwm.exe, System, csrss.exe), recorded apart and never flagged: System's
                          copy engine does the paging the test itself asks for, and dwm composes the screen (2026-11-16:
                          System 0.4-1.8%, dwm 0-0.1% during games; nothing else)
+  npu_load               the NPU's load, all programs together, where the PC has one (see npu_load)
 "The test" is the same as for the CPU share (other_programs.py): the window in front and what it started, this app
 and what it started, PresentMon and the sensor readers.
 """
 
+import glob
 import re
 import sys
 import time
@@ -42,6 +44,49 @@ def per_program(values: Dict[str, float], luid: Tuple[int, int]) -> Dict[int, fl
     return out
 
 
+def npu_load(values: Dict[str, float], cards) -> Optional[float]:
+    """The NPU's load in %, or None without one. Windows counts an NPU among the GPU engines, but DXGI does not list
+    it: the adapter that is none of `cards` and has a Neural or Compute engine (Task Manager's two names for it).
+    Olares One's Intel AI Boost, 2026-12-25: one Neural engine; Windows' own software adapter has 3D engines only."""
+    npus = set()
+    for instance in values:
+        m = INSTANCE.match(instance.split("#")[0])
+        if m and m.group(4).lower().startswith(("neural", "compute")):
+            npus.add((int(m.group(2), 16), int(m.group(3), 16)))
+    loads = [min(100.0, sum(per_program(values, luid).values())) for luid in npus - set(cards)]
+    return round(max(loads), 1) if loads else None
+
+
+class IntelNpuSource:
+    """Linux: Intel's NPU driver counts the time the NPU was busy (npu_busy_time_us, kernel ABI sysfs-driver-ivpu,
+    which asks for one read a second at most). Written from the kernel's documentation, not tried on a PC yet."""
+    name = "Intel NPU"
+
+    def __init__(self, pattern: str = "/sys/bus/pci/drivers/intel_vpu/*/npu_busy_time_us", clock=time.monotonic):
+        self.pattern, self._clock, self.path, self._last = pattern, clock, None, None
+
+    def _busy(self) -> Tuple[float, int]:
+        with open(self.path, encoding="ascii") as f:
+            return self._clock(), int(f.read())
+
+    def available(self):
+        self.path = next(iter(sorted(glob.glob(self.pattern))), None)
+        if not self.path:
+            return False, "no Intel NPU driver that counts its busy time"
+        try:
+            self._last = self._busy()
+        except (OSError, ValueError) as e:
+            return False, f"the NPU's busy time could not be read: {e}"
+        return True, "the Intel NPU's load"
+
+    def read(self):
+        last, self._last = self._last, self._busy()
+        seconds = self._last[0] - last[0]
+        if seconds <= 0:
+            return {}
+        return {"npu_load": (round(min(100.0, (self._last[1] - last[1]) / seconds / 1e4), 1), "%")}
+
+
 class GpuProgramsSource:
     name = "GPU other programs"
 
@@ -50,7 +95,7 @@ class GpuProgramsSource:
         self.other = other                     # the OtherProgramsSource: its test programs and program names
         self.platform_name = platform_name
         self._adapters_fn, self._counters_fn = adapters, counters
-        self._counters, self.luid = None, None
+        self._counters, self.luid, self._cards = None, None, []
         self._clients, self._clock, self._last = clients, clock, None      # Linux: fdinfo reads
 
     def _linux_available(self):
@@ -76,11 +121,12 @@ class GpuProgramsSource:
             return False, "per-program GPU use is read on Windows and Linux only"
         try:
             from app.telemetry import gpu_memory as gm
-            cards = [a for a in (self._adapters_fn or gm.dxgi_adapters)() if a.vendor_id != gm.MICROSOFT_VENDOR]
+            adapters = (self._adapters_fn or gm.dxgi_adapters)()
+            cards = [a for a in adapters if a.vendor_id != gm.MICROSOFT_VENDOR]
             if not cards:
                 return False, "no graphics adapter listed by DXGI"
             card = max(cards, key=lambda a: a.dedicated_total)
-            self.luid = card.luid
+            self.luid, self._cards = card.luid, [a.luid for a in adapters]
             self._counters = (self._counters_fn or (lambda: gm.PdhCounters(ENGINE)))()
             self._counters.read()                # a rate: the first read only starts it
         except Exception as e:
@@ -93,12 +139,15 @@ class GpuProgramsSource:
         return {pid: name for pid, (name, _) in times.items()}
 
     def read(self):
+        npu = {}
         if self.platform_name.startswith("linux"):
             shares = self._linux_shares()
         else:
-            shares = per_program(self._counters.read().get("engine") or {}, self.luid)
+            engines = self._counters.read().get("engine") or {}
+            shares, load = per_program(engines, self.luid), npu_load(engines, self._cards)
+            npu = {} if load is None else {"npu_load": (load, "%")}
         if not shares:
-            return {"gpu_other": (0.0, "%"), "gpu_windows": (0.0, "%")}
+            return {"gpu_other": (0.0, "%"), "gpu_windows": (0.0, "%"), **npu}
         test, names = getattr(self.other, "_test", None) or self.other._test_pids(), self._names()
         other = windows = 0.0
         named: Dict[str, float] = {}
@@ -113,7 +162,8 @@ class GpuProgramsSource:
             other += share
             if name and share >= NAMED_PERCENT:
                 named[name] = named.get(name, 0.0) + share
-        reading = {"gpu_other": (round(min(other, 100.0), 1), "%"), "gpu_windows": (round(min(windows, 100.0), 1), "%")}
+        reading = {"gpu_other": (round(min(other, 100.0), 1), "%"), "gpu_windows": (round(min(windows, 100.0), 1), "%"),
+                   **npu}
         reading.update({f"gpu_other_{n}": (round(v, 1), "%") for n, v in named.items()})
         return reading
 

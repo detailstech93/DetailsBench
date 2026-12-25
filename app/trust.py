@@ -3,7 +3,7 @@ the worst first, with at most three short reasons.
 
 - Trusted: 3+ measured runs done, spread within the limit, no Run again, every rest-check row OK (a busy rest before the
   runs is forgiven when the runs themselves were measured quiet), not slowed by heat.
-- Use with care: runs differ over the limit; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
+- Use with care: runs of any of its results differ over the limit; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
   ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on; a game held by a frame
   limit (the score is the limit, not the PC).
@@ -89,7 +89,7 @@ def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
     from app.automation.runner import CV_LIMIT_PERCENT
     from app.report import TEST_PARTS_SHOWN, _emulated
-    from app.report_set import busy_runs, busy_what, skipped_note
+    from app.report_set import busy_runs, busy_what, scores, skipped_note
     runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
     measured = [r for r in runs if not r.get("is_warmup")]
     done = [r for r in measured if r.get("status") == "completed"]
@@ -109,7 +109,10 @@ def verdict(export: Mapping, name: str) -> dict:
     if limit:
         reasons.append(f"a frame limit held it at {limit:.0f} FPS")
     cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")
-    if isinstance(cv, (int, float)) and cv > CV_LIMIT_PERCENT:
+    several = scores(name, runs)         # owner 2026-12-25: each of its results is judged, not only the main one
+    if several:
+        reasons += [f"{s['label']}: runs differ {s['cv']:.1f}%" for s in several if (s["cv"] or 0) > CV_LIMIT_PERCENT]
+    elif isinstance(cv, (int, float)) and cv > CV_LIMIT_PERCENT:
         reasons.append(f"runs differ {cv:.1f}%")
     if len(done) < 3 and not name.startswith(ONE_RUN_BY_DESIGN):
         reasons.append(f"{len(done)} run{'s' if len(done) > 1 else ''} only")

@@ -42,6 +42,39 @@ def test_the_test_and_windows_own_programs_are_kept_apart():
     assert GpuProgramsSource(FakeOther(), platform_name="linux", clients=lambda: {}).available()[0] is False
 
 
+def test_the_npu_is_the_adapter_dxgi_does_not_list():
+    """Olares One, 2026-12-25: Intel AI Boost shows as one Neural engine; Windows' software adapter as 3D engines."""
+    npu, soft, igpu = "0x00000000_0x00010231", "0x00000000_0x0000FE3B", "0x00000000_0x0000FEB2"
+    read = {_inst(20, 0, "Neural", npu): 60.0, _inst(4, 0, "Neural", npu): 5.0, _inst(4, 0, "3D", soft): 50.0,
+            _inst(20, 9, "Compute", igpu): 80.0, _inst(30, 0, "3D"): 7.5}
+    cards = [NS(luid=CARD, name="RTX", vendor_id=0x10DE, dedicated_total=8),
+             NS(luid=(0, 0xFEB2), name="Intel", vendor_id=0x8086, dedicated_total=1)]
+
+    def source(values):
+        src = GpuProgramsSource(FakeOther(), platform_name="win32", adapters=lambda: cards,
+                                counters=lambda: NS(read=lambda: {"engine": values}))
+        assert src.available()[0]
+        return src
+    assert source(read).read()["npu_load"] == (65.0, "%")
+    assert source({k: v for k, v in read.items() if "D1E6" not in k}).read()["npu_load"] == (65.0, "%")   # card at rest
+    assert source({_inst(4, 0, "Neural", npu): 0.0}).read()["npu_load"] == (0.0, "%")
+    assert "npu_load" not in source({k: v for k, v in read.items() if npu not in k}).read()      # a PC without one
+
+
+def test_the_intel_npu_on_linux_from_its_busy_time(tmp_path):
+    from app.telemetry.gpu_programs import IntelNpuSource
+    f = tmp_path / "npu_busy_time_us"
+    f.write_text("1000000\n")
+    t = [10.0]
+    src = IntelNpuSource(str(tmp_path / "*"), clock=lambda: t[0])
+    assert src.available()[0]
+    f.write_text("1500000\n")
+    t[0] = 12.0
+    assert src.read() == {"npu_load": (25.0, "%")}                    # 0.5 s busy in 2 s
+    assert src.read() == {}                                           # no time between two reads
+    assert not IntelNpuSource(str(tmp_path / "none*")).available()[0]
+
+
 def _run(index, gpu, named=None):
     metrics = {"tel_cpu_other_avg": {"value": 1.0, "unit": "%"}, "tel_gpu_other_avg": {"value": gpu, "unit": "%"},
                "tel_gpu_windows_avg": {"value": 30.0, "unit": "%"}}

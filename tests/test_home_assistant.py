@@ -133,7 +133,7 @@ def test_earlier_sessions_show_their_room_only_when_one_was_read():
     def page(now, then):
         done = [{"metrics": {"tel_room_temperature_avg": {"value": now}} if now else {}}]
         return _before(SimpleNamespace(
-            mean=100.0, unit="points", lower=False, words=("faster", "slower"), done=done, cv=0.1, name="x", export={"session": {}},
+            mean=100.0, unit="points", lower=False, words=("faster", "slower"), done=done, cv=0.1, name="x", scores=[], export={"session": {}},
             verdict={"level": "trusted", "reasons": []},
             earlier={"earlier": [{"mean": 101.0, "created_at": "2026-12-01 10:00:00", "room": then}], "compare": {}}))
     assert '<th class="n">Room</th>' in page(24.1, 28.0) and "24.1 °C" in page(24.1, 28.0) and "28.0 °C" in page(24.1, 28.0)

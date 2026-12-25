@@ -131,7 +131,7 @@ def test_a_typed_score_keeps_its_own_runs_time_length_and_readings(tmp_path):
     from app.database import Database
     from app.export import build_session_export
     from app.library.readings import add_to_typed
-    from app.test_report import _Test, _experts, _started, _why, run_tiles
+    from app.test_report import _all_readings, _charts, _experts, _started, _Test, _why, chosen_charts, run_tiles
     name, page = "geekbench_ai_npu_openvino", "https://browser.geekbench.com/ai/v1/"
     db = Database(str(tmp_path / "r.db"))
     sid = db.create_session("Automated")
@@ -141,7 +141,8 @@ def test_a_typed_score_keeps_its_own_runs_time_length_and_readings(tmp_path):
                          note=f"finished and uploaded: {page}{i}")
         (folder / f"{name}_r{i}").mkdir(parents=True)
         (folder / f"{name}_r{i}" / "telemetry.csv").write_text(
-            "seconds,cpu_load [%],cpu_package_power [W]\n" + "".join(f"{t}.0,{10 * i},{40 + i}\n" for t in range(20)),
+            "seconds,cpu_load [%],cpu_package_power [W],npu_load [%]\n"
+            + "".join(f"{t}.0,{10 * i},{40 + i},{60 + i}\n" for t in range(20)),
             encoding="utf-8")
     with sqlite3.connect(str(tmp_path / "r.db")) as conn:
         conn.execute("UPDATE results SET timestamp = '2026-12-25 09:37:54'")
@@ -156,7 +157,8 @@ def test_a_typed_score_keeps_its_own_runs_time_length_and_readings(tmp_path):
     t = _Test(export)
     assert _started(t.done[0]) == _started({"timestamp": "2026-12-25 09:36:24"})        # stored as it ended
     assert "90.00 s" in _experts(t) and "Typed score" not in run_tiles(t) and "Run 2" in run_tiles(t)
-    assert "NPU did the test" in _why(t) and "Single Precision may have run on the CPU" in _why(t)
+    assert chosen_charts(t)[0] == "npu_load" and "NPU load" in _charts(t) and ">NPU<" in _all_readings(t)
+    assert "NPU: 62% busy on average" in _why(t) and "Single Precision may have run on the CPU" in _why(t)
 
 
 def test_a_device_the_program_does_not_offer_is_skipped(tmp_path, monkeypatch):

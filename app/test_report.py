@@ -43,6 +43,7 @@ READINGS = {
     "gpu_mem": (("tel_gpu0_vram_used", "tel_gpumem0_dedicated"), "GPU memory used (VRAM)", "GiB", 1, "gpu"),
     "model_mem": (("tel_gpu_model_dedicated",), "Model's GPU memory", "GiB", 1, "gpu"),
     "shared_mem": (("tel_gpu_model_shared", "tel_gpumem0_shared"), "Shared GPU memory (in the RAM)", "GiB", 1, "gpu"),
+    "npu_load": (("tel_npu_load",), "NPU load", "%", 0, "npu"),
     "ram": (("tel_ram_used_gib",), "RAM used", "GiB", 1, "pc"),
     "fps": (("fps",), "Frames per second", "FPS", 0, "game"),
     "drive_busy": (("tel_drive_activity",), "Drive busy", "%", 0, "drive"),
@@ -71,6 +72,7 @@ ALL_READINGS = (
     ("CPU", [("Power", "tel_cpu_package_power", "W", False), ("Clock", "tel_cpu_core_clock_avg", "MHz", False),
              ("Hottest core", "tel_cpu_temperature_hottest", "°C", False), ("Load", "tel_cpu_load", "%", False),
              ("Time at its heat limit", "tel_cpu_at_heat_limit", "%", True)]),
+    ("NPU", [("Load", "tel_npu_load", "%", False)]),             # shown for an NPU test only
     ("Graphics card", [("Load", "tel_gpu0_load", "%", False), ("Power", "tel_gpu0_power", "W", False),
                        ("Temperature", "tel_gpu0_temperature", "°C", False), ("Clock", "tel_gpu0_sm_clock", "MHz", False),
                        ("Memory used", "tel_gpu0_vram_used", "GiB", False),
@@ -190,7 +192,7 @@ class _Test:
     """What the sections share: the test's runs, its numbers and words."""
 
     def __init__(self, export: Mapping):
-        from app.report_set import display_names, tested_names
+        from app.report_set import display_names, scores, tested_names
         self.export = export
         self.name = tested_names(export)[0]
         self.runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == self.name]
@@ -207,6 +209,10 @@ class _Test:
         stats = ((export.get("summaries") or {}).get(self.name) or {}).get("stats") or {}
         self.mean = stats.get("mean") if _num(stats.get("mean")) else None
         self.cv = stats.get("cv_percent") if _num(stats.get("cv_percent")) else None
+        self.scores = scores(self.name, self.runs)          # every result of a test that gives several, else []
+        self.spread = max((s["cv"] or 0 for s in self.scores), default=0) if self.scores and self.cv is not None else self.cv
+        if any(s["lower"] for s in self.scores):
+            self.better = "more tok/s and a shorter time are faster"
         full = display_names(export).get(self.name, self.name)
         self.title, _, rest = full.partition(" (")
         self.detail = rest.rstrip(")") if rest else ""
@@ -255,14 +261,19 @@ def _header(t: _Test) -> str:
     if level == "trusted" and len(t.done) > 1:
         shown = _shown_items(t)        # owner 2026-12-13: the same count as "PC and conditions" (8 vs 7)
         checks = f" · all {len(shown)} checks OK" if shown else ""
-        why = f"{len(t.done)} runs within {t.cv or 0:.1f}% · nothing else busy{checks}"
+        every = "all scores: " if t.scores else ""
+        why = f"{every}{len(t.done)} runs within {t.spread or 0:.1f}% · nothing else busy{checks}"
     else:
         why = "; ".join(t.verdict["reasons"][:3])
         if level == "again":            # which program, in which run (app/report_set.busy_runs)
             from app.report_set import busy_runs
             why = "; ".join(busy_runs(t.export, t.name)[:2]) or why
     facts = []
-    if t.mean is not None:
+    if t.scores:
+        score = _score_cells(t)
+        facts = [f.replace("(earlier:", f"({esc(t.scores[0]['label'])}, earlier:") for f in _compare_facts(t)
+                 if "Last session" not in f] + [f"<span>{t.better[0].upper() + t.better[1:]}</span>"]
+    elif t.mean is not None:
         score = (f'<div class="score">{esc(number(t.mean))}<small> {esc(t.unit)}</small></div>'
                  f'<span class="dir">{t.better}</span>')
         facts = _compare_facts(t)
@@ -291,6 +302,37 @@ def _header(t: _Test) -> str:
             + (f'<p class="sub right">{esc(why)}</p>' if why else "") + score
             + (f'<div class="facts">{"".join(facts)}</div>' if facts else "")
             + f'<p class="sub" style="margin-top:10px">{" · ".join(w for w in where if w)}</p>{badges}</div>')
+
+
+def _score_cells(t: _Test) -> str:
+    """Every result of the test side by side (owner 2026-12-25), each with its own spread and last session; the parts of
+    an official total in a second, smaller row."""
+    from app.automation.runner import CV_LIMIT_PERCENT
+    from app.stats import difference
+    earlier = _earlier_means(t)
+    blocked = t.verdict["level"] == "again" or ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable"
+    before = {} if blocked or not earlier else earlier[0].get("scores") or {}
+
+    def cell(s: Mapping) -> str:
+        said = []
+        if s["cv"] is not None:
+            said.append(f'Runs differ <b{" class=warn" if s["cv"] > CV_LIMIT_PERCENT else ""}>{s["cv"]:.1f}%</b>')
+        old = before.get(s["label"])
+        if old:
+            last = statistics.mean(old)
+            pct = faster_percent(last, s["mean"], s["lower"])
+            real = "" if len(earlier) >= MIN_RUNS else \
+                " · " + difference_text(difference(old, [v for _, v in s["values"]]))
+            said.append(f"Last session {esc(number(last))}" + (f", {_than(pct)}" if abs(pct) >= SAME else "") + real)
+        return (f'<div><div class="lab">{esc(s["label"])}</div><div class="score">{esc(number(s["mean"]))}'
+                f'<small> {esc(s["unit"])}</small></div><p class="sub">{"<br>".join(said)}</p></div>')
+    out = ""
+    for part in (False, True):
+        cells = [cell(s) for s in t.scores if s["part"] == part]
+        if cells:
+            columns = " three" if len(cells) == 3 else " one" if len(cells) == 1 else ""
+            out += f'<div class="scores{columns}{" parts" if part else ""}">{"".join(cells)}</div>'
+    return out
 
 
 def _earlier_means(t: _Test) -> list:
@@ -425,18 +467,32 @@ def _why(t: _Test) -> str:
     if not lines:
         return ""
     if "_npu_" in t.name:
-        lines.append('<p class="why">• The NPU did the test: its load is not read here, its power is part of the CPU\'s.</p>'
+        load = _metric_avg(t, "tel_npu_load_avg")
+        busy = f"{load:.0f}% busy on average" if load is not None else "its load was not read"
+        lines.append(f'<p class="why">• NPU: {busy}, its power is part of the CPU\'s.</p>'
                      '<p class="why">• Single Precision may have run on the CPU.</p>')
     return '<h2>Why this result</h2><div class="card">' + "".join(lines) + "</div>"
+
+
+def _spread_tile(cv: float) -> str:
+    from app.automation.runner import CV_LIMIT_PERCENT
+    ok = cv <= CV_LIMIT_PERCENT
+    return (f'<div class="tile spread{"" if ok else " over"}"><div class="k">Runs differ</div>'
+            f'<div class="v">{cv:.1f}%</div><div class="k">{"OK up to" if ok else "over"} {CV_LIMIT_PERCENT:g}%</div></div>')
+
+
+def _score_block(label: str, tiles: str, mean: float, unit: str) -> str:
+    return (f'<p class="line">{esc(label)}, average <b class="mono">{esc(number(mean, unit))}</b></p>'
+            f'<div class="tiles runs">{tiles}</div>')
 
 
 def run_tiles(t: _Test) -> str:
     """Run 1..N, Runs differ, then the test's own numbers (Geekbench single-core, a drive's 4K...): the same tile
     everywhere, the number only, its unit said once (owner 2026-12-03: one size everywhere; "samples/min" in a tile
-    broke onto two lines); a run retried after a failure is shown once, its last try. Then the average and warm-ups.
+    broke onto two lines). A test with several scores in each run (Geekbench) shows every run of each (owner
+    2026-12-25). A run retried after a failure is shown once, its last try. Then the average and warm-ups.
     Shared by one test's report and the run's report (app/run_report.py)."""
     import re
-    from app.automation.runner import CV_LIMIT_PERCENT
     from app.report import failure_reason
     from app.report_set import key_numbers
     last = {}
@@ -457,11 +513,8 @@ def run_tiles(t: _Test) -> str:
                          f'{"stopped" if stop else "failed"}</div>'
                          f'<div class="k">{esc(failure_reason(r.get("note") or r.get("status")))}</div></div>')
     if t.cv is not None and len(t.done) > 1:
-        ok = t.cv <= CV_LIMIT_PERCENT
-        tiles.append(f'<div class="tile spread{"" if ok else " over"}"><div class="k">Runs differ</div>'
-                     f'<div class="v">{t.cv:.1f}%</div><div class="k">{"OK up to" if ok else "over"} '
-                     f'{CV_LIMIT_PERCENT:g}%</div></div>')
-    for x in (key_numbers(t.export, t.name).split(" · ") if t.done and t.kind != "ai" else []):   # AI: its own section
+        tiles.append(_spread_tile(t.cv))
+    for x in (key_numbers(t.export, t.name).split(" · ") if t.done and t.kind != "ai" and not t.scores else []):   # AI: its own section
         m = re.match(r"^(.*?)\s([\d,.]+)\s*(.*)$", x)
         if m:
             tiles.append(f'<div class="tile"><div class="k">{esc(m.group(1))}</div><div class="v">{esc(m.group(2))}</div>'
@@ -469,7 +522,16 @@ def run_tiles(t: _Test) -> str:
     if not tiles:
         return ""
     out = f'<div class="tiles runs">{"".join(tiles)}</div>'
-    if t.mean is not None:
+    if t.scores and t.mean is not None:
+        out = _score_block(t.scores[0]["label"], "".join(tiles), t.mean, t.unit)
+        for s in t.scores[1:]:
+            row = "".join(f'<div class="tile"><div class="k">Run {esc(r.get("run_index"))}</div><div class="v">{esc(number(v))}'
+                          f'</div><div class="k">{_than(faster_percent(v, s["mean"], s["lower"])) if len(s["values"]) > 1 else "&nbsp;"}'
+                          "</div></div>" for r, v in s["values"])
+            if s["cv"] is not None:
+                row += _spread_tile(s["cv"])
+            out += _score_block(s["label"], row, s["mean"], s["unit"])
+    elif t.mean is not None:
         out += f'<p class="line">Average <b class="mono">{esc(number(t.mean, t.unit))}</b></p>'
     out += "".join(f'<p class="line sub">Warm-up <span class="mono">{esc(number(w["score"], t.unit))}</span>, '
                    f'not counted.</p>' for w in t.warmups)
@@ -548,6 +610,8 @@ def _chart(t: _Test, key: str) -> str:
 def chosen_charts(t: _Test) -> List[str]:
     """The charts that matter for this kind of test, leaving out a part that was idle (its place goes to the CPU's)."""
     wanted = list(CHARTS_OF.get(t.kind, CHARTS_OF["cpu"]))
+    if "_npu_" in t.name:
+        wanted.insert(0, "npu_load")
     if t.kind not in NO_GPU_KINDS and t.idle("gpu"):
         wanted = [k for k in wanted if READINGS[k][4] != "gpu"] + list(CPU_INSTEAD)
     # an AI test shows both the model's own GPU memory and the whole card's (owner 2026-12-11: a VRAM chart)
@@ -664,25 +728,37 @@ def _before(t: _Test) -> str:
 
     def room(v) -> str:
         return (f'<td class="n">{f"{v:.1f} °C" if _num(v) else "-"}</td>') if rooms else ""
-    rows = [f'<tr><td><b>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</b></td>'
-            f'<td class="n"><b>{esc(number(t.mean, t.unit))}</b></td>{room(now_room)}<td class="n">-</td></tr>']
+
+    def results(mean, old=None) -> str:
+        """The result's cell, or one cell for each result of a test that gives several."""
+        if not t.scores:
+            return f'<td class="n">{esc(number(mean, t.unit))}</td>'
+        means = [s["mean"] for s in t.scores] if old is None else \
+            [mean] + [statistics.mean(old[s["label"]]) if old.get(s["label"]) else None for s in t.scores[1:]]
+        return "".join(f'<td class="n">{esc(number(v))}</td>' for v in means)
+    rows = [f'<tr class="now"><td>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</td>'
+            f'{results(t.mean)}{room(now_room)}<td class="n">-</td></tr>']
     blocked = ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable"
     for e in earlier:
         than = "not compared" if blocked else _than(faster_percent(e["mean"], t.mean, t.lower), t.words).replace("= average", "the same")
-        rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td><td class="n">{esc(number(e["mean"], t.unit))}</td>{room(e.get("room"))}'
+        rows.append(f'<tr><td>{_short_day(e.get("created_at"))}</td>{results(e["mean"], e.get("scores") or {})}{room(e.get("room"))}'
                     f'<td class="n">{than}</td></tr>')
     means = [e["mean"] for e in earlier] + [t.mean]
     spread = 100.0 * max(means) / min(means) - 100.0 if min(means) > 0 else 0.0
-    note = (f'<tr><td colspan="3" class="sub">Sessions here differ up to {spread:.0f}%: compare with the range, '
+    wide = 3 + max(len(t.scores) - 1, 0) + bool(rooms)
+    of = f"{esc(t.scores[0]['label'])} here differs" if t.scores else "Sessions here differ"
+    note = (f'<tr><td colspan="{wide}" class="sub">{of} up to {spread:.0f}%: compare with the range, '
             "not only the last one.</td></tr>") if len(earlier) > 1 and not blocked else ""
-    note += f'<tr><td colspan="3" class="sub">{left}</td></tr>' if left else ""
+    note += f'<tr><td colspan="{wide}" class="sub">{left}</td></tr>' if left else ""
     facts = _compare_facts(t)
     state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""
     state = state.split(" (")[0]
-    return (f'<details><summary>On this PC before <span class="r">{state}</span></summary><div class="in"><table>'
-            '<tr><th>When</th><th class="n">Result</th>' + ('<th class="n">Room</th>' if rooms else "")
-            + '<th class="n">That session was</th></tr>'
-            + "".join(rows) + note + "</table></div></details>")
+    return (f'<details><summary>On this PC before <span class="r">{state}</span></summary><div class="in"><div class="wide"><table>'
+            '<tr><th>When</th>'
+            + ("".join(f'<th class="n">{esc(s["label"])}<br>{esc(s["unit"])}</th>' for s in t.scores)
+               or '<th class="n">Result</th>') + ('<th class="n">Room</th>' if rooms else "")
+            + f'<th class="n">{esc(t.scores[0]["label"]) + " was" if t.scores else "That session was"}</th></tr>'
+            + "".join(rows) + note + "</table></div></div></details>")
 
 
 def _ai(t: _Test) -> str:
@@ -767,6 +843,8 @@ def _all_readings(t: _Test) -> str:
 
     body = []
     for group, rows in ALL_READINGS:
+        if group == "NPU" and "_npu_" not in t.name:
+            continue
         lines = []
         for label, key, unit, share in rows:
             if share:       # the share of each run's time: the least, average and most of the runs
@@ -887,6 +965,10 @@ h2{font-size:13px;letter-spacing:.08em;text-transform:uppercase;color:var(--m);m
 .score{font-size:44px;font-weight:600;margin:14px 0 0;display:inline-block;border-bottom:3px solid var(--a);
 line-height:1.1;padding-bottom:4px}.score small{font-size:18px;color:var(--m);font-weight:400}.score.none{font-size:28px}
 .dir{color:var(--m);font-size:13px;margin-left:8px}
+.scores{display:grid;grid-template-columns:repeat(2,1fr);gap:18px 20px;margin-top:16px}.scores.three{grid-template-columns:repeat(3,1fr)}
+.scores.one{grid-template-columns:1fr}.scores .score{font-size:38px;margin:0}.scores .sub{margin-top:6px}.scores .lab{color:var(--m);font-size:14px}
+.scores b{font-weight:400}.scores.parts .score{font-size:24px}.scores.parts .score small{font-size:14px}tr.now td{font-weight:600}
+.wide{overflow-x:auto}.wide td:first-child:not([colspan]){white-space:nowrap}
 .pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;border:1px solid;
 white-space:nowrap}
 .ok{color:var(--s);border-color:var(--s)}.care{color:var(--a);border-color:var(--a)}.bad{color:var(--r);border-color:var(--r)}
@@ -947,7 +1029,8 @@ a{color:var(--s)}
 .tiles.runs{grid-template-columns:repeat(4,1fr)}.tiles.five{grid-template-columns:repeat(5,1fr)}.runs .tile{padding:8px 10px}
 .runs .tile .k{font-size:12px;color:var(--m);font-family:inherit}.runs .tile .v{font-size:18px;font-weight:600;line-height:1.3}
 .line{font-size:13px;margin:8px 0 0}.line.sub{margin-top:4px}
-@media (max-width:560px){.score{font-size:36px}.charts{grid-template-columns:1fr}.tiles.runs{grid-template-columns:repeat(2,1fr)}}
+@media (max-width:560px){.score{font-size:36px}.scores .score{font-size:26px}.scores .score small{font-size:13px}
+.scores.three{grid-template-columns:repeat(2,1fr)}.charts{grid-template-columns:1fr}.tiles.runs{grid-template-columns:repeat(2,1fr)}}
 """
 
 

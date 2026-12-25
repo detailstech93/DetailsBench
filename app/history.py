@@ -276,6 +276,16 @@ def _driver_shares(db, runs: List[Mapping], key: str = "tel_cpu_driver_avg") -> 
     return out
 
 
+def _score_values(db, name: str, runs: List[Mapping]) -> dict:
+    """{label: [each run's value]} of a test that gives several results in each run (app/report_set.SCORES), else {}."""
+    from app.metrics_summary import metrics_dict
+    from app.report_set import SCORES, scores
+    if not hasattr(db, "get_result_metrics") or not any(re.fullmatch(test, name) for test, _ in SCORES):
+        return {}
+    runs = [dict(r, metrics=metrics_dict(db.get_result_metrics(r["id"]))) for r in runs]
+    return {s["label"]: [v for _, v in s["values"]] for s in scores(name, runs)}
+
+
 def run_again(db, manifest: Optional[Mapping], runs: List[Mapping]) -> bool:
     """Other programs or drivers were busy during these runs of one test: its report says Run again (app/trust.py).
     shortcut: drivers are judged against the session's own runs, not its earlier ones; pass those too if a report
@@ -343,6 +353,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
                                 "driver": _driver_shares(db, group), "side": side,
+                                "scores": _score_values(db, name, group),
                                 "room": sum(rooms) / len(rooms) if rooms else None})
     rows = []
     for name in sorted(n for n in wanted if found[n] or left_out[n]):

@@ -1138,4 +1138,6 @@ def default_sources(platform_name: str = sys.platform) -> list:
         sources.append(RaplSource())
         sources.append(CpuHeatSource())
         sources.append(NvmeDriveSource())
+        from app.telemetry.gpu_programs import IntelNpuSource
+        sources.append(IntelNpuSource())
     return sources

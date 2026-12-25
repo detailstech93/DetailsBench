@@ -134,7 +134,7 @@ CHART_KEYS = ("cpu_load", "cpu_temperature_hottest", "cpu_package_power", "cpu_c
               # what held a part back, second by second (owner 2026-12-02): read over the busy seconds only
               "cpu_at_heat_limit", "cpu_at_power_limit", "cpu_power_limit", "gpu0_limit_power", "gpu0_limit_heat",
               "gpu0_power_limit", "drive_activity", "drive_temperature", "drive_warning_temperature",
-              "drive_at_heat_limit")
+              "drive_at_heat_limit", "npu_load")
 
 
 def chart_series(result: TelemetryResult, keys=CHART_KEYS, max_points: int = 300) -> Dict[str, tuple]:

@@ -212,7 +212,8 @@ def test_the_summary_shows_each_tests_main_numbers_in_run_order(tmp_path):
     assert rs.key_numbers(export, "sevenzip_benchmark") == ""
     path = rs.write_report_set(export, tmp_path / "reports")
     page = path.read_text(encoding="utf-8")                  # its own tiles: the number, the unit under it
-    assert '<div class="k">Single-Core</div><div class="v">2,033</div><div class="k">points</div>' in page
+    assert 'Sequential write, average <b class="mono">6,188 MiB/s</b>' in page
+    assert 'Single-Core, average <b class="mono">2,033 points</b>' in page       # a score of its own: its own runs
     assert page.index("geekbench7_cpu") < page.index("diskspd") < page.index("stress_cpu_gpu")     # as they ran
 
 

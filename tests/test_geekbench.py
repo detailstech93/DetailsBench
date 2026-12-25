@@ -258,6 +258,60 @@ def test_the_report_shows_single_core_next_to_multi_core(tmp_path):
     assert "CPU, Single-Core</div><div class=\"value\">2,042 <span>points" in html
 
 
+@pytest.mark.parametrize("version", ["6", "7"])
+def test_the_report_shows_every_score_and_every_run_of_it(tmp_path, version):
+    """Owner, 2026-12-25: one number at the top "though the test gives two", and three runs for the first only."""
+    from app.database import Database
+    from app.export import build_session_export
+    from app.report_set import one_test
+    from app.test_report import _before, _header, _Test, run_tiles
+    name = f"geekbench{version}_cpu"
+    db = Database(str(tmp_path / "r.db"))
+    for off in (50.0, 0.0):
+        sid = db.create_session("Automated")
+        for i, (multi, single) in enumerate(((2665.0, 1100.0), (2704.0, 1150.0), (2730.0, 1200.0)), 1):
+            rid = db.create_result(sid, name, "cpu", multi - off, unit="points", run_index=i)
+            db.save_result_metrics(rid, {"single_core_score": (single - off, "points")})   # a typed one has no other
+            db.create_result(sid, "sevenzip_benchmark", "cpu", multi, unit="MIPS", run_index=i)
+    export = build_session_export(db, sid)
+    export["earlier"] = [{"benchmark": name, "compare": {"status": "ok"}, "left_out": [], "earlier": [
+        {"mean": 2649.7, "created_at": "2026-12-01T10:00:00", "scores": {"Multi-Core": [2649.7], "Single-Core": [1100.0]}}]}]
+    t = _Test(one_test(export, name))
+    top = _header(t)
+    multi, single = top.split('<div class="lab">')[1:]
+    assert multi.startswith("Multi-Core<") and "2,700<small> points" in multi and "Last session 2,650, 1.9% slower" in multi
+    assert single.startswith("Single-Core<") and "1,150<small> points" in single and "Last session 1,100, 4.3% slower" in single
+    assert "Runs differ <b>1.2%" in multi and "Runs differ <b class=warn>4.3%" in single
+    assert t.verdict["reasons"] == ["Single-Core: runs differ 4.3%"] and "Use with care" in top
+    assert 'Multi-Core<br>points</th><th class="n">Single-Core<br>points</th>' in _before(t)
+    multi, single = run_tiles(t).split("Single-Core, average ")
+    assert multi.startswith('<p class="line">Multi-Core, average <b class="mono">2,700 points</b>')
+    assert single.startswith('<b class="mono">1,150 points</b>')
+    for part, values in ((multi, ("2,665", "2,704", "2,730")), (single, ("1,100", "1,150", "1,200"))):
+        assert [f">{v}<" in part for v in values] == [True] * 3
+        assert [part.count(f"Run {i}<") for i in (1, 2, 3)] == [1, 1, 1] and part.count("Runs differ") == 1
+    assert "over 3%" in single and "OK up to 3%" in multi              # each score's own spread
+    export["earlier"][0]["compare"]["status"] = "not_comparable"
+    assert "Last session" not in _header(_Test(one_test(export, name)))
+    alone = _Test(one_test(export, "sevenzip_benchmark"))              # one result: as before
+    assert '<p class="line">Average <b' in run_tiles(alone) and '<div class="score">2,700' in _header(alone)
+    assert 'class="lab"' not in _header(alone) and alone.verdict["level"] == "trusted"
+
+
+def test_an_earlier_session_keeps_every_score(tmp_path):
+    from app.database import Database
+    from app.history import _score_values
+    db = Database(str(tmp_path / "r.db"))
+    sid = db.create_session("Automated")
+    for i in (1, 2):
+        rid = db.create_result(sid, "mlperf_client", "ai", 200.0 + i, unit="tok/s", run_index=i)
+        db.save_result_metrics(rid, {"ttft_s": (0.06 + i / 100, "s")})
+    runs = db.get_runs(sid, include_test=True)
+    assert _score_values(db, "mlperf_client", runs) == {"Token generation": [201.0, 202.0],
+                                                        "Time to first token": pytest.approx([70.0, 80.0])}
+    assert _score_values(db, "sevenzip_benchmark", runs) == {}
+
+
 def test_geekbench_6_runs_the_same_way(tmp_path, monkeypatch):
     """Owner, 2026-10-20: "yes, I allow it" (Geekbench 6 automated, its uploads too). Not verified before a real run."""
     exe = r"C:\PF\Geekbench 6\geekbench6.exe"

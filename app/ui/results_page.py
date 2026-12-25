@@ -73,7 +73,7 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
                 t = _Test(one_test(export, name))
                 tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
                               "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"],
-                              "scores": [float(r["score"]) for r in t.done], "cv": t.cv,
+                              "scores": [float(r["score"]) for r in t.done], "cv": t.spread,
                               "warmups": len(t.warmups), "playable": t.playable or _kept(export, name, t)})
                 kind = KIND.get(t.kind.lower(), t.kind[:1].upper() + t.kind[1:])
                 if kind and kind not in kinds:

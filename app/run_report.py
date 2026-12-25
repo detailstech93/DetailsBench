@@ -102,11 +102,12 @@ def _card(t: _Test, file: Optional[str]) -> str:
     result = str(t.outcome.get("result") or "")
     tiles = run_tiles(t) or ("" if _reason(t) in result else f'<p class="line sub">{esc(result)}</p>')
     took = f'took {t.outcome.get("time")}' if t.outcome.get("seconds") else ""
-    end = " · ".join(x for x in (f"{text[0].upper() + text[1:]} for this PC" if text else "", took) if x)
+    main = f"{t.scores[0]['label']}: " if t.scores else ""
+    end = " · ".join(x for x in (f"{main}{text if main else text[0].upper() + text[1:]} for this PC" if text else "", took) if x)
     end = esc(end[0].upper() + end[1:]) if end else ""
     return (f'<div class="card"><div class="row"><span>{_name(t, file, cls)}'
             + (f' <span class="mark" title="{esc(text)} on this PC">{mark}</span>' if mark else "") + "</span>"
-            f'<span class="line sub">{esc(t.unit)}{" · " + t.better if t.lower and t.unit else ""}</span></div>'
+            f'<span class="line sub">{"" if t.scores else esc(t.unit)}{" · " + t.better if t.lower and t.unit else ""}</span></div>'
             f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")
 
 
