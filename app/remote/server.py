@@ -53,6 +53,7 @@ MAX_BODY = 16 * 1024
 REQUEST_TIMEOUT = 20         # seconds a connection may stay silent (security review, 2026-10-21)
 LIMITS = {"repetitions": (1, 50), "warmup_runs": (0, 10), "cooldown_seconds": (0, 3600)}
 MAX_TESTS = 100
+MAX_SETS = 10               # settings of one game in a row
 COOKIE = "pcbm"
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
                "img-src data:; font-src data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -154,6 +155,19 @@ def check_start(body: object, offered: List[str]) -> Tuple[Optional[dict], str]:
         if any(p is None for p in presets.values()):
             return None, "a game preset is not valid"
         out["game_presets"] = {test_id: p.to_dict() for test_id, p in presets.items()}
+    several = body.get("game_sets")             # optional: {test id: [preset, ...]}, one game with several settings
+    if several is not None:
+        from app.games.presets import from_page
+        if not isinstance(several, dict) or not set(several) <= set(out["ids"]):
+            return None, "game_sets must name the games picked"
+        out["game_sets"] = {}
+        for test_id, sent in several.items():
+            if not isinstance(sent, list) or not 1 <= len(sent) <= MAX_SETS:
+                return None, f"a game takes 1 to {MAX_SETS} settings in a row"
+            sets = [from_page(p) for p in sent]
+            if any(p is None for p in sets):
+                return None, "a game preset is not valid"
+            out["game_sets"][test_id] = [p.to_dict() for p in dict.fromkeys(sets)]
     shutdown = body.get("shutdown_after")       # optional: shut the PC down when the run ends (app/ui/shutdown_after.py)
     if shutdown is not None:
         if not isinstance(shutdown, bool):

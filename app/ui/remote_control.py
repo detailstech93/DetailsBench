@@ -218,9 +218,10 @@ def game_lists(w) -> dict:
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,
                  launch: Optional[Callable] = None, stress_minutes: Optional[int] = None,
                  game_presets: Optional[dict] = None, shutdown_after: bool = False,
-                 defer: bool = False) -> Tuple[bool, str]:
+                 defer: bool = False, game_sets: Optional[dict] = None) -> Tuple[bool, str]:
     """Start the tests the page picked, like Run selected on the Tests screen but without its windows.
-    game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset)."""
+    game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset).
+    game_sets: {test id: [preset dict, ...]}, a game run once with each, one after another (owner 2026-12-25)."""
     from app.ui import run_tests
     from app.ui.automation_panel import EXTRA_RUNS
     panel, page = window.automation_panel, window.tests_page
@@ -239,20 +240,31 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     games = [g for g in (run_tests.game_of(e) for e in entries) if g]
     if games and kde_line():                # every listed game is driven with keys and clicks
         return False, KDE_NOT_ALLOWED
-    preset, per_game = None, None
+    preset, per_game, sets = None, None, {}
     if games:
         from app.games import presets, screen_modes
         chosen = {run_tests.game_of(e)[0]: presets.GamePreset.from_dict((game_presets or {}).get(e.id))
                   for e in entries if run_tests.game_of(e) and e.id in (game_presets or {})}
+        sets = {run_tests.game_of(e)[0]: [presets.GamePreset.from_dict(p) for p in game_sets[e.id]]
+                for e in entries if run_tests.game_of(e) and (game_sets or {}).get(e.id)}
+        chosen.update({app_id: several[0] for app_id, several in sets.items()})
+        offered_now = run_tests.read_offered(games, data_dir)
+        for app_id, several in sets.items():    # before anything starts, not in the middle of the line
+            choices = (offered_now.get(app_id) or (None, None))[0]
+            for p in several:
+                lacks = presets.missing(app_id, choices, p)
+                if lacks:
+                    return False, (f"{dict(games)[app_id]} ({run_tests.settings_name(app_id, p, choices)}): the game "
+                                   f"does not have {', '.join(lacks)}. Remove these settings from the line.")
         desktop = screen_modes.desktop_resolution()
-        for app_id, p in chosen.items():
+        for app_id, p in [(a, p) for a, first in chosen.items() for p in sets.get(a, [first])]:
             if (desktop and p.resolution not in (presets.KEEP, desktop)
                     and presets.desktop_only(app_id, p.upscaler, p.frame_gen)):
                 return False, (f"{dict(games)[app_id]}: FSR frame generation runs only at the desktop's resolution, "
                                f"{desktop} now. Choose {desktop}, or another frame generation.")
         preset = next(iter(chosen.values()), None) or run_tests.last_preset(data_dir)
         per_game = chosen or None
-        run_tests.save_preset(data_dir, games, preset, run_tests.read_offered(games, data_dir), per_game)
+        run_tests.save_preset(data_dir, games, preset, offered_now, per_game)
     minutes = None
     if any(e.id.startswith("stress_") for e in entries):
         from app.stress.workload import DEFAULT_MINUTES, stress_minutes as last_minutes
@@ -261,7 +273,7 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     from app.ui import shutdown_after as power
     shutdown = bool(shutdown_after) and power.why_not_offered() is None
     choice = run_tests.RunChoice(repetitions, warmup_runs, cooldown_seconds, preset, minutes, EXTRA_RUNS, per_game,
-                                 shutdown)
+                                 shutdown, game_sets=sets or None)
     run_tests._save_plan(data_dir, entries, choice)
     lhm = panel.lhm
     try:
@@ -288,14 +300,15 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     if any(e.source == "steam" for e in entries):   # Steam games each run alone, in line, as from the PC's dialog
         prepared = run_tests.Prepared([e for e in entries if e.source != "steam"],
                                       [e for e in entries if e.source == "steam"], choice, games,
-                                      run_tests.read_offered(games, data_dir), confirmed=True, order=list(ids),
+                                      offered_now, confirmed=True, order=list(ids),
                                       tools_ready=tools_ready)
         started = go(launch or run_tests.begin)(window, prepared)
     else:
         started = go(launch or run_tests.launch)(window, entries, choice, confirm=confirm, tools_ready=tools_ready)
     if not started:
         return False, panel.status_label.text() or "Not started."
-    window.status_label.setText(f"Started from the remote page: {len(entries)} test(s).")
+    count = len(entries) + sum(len(several) - 1 for several in sets.values())
+    window.status_label.setText(f"Started from the remote page: {count} test(s).")
     note = "" if lhm_ready or not panel.telemetry_box.isChecked() else \
         " Without CPU sensors: LibreHardwareMonitor is not running on the PC."
     admin = [e for e in entries if any(warning for _, _, warning in remote_listing([e]))]
@@ -305,7 +318,7 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
         note += " The PC first measures itself at rest for 30 s."
     if shutdown:
         note += " The PC shuts down when the run ends, once everything is saved (60 s to cancel at the PC)."
-    return True, f"Started {len(entries)} test(s), {repetitions} measured run(s) each.{note}"
+    return True, f"Started {count} test(s), {repetitions} measured run(s) each.{note}"
 
 
 def _score(value) -> str:
@@ -650,10 +663,10 @@ class RemoteApi:
         return out
 
     def start(self, ids, repetitions, warmup_runs, cooldown_seconds, stress_minutes=None,
-              game_presets=None, shutdown_after=False) -> Tuple[bool, str]:
+              game_presets=None, shutdown_after=False, game_sets=None) -> Tuple[bool, str]:
         return self.main.run(lambda: remote_start(self.window, ids, repetitions, warmup_runs, cooldown_seconds,
                                                   stress_minutes=stress_minutes, game_presets=game_presets,
-                                                  shutdown_after=shutdown_after, defer=True))
+                                                  shutdown_after=shutdown_after, defer=True, game_sets=game_sets))
 
     def _phone_queueable(self) -> List[str]:
         """Queue next from the phone (owner, 2026-10-24): the automatic tests that join the run going on with no

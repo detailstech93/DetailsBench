@@ -1012,3 +1012,42 @@ def test_the_phone_says_which_resolution_fsr_frame_generation_needs(tmp_path, mo
     ok, text = remote_start(w, ["cp"], 1, 0, 0, launch=lambda *a, **k: started.append(1) or True,
                             game_presets={"cp": chosen})
     assert not ok and "Choose 1920x1080" in text and not started
+
+
+def test_one_game_with_several_settings_from_the_phone(tmp_path, monkeypatch):
+    """Owner 2026-12-25: the settings kept on the page run one after another, as from the PC's game card."""
+    from app.games import screen_modes
+    from app.ui import run_tests
+    from app.ui.remote_control import remote_start
+    raw = {"mode": "raw", "quality": "ultra", "resolution": "1920x1080", "ray_tracing": "off"}
+    fsr = dict(raw, mode="upscaling", upscaler="fsr", upscaler_mode="quality")
+    req = {"ids": ["cp"], "repetitions": 1, "warmup_runs": 0, "cooldown_seconds": 0, "game_presets": {"cp": raw}}
+    out, why = rs.check_start(dict(req, game_sets={"cp": [raw, fsr, dict(raw, upscaler="dlss")]}), ["cp"])
+    assert why == "" and [s["upscaler"] for s in out["game_sets"]["cp"]] == ["off", "fsr"]      # the same one once
+    assert "game_sets" not in rs.check_start(req, ["cp"])[0]
+    for bad in ({"other": [raw]}, {"cp": []}, {"cp": [raw] * 11}, {"cp": raw}, {"cp": ["x"]}, [raw]):
+        assert rs.check_start(dict(req, game_sets=bad), ["cp"])[0] is None, bad
+
+    lists = {"resolution": ["1920x1080", "2560x1440"], "preset": ["Low", "Ultra"], "upscaling": ["Off", "FSR3"],
+             "fsr3_mode": ["Quality", "Balanced"], "ray_tracing": [False, True]}
+    monkeypatch.setattr(run_tests, "game_of", lambda e: ("1091500", "Cyberpunk 2077"))
+    monkeypatch.setattr(run_tests, "read_offered", lambda games, data_dir: {"1091500": (lists, None)})
+    monkeypatch.setattr("app.games.presets.missing",
+                        lambda app_id, offered, p: ["High"] if p.quality == "high" else [])
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
+    game = _entry("cp", group="game")
+    game.source = "steam"
+    w, started = _window(tmp_path, [game]), []
+
+    def start(sets, now=raw):
+        return remote_start(w, ["cp"], 1, 0, 0, launch=lambda window, p, **k: started.append(p) or True,
+                            game_presets={"cp": now}, game_sets={"cp": sets})
+    fg = dict(fsr, mode="upscaling_fg", frame_gen="x2", resolution="2560x1440")
+    ok, text = start([raw, dict(raw, quality="high")])
+    assert not ok and "does not have High" in text and not started
+    ok, text = start([raw, fg])
+    assert not ok and "Choose 1920x1080" in text and not started
+    ok, text = start(out["game_sets"]["cp"], now=fg)            # what the lists show now is not run: not judged
+    assert ok and "Started 2 test(s)" in text
+    runs = run_tests.by_settings(started[0], game)
+    assert [r.choice.game_presets["1091500"].upscaler for r in runs] == ["off", "fsr"]
