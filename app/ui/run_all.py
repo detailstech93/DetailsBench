@@ -193,7 +193,7 @@ def root_packages(items: List[Item], family: Optional[str], ncurses_present=None
     (owner, 2026-11-19: four prompts nobody answered waited 15 minutes each and failed). Chrome's own file is not a
     package name: it is installed on its own, with the same password (root_commands)."""
     import shutil
-    from app.pro import geekbench, handbrake, passmark
+    from app.pro import geekbench, handbrake, opencl, passmark
     from data.installers import HANDBRAKE_CLI
     present = ncurses_present or passmark.ncurses5_present
     opencl_present = opencl_present or geekbench.opencl_ready
@@ -212,9 +212,8 @@ def root_packages(items: List[Item], family: Optional[str], ncurses_present=None
             found.append((item, HANDBRAKE_CLI["linux"][family]))    # ARM (owner 2026-12-23: it asked on its own)
         elif kind == "zip" and item.plan.get("then") == "ncurses5" and passmark.NCURSES5_PACKAGES.get(family or "")                 and not present():
             found.append((item, passmark.NCURSES5_PACKAGES[family]))
-        elif kind == "zip" and item.plan.get("then") == "opencl" and geekbench.OPENCL_PACKAGES.get(family or "") \
-                and not opencl_present():
-            found.append((item, geekbench.OPENCL_PACKAGES[family]))     # Geekbench's OpenCL test (2026-11-19)
+        elif kind == "zip" and item.plan.get("then") == "opencl" and not opencl_present():
+            found += [(item, p) for p in opencl.packages(family)]       # Geekbench's OpenCL test (2026-11-19)
     return found
 
 

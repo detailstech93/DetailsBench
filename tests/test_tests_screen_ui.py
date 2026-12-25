@@ -246,6 +246,11 @@ def test_progress_bar_moves_during_a_long_run():
                             lhm=SimpleNamespace(busy=lambda: False, active=lambda: False), run_progress=lambda: (0.25, 450.0))
     s = plan_state(panel, {})
     assert progress_percent(s) == 25 and s.text.endswith("(7:30 left)")
+    # GMKtec, 2026-12-25: a slow graphics chip went past the usual time and "0:00 left" stood for minutes
+    panel.run_progress = lambda: (0.97, 0.0)
+    assert plan_state(panel, {}).text.endswith("(taking longer than usual)")
+    panel.run_progress = lambda: (1.0, 0.0)             # a stress test's set time is over
+    assert plan_state(panel, {}).text.endswith("(0:00 left)")
 
 
 OFFERED = {"1091500": ({"resolution": ["2560x1440"], "preset": ["Custom", "Ultra"], "upscaler": ["Off", "DLSS Quality"],

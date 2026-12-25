@@ -234,10 +234,11 @@ def allowed_packages() -> set:
     from data.installers import HANDBRAKE_CLI, INSTALLERS
     from app.pro.handbrake import FLATPAK_ID
     from app.pro.passmark import NCURSES5_PACKAGES
-    from app.pro.geekbench import OPENCL_PACKAGES
+    from app.pro.opencl import INTEL_PACKAGES, MESA_PACKAGES, ROCM_PACKAGES
     from app.pro.linux_gl import WAYLAND_BUILDS
     from app.ui.run_all import LIBATOMIC
-    names = {"mangohud", *NCURSES5_PACKAGES.values(), *OPENCL_PACKAGES.values(), *WAYLAND_BUILDS.values(),
+    names = {"mangohud", *NCURSES5_PACKAGES.values(), *MESA_PACKAGES.values(),
+             *(p for names in (*INTEL_PACKAGES.values(), *ROCM_PACKAGES.values()) for p in names), *WAYLAND_BUILDS.values(),
              *LIBATOMIC.values(), *HANDBRAKE_CLI["linux"].values(), FLATPAK_ID, "flatpak"}
     for entry in INSTALLERS.values():
         linux = entry.get("linux") if isinstance(entry, dict) else None

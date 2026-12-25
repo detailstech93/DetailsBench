@@ -39,7 +39,7 @@ def _size(gb: Optional[float]) -> Optional[str]:
 
 
 def opencl_text() -> Optional[str]:
-    """Linux, AMD card: which OpenCL driver the tests use and why (app/pro/opencl.py); None elsewhere."""
+    """Linux: which OpenCL driver the tests use and why (app/pro/opencl.py); None elsewhere."""
     import sys
     if not sys.platform.startswith("linux"):
         return None
@@ -50,10 +50,13 @@ def opencl_text() -> Optional[str]:
         return None
     if p.driver == "system":
         return None
-    name = "Mesa Rusticl" if p.driver == "rusticl" else "AMD ROCm"
+    name = opencl.NAMES[p.driver]
     where = " in the app's distrobox" if p.prefix else ""
     missing = "; not installed yet: the Install button of an OpenCL test installs it" if p.blocked else ""
-    return f"{name}{where} ({p.why}){missing}"
+    if p.driver == "nvidia" and p.blocked:
+        missing = "; not installed: it comes with the packages of the NVIDIA driver"
+    why = f" ({p.why})" if p.why else ""
+    return f"{name}{where}{why}{missing}"
 
 
 def hardware_rows(hw: Optional[dict], opencl_text: Optional[str] = None) -> dict:

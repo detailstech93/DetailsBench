@@ -822,7 +822,9 @@ def _plan_state(panel, result: dict) -> RunState:
         progress = panel.run_progress() if hasattr(panel, "run_progress") else None
         if progress is not None:
             fraction, left = progress
-            return RunState(True, done, total, f"{text} ({elapsed_text(left)} left)", fraction,
+            # past its usual time a test counts no further down: it only says so (its fraction stays under 1)
+            rest = "taking longer than usual" if left <= 0 and fraction < 1 else f"{elapsed_text(left)} left"
+            return RunState(True, done, total, f"{text} ({rest})", fraction,
                             counts="")
         return RunState(True, done, total, text, counts="")
     if result.get("started"):

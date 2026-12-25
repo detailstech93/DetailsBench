@@ -68,6 +68,8 @@ STEP_ERROR = re.compile(r"ERROR:gpu_workload\.cpp\(\d+\)\] (cl\w+)\(.* returned 
 STEP_ERROR_WAIT = 60.0          # seconds Geekbench gets to end by itself after it
 RUNNING = re.compile(r"^\s*Running (.+?)\s*$", re.M)
 RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
+PLATFORM = re.compile(r"^\s*Platform Name\s+(.+?)\s*$", re.M)
+DRIVER_VERSION = re.compile(r"^\s*Device Driver Version\s+(.+?)\s*$", re.M)
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
 ROW = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*$")
 WARNING = ("Geekbench 7's free version uploads every result to the Geekbench Browser (browser.geekbench.com) and needs "
@@ -171,10 +173,6 @@ def biggest_gpu_name() -> Optional[str]:
     return max(adapters, key=lambda a: a.dedicated_total).name if adapters else None
 
 
-# Linux: Mesa's OpenCL driver (Rusticl) by distribution family (Fedora 45 on the GEEKOM, 2026-11-19: only the ICD
-# loader was there, Geekbench listed no OpenCL device). Rusticl serves AMD only when RUSTICL_ENABLE names radeonsi.
-OPENCL_PACKAGES = {"fedora": "mesa-libOpenCL", "debian": "mesa-opencl-icd", "arch": "opencl-mesa",
-                   "suse": "Mesa-libRusticlOpenCL"}
 ICD_DIRS = ("/etc/OpenCL/vendors", "/usr/share/OpenCL/vendors")
 # v3d: the Raspberry Pi's (owner's Pi 5, 2026-12-23: "lists no OpenCL device"; with it, "V3D 7.1.10.2")
 RUSTICL_DRIVERS = "radeonsi,iris,nouveau,panfrost,asahi,freedreno,v3d"
@@ -207,35 +205,36 @@ def _boxed() -> bool:
     return _family() == "fedora" and distrobox.immutable()
 
 
-def opencl_install_text(present=opencl_ready, family=_family, boxed=_boxed) -> str:
+def opencl_install_text(present=opencl_ready, family=_family, boxed=_boxed, packages=opencl.packages) -> str:
     """What the Install button does after unpacking Geekbench on Linux (shown before the owner says Yes)."""
     if present():
         return "An OpenCL driver is already installed."
-    package = OPENCL_PACKAGES.get(family() or "")
+    package = " and ".join(packages(family()))
     if package and boxed():
         return (f"Its OpenCL test needs Mesa's OpenCL (Rusticl): the app installs {package} in its distrobox "
                 "(no password, nothing changed on the system) and runs the OpenCL test there.")
     if package:
-        return (f"Its OpenCL test needs an OpenCL driver: the app installs {package} (Mesa's OpenCL) with your "
+        return (f"Its OpenCL test needs an OpenCL driver: the app installs {package} with your "
                 "distribution's package manager, and the system asks for your password once.")
     return "Its OpenCL test needs an OpenCL driver, which the app cannot install on this distribution."
 
 
 def install_opencl(progress=lambda text: None, present=opencl_ready, family=_family, commands=None,
-                   run=None):
-    """After the zip: install Mesa's OpenCL driver when none is registered (winget.Outcome)."""
+                   run=None, packages=opencl.packages):
+    """After the zip: install the OpenCL driver of this PC's card when it is not there (winget.Outcome)."""
     from app.install import winget
     if present():
         return winget.Outcome(True, "Geekbench installed; an OpenCL driver is already there.")
-    package = OPENCL_PACKAGES.get(family() or "")
-    if not package:
+    names = packages(family())
+    package = " and ".join(names)
+    if not names:
         return winget.Outcome(False, "Geekbench was unpacked, but its OpenCL test needs an OpenCL driver, which the "
                                      "app cannot install here")
     if commands is None:
         from app.install.plans import linux_commands as commands
     if run is None:
         from app.ui.frame_capture_panel import run_commands as run
-    argv, problem = commands(family(), package)
+    argv, problem = commands(family(), names)
     if problem:
         return winget.Outcome(False, f"Geekbench was unpacked; {package} was not installed: {problem}")
     progress(f"Installing {package}...")
@@ -352,7 +351,7 @@ class GeekbenchWorkload(Workload):
         if not self.exe:
             return False, f"Geekbench {self.major} is not installed (geekbench{self.major} not found)"
         if self._opencl_linux and not self._opencl_present() and not self._opencl_plan().prefix:
-            package = OPENCL_PACKAGES.get(_family() or "", "Mesa's OpenCL driver")
+            package = " and ".join(opencl.packages(_family())) or "one"
             return False, f"it needs an OpenCL driver, which is not installed: the Install button installs {package}"
         if self._opencl_linux:
             from app.paths import get_data_dir, load_settings
@@ -377,14 +376,22 @@ class GeekbenchWorkload(Workload):
     def describe_command(self) -> Optional[str]:
         return " ".join([f'"{self.exe}"', *self.options]) if self.exe else None
 
+    def _listed(self) -> List[tuple]:
+        res = self._run([*self._prefix(), self.exe, "--gpu-list"], capture_output=True, text=True, timeout=120,
+                        env=self._env, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return parse_gpu_list(res.stdout or "").get(self.options[1], [])
+
     def _device(self) -> Tuple[Optional[tuple], str]:
         """(platform, device, name) for this API, or (None, why)."""
         try:
-            res = self._run([*self._prefix(), self.exe, "--gpu-list"], capture_output=True, text=True, timeout=120, env=self._env,
-                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            listed = self._listed()
+            if not listed and self._plan and self._plan.driver in ("intel", "rocm"):   # a card it does not cover
+                other = self._opencl_plan(unseen=True)
+                if not other.blocked:
+                    self._plan, self._env = other, {**opencl_env(), **other.env}
+                    listed = self._listed()
         except (OSError, subprocess.SubprocessError) as e:
             return None, f"--gpu-list failed: {e}"
-        listed = parse_gpu_list(res.stdout or "").get(self.options[1], [])
         rows = [r for r in listed if not software_gpu.software_renderer(r[2])]
         row = pick_device(rows, self._gpu_name())
         if row:
@@ -458,6 +465,10 @@ class GeekbenchWorkload(Workload):
             # compilation error" and Geekbench still printed a GPU Score (3238): a score without them is no result
             return WorkloadResult(status="invalid", error=f"{len(broken)} of Geekbench's GPU workloads failed in the "
                                   f"driver ({broken[0][:120]}); the score leaves them out", **common)
+        platform = (PLATFORM.findall(text) or [""])[-1]
+        if self._plan and self._plan.driver in ("intel", "nvidia", "rocm") and "rusticl" in platform.lower():
+            return WorkloadResult(status="invalid", error=f"Geekbench ran on Mesa's OpenCL, not on "
+                                  f"{opencl.NAMES[self._plan.driver]} driver", **common)
         renderer = software_gpu.software_renderer(" ".join(DEVICE.findall(text))) if self.gpu else None
         if renderer:
             return WorkloadResult(status="invalid", error="Geekbench: " + software_gpu.why(renderer, self.options[1]),
@@ -476,9 +487,11 @@ class GeekbenchWorkload(Workload):
             single = metrics.get("single_core_score")
             parts.append(f"Single-Core Score: {single[0]:g}" if single else "Single-Core Score: not printed")
             parts.append(f"Multi-Core Score: {score:g}")
-        if self._plan and self._plan.driver != "system":
-            parts.append(f"OpenCL driver: {'Mesa Rusticl' if self._plan.driver == 'rusticl' else 'AMD ROCm'} "
-                         f"({self._plan.why})")
+        ran = (" ".join([platform, *DRIVER_VERSION.findall(text)[-1:]]) if platform else   # read from the run itself
+               opencl.NAMES.get(self._plan.driver) if self._plan else None)
+        if ran:
+            chosen = f" ({self._plan.why})" if self._plan and self._plan.why else ""
+            parts.append(f"OpenCL driver: {ran}{chosen}")
         url = RESULT_URL.findall(text)
         parts.append(f"Result online: {url[-1]}" if url else "Result online: no link printed")
         parts.append("uploaded to the Geekbench Browser (the free version always uploads; allowed by the owner)")

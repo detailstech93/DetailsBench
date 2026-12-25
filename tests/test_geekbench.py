@@ -185,6 +185,7 @@ def test_linux_opencl_without_a_driver_shows_missing_and_turns_rusticl_on(tmp_pa
     monkeypatch.setattr(gb.sys, "platform", "linux")
     monkeypatch.setattr(gb, "_family", lambda: "fedora")
     wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    monkeypatch.setattr(gb.opencl, "card_maker", lambda: "amd")
     wl._opencl_present = lambda: False
     ok, why = wl.availability()
     assert not ok and "not installed" in why and "mesa-libOpenCL" in why      # MISSING: the Install button
@@ -200,7 +201,35 @@ def test_linux_opencl_without_a_driver_shows_missing_and_turns_rusticl_on(tmp_pa
     assert gb.opencl_driver_present([str(tmp_path / "v")])
 
 
+def test_a_run_says_its_opencl_driver_and_never_passes_mesas_as_the_cards_own(tmp_path, monkeypatch):
+    from app.pro import opencl
+    ctx = RunContext(output_dir=tmp_path, stop_event=threading.Event())
+    out = GPU_OUT.replace("  Device Name", "  Platform Name                 {}\n  Device Driver Version         26.05\n"
+                          "  Device Name")
+    for platform, status in (("Intel(R) OpenCL Graphics", "completed"), ("rusticl", "invalid")):
+        wl, _ = _workload("geekbench7_gpu_opencl", out.format(platform), monkeypatch)
+        wl._opencl_linux = True
+        wl._opencl_present, wl._test_hung = lambda: True, lambda *a: None
+        wl._opencl_plan = lambda **kw: opencl.Plan("intel", "the card's own driver")
+        result = wl.run(ctx)
+        assert result.status == status
+    assert "ran on Mesa's OpenCL, not on Intel's own driver" in result.error
+    wl, _ = _workload("geekbench7_gpu_opencl", out.format("Intel(R) OpenCL Graphics"), monkeypatch)
+    wl._opencl_linux = False                                                                    # Windows: said too
+    assert "OpenCL driver: Intel(R) OpenCL Graphics 26.05;" in wl.run(ctx).note
+
+
+def test_a_card_intels_driver_no_longer_lists_falls_back_to_mesas(monkeypatch):
+    from app.pro import opencl
+    wl, _ = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    wl._plan = opencl.Plan("intel", "")
+    wl._opencl_plan = lambda unseen=False: opencl.Plan("rusticl", "Intel's own driver does not list this card")
+    wl._listed = lambda: [(0, 0, "Mesa Intel(R) HD Graphics 630")] if wl._plan.driver == "rusticl" else []
+    assert wl._device()[0][2] == "Mesa Intel(R) HD Graphics 630" and wl.version().endswith("(Rusticl)")
+
+
 def test_opencl_install_after_the_zip_and_in_the_one_password_call(monkeypatch):
+    monkeypatch.setattr(gb.opencl, "card_maker", lambda: "amd")
     from app.catalog import MISSING, TestEntry
     from app.install.plans import Host, plan_for
     from app.ui import run_all
@@ -208,7 +237,7 @@ def test_opencl_install_after_the_zip_and_in_the_one_password_call(monkeypatch):
     assert plan["then"] == "opencl" and plan_for("geekbench7_cpu", host=Host("linux", "x64", "fedora")).get("then") is None
     ran = []
     out = gb.install_opencl(present=lambda: False, family=lambda: "fedora",
-                            commands=lambda fam, pkg: ([["pkexec", "dnf", "install", "-y", pkg]], None),
+                            commands=lambda fam, names: ([["pkexec", "dnf", "install", "-y", *names]], None),
                             run=lambda argv: ran.append(argv) or "done")
     assert out.ok and ran == [[["pkexec", "dnf", "install", "-y", "mesa-libOpenCL"]]]
     assert gb.install_opencl(present=lambda: True).ok and "already" in gb.opencl_install_text(present=lambda: True)

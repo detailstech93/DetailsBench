@@ -1,4 +1,12 @@
-"""Linux: which OpenCL driver a test uses on an AMD card (owner 2026-12-15, BC-250).
+"""Linux: which OpenCL driver a test uses (AMD: owner 2026-12-15, BC-250; every maker: owner 2026-12-25).
+
+One card is tested, through its maker's own driver, and only that driver's .icd is given to the test:
+- NVIDIA's driver loaded -> NVIDIA's OpenCL (it comes with the driver);
+- an AMD card -> ROCm or Rusticl, below;
+- an Intel card -> Intel's own (compute runtime), installed by the Install button. GMKtec N150, 2026-12-25: the test
+  ran on Mesa's Rusticl instead, 3 workloads failed in it, and still did with Intel's installed beside it, as
+  Geekbench takes the first one listed. Rusticl only where the distribution has no Intel package, and marked;
+- ARM boards -> the driver there (Mesa's Rusticl).
 
 AMD's ROCm OpenCL can hang a card it does not support until a restart (BC-250, gfx1013: Geekbench's OpenCL test,
 "GPU Recovery Failed"; github.com/ublue-os/bazzite/issues/6343), so it is never tried to find out. The card is read
@@ -7,7 +15,6 @@ from the kernel instead (/sys/class/kfd: nothing of ROCm runs) and:
 - any other AMD card -> Mesa's OpenCL (Rusticl) only; ROCm is never loaded. Rusticl is slower where ROCm works
   (about 2/3 on Strix Halo, phoronix.com/review/rocm-10-opencl-rusticl), so its results carry their own version
   ("7 (Rusticl)") and the library does not compare them with ROCm's;
-- no AMD card (NVIDIA, Intel, ARM) -> nothing changes.
 An old list errs on the safe side: a card newer than it gets Rusticl until the list knows it. A card that hung here
 is remembered in settings.json and never gets ROCm again. settings.json "opencl_driver": "rocm" or "rusticl"
 overrides the choice (a card that works on ROCm but is not listed).
@@ -16,7 +23,9 @@ Read-only Fedora (Bazzite): Rusticl is installed in the app's distrobox and the 
 
 import os
 import shutil
+import subprocess
 from datetime import date
+from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional, Tuple
 
@@ -25,7 +34,18 @@ from typing import List, Optional, Tuple
 ROCM_OK = {"gfx950", "gfx942", "gfx90a", "gfx908", "gfx1201", "gfx1200", "gfx1101", "gfx1100", "gfx1030",
            "gfx1151"}
 KFD_NODES = "/sys/class/kfd/kfd/topology/nodes"
+DRM = "/sys/class/drm"
 ICD_DIRS = ("/etc/OpenCL/vendors", "/usr/share/OpenCL/vendors")
+NAMES = {"rusticl": "Mesa Rusticl", "rocm": "AMD ROCm", "intel": "Intel's own", "nvidia": "NVIDIA's own"}
+# Mesa's OpenCL (Rusticl) by distribution family (Fedora 45 on the GEEKOM, 2026-11-19: only the ICD loader was there)
+MESA_PACKAGES = {"fedora": "mesa-libOpenCL", "debian": "mesa-opencl-icd", "arch": "opencl-mesa",
+                 "suse": "Mesa-libRusticlOpenCL"}
+# Intel's own (packages.fedoraproject.org, archlinux.org, packages.debian.org, packages.ubuntu.com, 2026-12-25). Debian
+# and Ubuntu keep the cards before Xe in "-legacy"; Debian 13 has neither. openSUSE's name was not confirmed
+INTEL_PACKAGES = {"fedora": ("intel-opencl",), "arch": ("intel-compute-runtime",),
+                  "debian": ("intel-opencl-icd", "intel-opencl-icd-legacy")}
+# AMD's ROCm OpenCL (same sites, 2026-12-25; Ubuntu 26.04 has it in its own archive), for the cards on AMD's list
+ROCM_PACKAGES = {"fedora": ("rocm-opencl",), "arch": ("rocm-opencl-runtime",), "debian": ("rocm-opencl-icd",)}
 HUNG_KEY = "rocm_hung_gfx"          # settings.json: {gfx: date it hung here}
 CHOICE_KEY = "opencl_driver"        # settings.json: "auto" (default), "rocm", "rusticl"
 RUSTICL_LIB = "libRusticlOpenCL.so.1"
@@ -54,6 +74,53 @@ def amd_targets(nodes: str = KFD_NODES) -> List[str]:
 
 def icd_files(dirs=ICD_DIRS) -> List[Path]:
     return [f for d in dirs if Path(d).is_dir() for f in sorted(Path(d).glob("*.icd"))]
+
+
+def card_maker(drm: str = DRM, nvidia: str = "/proc/driver/nvidia") -> Optional[str]:
+    """"nvidia" (its own driver is loaded), "amd", "intel" or None (ARM boards, WSL): the card the test is for.
+    shortcut: an Intel Arc card beside an AMD processor's graphics counts as AMD; read the cards' memory when one is met."""
+    if os.path.exists(nvidia):
+        return "nvidia"
+    found = set()
+    for f in Path(drm).glob("card*/device/vendor"):
+        try:
+            found.add(f.read_text().strip().lower())
+        except OSError:
+            continue
+    return "amd" if "0x1002" in found else "intel" if "0x8086" in found else None
+
+
+@lru_cache(maxsize=None)
+def in_apt(package: str) -> bool:
+    """Debian and Ubuntu: does this release have the package? One name apt does not know fails the whole install."""
+    try:
+        return subprocess.run(["apt-cache", "show", package], capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+def _chosen_for_amd() -> str:
+    from app.paths import get_data_dir, load_settings
+    return decide(load_settings(get_data_dir())[0], amd_targets())[0]
+
+
+def packages(family: Optional[str], maker=None, boxed: Optional[bool] = None, has=in_apt,
+             amd=_chosen_for_amd) -> List[str]:
+    """The packages that give this PC's card its OpenCL driver; [] when the app knows none."""
+    family = family or ""
+    mesa = [MESA_PACKAGES[family]] if family in MESA_PACKAGES else []
+    maker = card_maker() if maker is None else maker
+    if maker == "nvidia":
+        return []                       # it must match the installed NVIDIA driver: the driver's own packages bring it
+    own = INTEL_PACKAGES if maker == "intel" else ROCM_PACKAGES if maker == "amd" and amd() == "rocm" else {}
+    if not own:
+        return mesa
+    if boxed is None:
+        from app.install import distrobox
+        boxed = family == "fedora" and distrobox.immutable()
+    if boxed:                           # the box holds Mesa's only (these systems ship the makers' themselves)
+        return mesa
+    return [p for p in own.get(family, ()) if family != "debian" or has(p)] or mesa
 
 
 def decide(settings: dict, targets: List[str]) -> Tuple[str, str]:
@@ -95,43 +162,83 @@ def vendors_dir(icds: List[Path], keep, data_dir: Path) -> Path:
     """A folder with only the wanted .icd files, for OCL_ICD_VENDORS (the others' drivers are never loaded)."""
     folder = data_dir / "opencl_vendors"
     folder.mkdir(parents=True, exist_ok=True)
+    wanted = {f.name: f.read_bytes() for f in icds if keep(f.name)}
+    if {f.name: f.read_bytes() for f in folder.glob("*.icd")} == wanted:
+        return folder                   # asked again during a run: its files stay in place
     for old in folder.glob("*.icd"):
         old.unlink()
-    for f in icds:
-        if keep(f.name):
-            shutil.copyfile(f, folder / f.name)
+    for name, data in wanted.items():
+        (folder / name).write_bytes(data)
     return folder
 
 
 def plan(settings: Optional[dict] = None, targets=None, icds=None, data_dir: Optional[Path] = None,
-         immutable=None, in_box=box_has_rusticl, which=shutil.which) -> Plan:
+         immutable=None, in_box=box_has_rusticl, which=shutil.which, maker=None, family=None,
+         wanted=packages, unseen: bool = False) -> Plan:
+    """`unseen`: the maker's own driver is there but does not list this card (one it does not cover)."""
     if settings is None or data_dir is None:
         from app.paths import get_data_dir, load_settings
         data_dir = data_dir or get_data_dir()
         settings = settings if settings is not None else load_settings(data_dir)[0]
+    if maker is None:
+        maker = card_maker() if targets is None else "amd" if targets else None
     targets = amd_targets() if targets is None else targets
     icds = icd_files() if icds is None else icds
+    rusticl = any("rusticl" in f.name for f in icds)
+    if maker in ("nvidia", "intel") and not unseen and any(maker in f.name for f in icds):
+        folder = vendors_dir(icds, lambda n: maker in n, data_dir)
+        return Plan(maker, "the card's own driver", env={"OCL_ICD_VENDORS": str(folder)})
+    if maker == "nvidia":
+        return Plan(maker, "", blocked="NVIDIA's own OpenCL driver is not installed: it comes with the packages of the "
+                                       "NVIDIA driver")
+    if family is None:
+        from app.install.plans import this_host
+        family = this_host().family
+    if maker == "intel":
+        own = [p for p in wanted(family) if p in INTEL_PACKAGES.get(family or "", ())]
+        if own and not unseen:
+            return Plan("intel", "", blocked=f"Intel's own OpenCL driver is not installed: the Install button installs "
+                                             f"{own[0]}")
+        why = ("Intel's own driver does not list this card" if unseen else
+               "this distribution has no package of Intel's own driver")
+        if rusticl:
+            folder = vendors_dir(icds, lambda n: "rusticl" in n, data_dir)
+            return Plan("rusticl", why, env={"OCL_ICD_VENDORS": str(folder), "RUSTICL_ENABLE": "iris"})
+        return _boxed_rusticl(why, "iris", immutable, in_box, which) or Plan(
+            "rusticl", why, blocked="no OpenCL driver for this Intel card is installed: the Install button installs one")
     driver, why = decide(settings, targets)
     if driver == "system":
         return Plan(driver, why)
-    rusticl = any("rusticl" in f.name for f in icds)
+    has_rocm = any("amdocl" in f.name for f in icds)
+    if driver == "rocm" and settings.get(CHOICE_KEY) != "rocm" and (unseen or not has_rocm):
+        own = [p for p in wanted(family) if p in ROCM_PACKAGES.get(family or "", ())]
+        if own and not unseen:
+            return Plan(driver, why, blocked=f"AMD's ROCm OpenCL driver is not installed: the Install button installs "
+                                             f"{own[0]}")
+        driver, why = "rusticl", ("AMD's ROCm does not list this card" if unseen else
+                                  "this distribution has no package of AMD's ROCm")
     if driver == "rocm":
-        if not any("amdocl" in f.name for f in icds):
+        if not has_rocm:
             return Plan(driver, why, blocked="AMD's ROCm OpenCL driver is not installed")
-        folder = vendors_dir(icds, lambda n: "rusticl" not in n, data_dir)    # the card once, through ROCm
+        folder = vendors_dir(icds, lambda n: "amdocl" in n, data_dir)    # the card once, through ROCm
         return Plan(driver, why, env={"OCL_ICD_VENDORS": str(folder)})
     if rusticl:
-        folder = vendors_dir(icds, lambda n: "amdocl" not in n, data_dir)
+        folder = vendors_dir(icds, lambda n: "rusticl" in n, data_dir)
         return Plan(driver, why, env={"OCL_ICD_VENDORS": str(folder), "RUSTICL_ENABLE": "radeonsi"})
+    return _boxed_rusticl(why, "radeonsi", immutable, in_box, which) or Plan(driver, why, blocked=f"ROCm's OpenCL is not used on this card ({why}); Mesa's OpenCL (Rusticl) is "
+                                     "not installed: the Install button installs it")
+
+
+def _boxed_rusticl(why: str, enable: str, immutable, in_box, which) -> Optional[Plan]:
+    """Read-only Fedora with Mesa's OpenCL in the app's distrobox: the test runs there."""
+    from app.install import distrobox
     if immutable is None:
-        from app.install import distrobox
         immutable = distrobox.immutable()
     if immutable and in_box() and which("distrobox"):
-        from app.install import distrobox
-        return Plan(driver, why, prefix=[which("distrobox"), "enter", distrobox.BOX, "--", "env", "-u",
-                                         "LD_LIBRARY_PATH", "RUSTICL_ENABLE=radeonsi", f"OCL_ICD_FILENAMES={RUSTICL_LIB}"])
-    return Plan(driver, why, blocked=f"ROCm's OpenCL is not used on this card ({why}); Mesa's OpenCL (Rusticl) is "
-                                     "not installed: the Install button installs it")
+        return Plan("rusticl", why, prefix=[which("distrobox"), "enter", distrobox.BOX, "--", "env", "-u",
+                                            "LD_LIBRARY_PATH", f"RUSTICL_ENABLE={enable}",
+                                            f"OCL_ICD_FILENAMES={RUSTICL_LIB}"])
+    return None
 
 
 def ready(**kw) -> bool:
@@ -189,7 +296,6 @@ def test_hung(test_id: str, settings: dict, targets: List[str]) -> Optional[str]
 
 def stop_in_box(prefix: List[str], name: str, run=None) -> None:
     """A stopped test in the box: its program inside is ended too (ending `distrobox enter` does not reach it)."""
-    import subprocess
     run = run or subprocess.run
     pattern = f"[{name[0]}]{name[1:]}"         # never matches the shell that runs pkill itself
     try:

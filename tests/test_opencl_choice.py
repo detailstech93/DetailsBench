@@ -34,9 +34,72 @@ def test_rusticl_on_the_system_hides_rocm(tmp_path):
     icds = _icds(tmp_path, "amdocl64.icd", "rusticl.icd", "intel.icd")
     p = opencl.plan({}, ["gfx1013"], icds, tmp_path / "data", immutable=False)
     assert p.blocked is None and p.version_tag == " (Rusticl)" and p.env["RUSTICL_ENABLE"] == "radeonsi"
-    assert sorted(f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir()) == ["intel.icd", "rusticl.icd"]
+    assert sorted(f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir()) == ["rusticl.icd"]       # one card, its driver
     p = opencl.plan({}, ["gfx1100"], icds, tmp_path / "data", immutable=False)
-    assert p.driver == "rocm" and "rusticl.icd" not in [f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir()]
+    assert p.driver == "rocm" and [f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir()] == ["amdocl64.icd"]
+
+
+def test_the_card_maker_is_read_from_the_system(tmp_path):
+    def card(n, vendor):
+        (tmp_path / f"card{n}" / "device").mkdir(parents=True)
+        (tmp_path / f"card{n}" / "device" / "vendor").write_text(vendor + "\n")
+    none = str(tmp_path / "none")
+    assert opencl.card_maker(str(tmp_path), none) is None                   # an ARM board: no PCI card
+    card(1, "0x8086")
+    assert opencl.card_maker(str(tmp_path), none) == "intel"
+    card(0, "0x1002")
+    assert opencl.card_maker(str(tmp_path), none) == "amd"
+    assert opencl.card_maker(str(tmp_path), str(tmp_path)) == "nvidia"      # its own driver is loaded
+
+
+def test_an_intel_card_runs_on_intels_own_driver_only(tmp_path):
+    """GMKtec N150, 2026-12-25: Geekbench took Rusticl with Intel's driver installed beside it."""
+    icds = _icds(tmp_path, "intel.icd", "intel_legacy1.icd", "rusticl.icd")
+    def plan(files, **kw):
+        return opencl.plan({}, [], files, tmp_path / "data", immutable=False, maker="intel", **kw)
+    def given(p):
+        return sorted(f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir())
+    p = plan(icds, family="debian")
+    assert (p.driver, p.version_tag, p.blocked) == ("intel", "", None) and given(p) == ["intel.icd", "intel_legacy1.icd"]
+    p = plan(icds[2:], family="debian", wanted=lambda f: ["intel-opencl-icd"])          # Mesa's alone is not it
+    assert "Install button installs intel-opencl-icd" in p.blocked
+    p = plan(icds[2:], family="debian", wanted=lambda f: ["mesa-opencl-icd"])           # Debian 13 has no Intel package
+    assert given(p) == ["rusticl.icd"] and p.version_tag == " (Rusticl)" and p.env["RUSTICL_ENABLE"] == "iris"
+    p = plan(icds, family="fedora", unseen=True)                                        # Intel's no longer covers it
+    assert given(p) == ["rusticl.icd"] and "does not list this card" in p.why
+
+
+def test_nvidia_uses_its_own_driver_or_says_why(tmp_path):
+    icds = _icds(tmp_path, "intel.icd", "nvidia.icd", "rusticl.icd")
+    p = opencl.plan({}, [], icds, tmp_path / "data", maker="nvidia")
+    assert [f.name for f in Path(p.env["OCL_ICD_VENDORS"]).iterdir()] == ["nvidia.icd"]
+    assert "comes with the packages of the NVIDIA driver" in opencl.plan({}, [], icds[2:], tmp_path, maker="nvidia").blocked
+
+
+def test_the_packages_are_the_cards_own():
+    def names(family, maker, has=lambda p: True, boxed=False):
+        return opencl.packages(family, maker, boxed, has)
+    assert names("debian", "intel") == ["intel-opencl-icd", "intel-opencl-icd-legacy"]
+    assert names("debian", "intel", has=lambda p: p == "intel-opencl-icd") == ["intel-opencl-icd"]
+    assert names("debian", "intel", has=lambda p: False) == ["mesa-opencl-icd"]
+    assert names("fedora", "intel") == ["intel-opencl"] and names("arch", "intel") == ["intel-compute-runtime"]
+    assert names("fedora", "intel", boxed=True) == ["mesa-libOpenCL"]
+    assert names("debian", "nvidia") == []
+    amd = lambda family, driver, has=lambda p: True: opencl.packages(family, "amd", False, has, lambda: driver)
+    assert amd("fedora", "rusticl") == ["mesa-libOpenCL"] and amd("fedora", "rocm") == ["rocm-opencl"]
+    assert amd("debian", "rocm", lambda p: False) == ["mesa-opencl-icd"]
+
+
+def test_a_listed_amd_card_waits_for_rocm_only_where_it_can_be_installed(tmp_path):
+    icds = _icds(tmp_path, "rusticl.icd")
+    def plan(files, packages, **kw):
+        return opencl.plan({}, ["gfx1100"], files, tmp_path / "data", immutable=False, family="debian",
+                           wanted=lambda f: packages, **kw)
+    assert "Install button installs rocm-opencl-icd" in plan(icds, ["rocm-opencl-icd"]).blocked
+    p = plan(icds, ["mesa-opencl-icd"])
+    assert p.driver == "rusticl" and p.blocked is None and "no package of AMD's ROCm" in p.why
+    p = plan(_icds(tmp_path, "amdocl64.icd", "rusticl.icd"), ["rocm-opencl-icd"], unseen=True)
+    assert p.driver == "rusticl" and "does not list this card" in p.why
 
 
 def test_bazzite_runs_it_in_the_box_or_says_install(tmp_path):

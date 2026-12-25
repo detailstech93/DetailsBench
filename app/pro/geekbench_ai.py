@@ -27,7 +27,7 @@ from typing import Callable, List, NamedTuple, Optional, Tuple
 
 from app.automation.process import run_process
 from app.automation.workload import RunContext, Workload, WorkloadResult, run_ended
-from app.pro import software_gpu
+from app.pro import opencl, software_gpu
 from app.pro.geekbench import biggest_gpu_name
 
 UNIT = "points"
@@ -147,6 +147,11 @@ class GeekbenchAIWorkload(Workload):
         self._gpu_name, self._run = gpu_name, runner
         self._started: Optional[float] = None
         self._version: Optional[str] = None
+        # OpenVINO's graphics part runs through Intel's own OpenCL driver ("you must install OpenCL runtime packages",
+        # docs.openvino.ai, Intel GPU); on Windows the graphics driver brings it
+        self._opencl_plan = opencl.plan if (self.framework, self.backend) == ("OpenVINO", "GPU") \
+            and sys.platform.startswith("linux") else None
+        self._env: Optional[dict] = None
 
     @property
     def progress(self):
@@ -156,7 +161,14 @@ class GeekbenchAIWorkload(Workload):
         return min(0.97, gone / EXPECTED_SECONDS), max(0.0, EXPECTED_SECONDS - gone)
 
     def availability(self) -> Tuple[bool, str]:
-        return (True, self.exe) if self.exe else (False, "Geekbench AI is not installed (banff not found)")
+        if not self.exe:
+            return False, "Geekbench AI is not installed (banff not found)"
+        if self._opencl_plan:
+            plan = self._opencl_plan()
+            if plan.driver != "intel" or plan.blocked:
+                return False, plan.blocked or "OpenVINO needs Intel graphics with Intel's own OpenCL driver"
+            self._env = {**os.environ, **plan.env}
+        return True, self.exe
 
     def executable(self) -> Tuple[Optional[str], str]:
         return self.exe, "Geekbench AI's folder"
@@ -165,7 +177,7 @@ class GeekbenchAIWorkload(Workload):
         # from its own folder: on Linux it finds its libraries nowhere else
         res = self._run([self.exe, option], capture_output=True, text=True, encoding="utf-8", errors="replace",
                         timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-                        cwd=str(Path(self.exe).parent))
+                        cwd=str(Path(self.exe).parent), env=self._env)
         if not res.stdout and res.stderr:
             raise OSError(res.stderr.strip().splitlines()[-1][-200:])
         return res.stdout or ""
@@ -212,7 +224,8 @@ class GeekbenchAIWorkload(Workload):
         limit = ctx.timeout_seconds or self.timeout_seconds
         self._started = time.monotonic()
         try:
-            outcome = run_process(command, out, err, limit, ctx.stop_event, cwd=str(Path(self.exe).parent))
+            outcome = run_process(command, out, err, limit, ctx.stop_event, cwd=str(Path(self.exe).parent),
+                                  env=self._env)
         finally:
             self._started = None
         common, ended = run_ended(outcome, command, out, err, limit)

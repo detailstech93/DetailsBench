@@ -257,6 +257,9 @@ _GEEKBENCH_AI = {"linux": {"arch": ["x64"], "zip_by_arch": {"x64": {
     "max_unpacked": 1400 * 1024 ** 2}}}}
 for _id in ("geekbench_ai_cpu_onnx", "geekbench_ai_cpu_openvino", "geekbench_ai_gpu_openvino", "geekbench_ai_cpu_tflite"):
     INSTALLERS[_id] = _GEEKBENCH_AI
+# its Intel GPU test runs through Intel's own OpenCL driver: the same Install puts it in (owner, 2026-12-25)
+INSTALLERS["geekbench_ai_gpu_openvino"] = {"linux": {"arch": ["x64"], "zip_by_arch": {
+    "x64": {**_GEEKBENCH_AI["linux"]["zip_by_arch"]["x64"], "then": "opencl"}}}}
 # GravityMark 1.89 (Tellusim), x64, from tellusim.com/download as linked on gravitymark.tellusim.com, read on
 # 2026-10-20. No checksum is published: size and SHA-256 pinned from the downloads here (owner asked for it). Its
 # server refuses curl's default User-Agent. Windows: the .msi, unpacked as an administrative image (no

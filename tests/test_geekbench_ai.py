@@ -46,7 +46,7 @@ CARD = "NVIDIA GeForce RTX 5090 Laptop GPU"
 def _run(test_id, tmp_path, monkeypatch, text=RUN_OUT, exit_code=0, listed=LIST):
     seen = []
 
-    def fake_run_process(command, out, err, timeout, stop, cwd=None):
+    def fake_run_process(command, out, err, timeout, stop, cwd=None, env=None):
         seen.append(command)
         out.write_text(text, encoding="utf-8")
         err.write_text("", encoding="utf-8")
@@ -70,6 +70,23 @@ def test_the_ids_come_from_the_programs_own_list(test_id, ids, tmp_path, monkeyp
     wl, result, seen = _run(test_id, tmp_path, monkeypatch)
     assert result.status == "invalid" and result.score is None      # its page has the scores, the owner types them
     assert seen == [[wl.exe, "--ai", "--ai-framework", ids[0], "--ai-backend", ids[1], "--ai-device", ids[2]]]
+
+
+def test_the_intel_gpu_test_needs_intels_own_opencl_on_linux(monkeypatch):
+    from app.install.plans import Host, plan_for
+    from app.pro import opencl
+    monkeypatch.setattr(ga.sys, "platform", "linux")
+    wl = ga.GeekbenchAIWorkload("geekbench_ai_gpu_openvino", exe="/ga/banff")
+    wl._opencl_plan = lambda: opencl.Plan("rusticl", "")
+    assert wl.availability() == (False, "OpenVINO needs Intel graphics with Intel's own OpenCL driver")
+    wl._opencl_plan = lambda: opencl.Plan("intel", "", blocked="Intel's own OpenCL driver is not installed")
+    assert wl.availability() == (False, "Intel's own OpenCL driver is not installed")
+    wl._opencl_plan = lambda: opencl.Plan("intel", "", env={"OCL_ICD_VENDORS": "/v"})
+    assert wl.availability()[0] and wl._env["OCL_ICD_VENDORS"] == "/v"
+    assert ga.GeekbenchAIWorkload("geekbench_ai_cpu_openvino", exe="/ga/banff")._opencl_plan is None
+    host = Host("linux", "x64", "debian")
+    assert plan_for("geekbench_ai_gpu_openvino", host=host)["then"] == "opencl"
+    assert plan_for("geekbench_ai_cpu_onnx", host=host).get("then") is None
 
 
 def test_the_list_is_asked_in_the_programs_own_folder(tmp_path, monkeypatch):
