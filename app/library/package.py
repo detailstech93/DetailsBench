@@ -21,7 +21,7 @@ from app.library import failures
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
 from app.report_set import scores as each_score
-from app.trust import by_average, power, uneven, verdict
+from app.trust import by_average, is_typed, power, uneven, verdict
 
 FORMAT = "detailsbench.library.package"
 FORMAT_VERSION = 1
@@ -294,6 +294,8 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
                        "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2
         }
+        if is_typed(measured):                      # said beside the verdict
+            pkg["result"]["typed"] = True
         if dead:                                    # no number: in no ranking, average or comparison
             pkg["result"] = {"mean": None, "runs": 0, "scores": [], "trust": "Did not work", **dead}
         elif failures.left_out(runs):               # why it has fewer runs than it should

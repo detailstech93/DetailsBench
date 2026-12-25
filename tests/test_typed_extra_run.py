@@ -44,7 +44,7 @@ def rig(qapp, tmp_path, monkeypatch):
                             lambda: {}, loader=lambda: ([wl], []), output_root=tmp_path / "runs")
     panel.confirm = lambda text: True
     panel.telemetry_box.setChecked(False)
-    r = NS(wl=wl, db=db, panel=panel, offers=[], sent=[], reports=[], opened=[], asked=[], after=[], answer=True)
+    r = NS(wl=wl, db=db, panel=panel, offers=[], sent=[], reports=[], opened=[], asked=[], after=[], before=[], answer=True)
     r.window = NS(db=db, automation_panel=panel, status_label=NS(setText=lambda t: None), tests_page=NS(
         open_url=r.opened.append, offer_record=lambda text, fn, then: r.offers.append((fn, then)),
         offer_report=lambda fn: None, watch=lambda *a, **k: None))
@@ -82,6 +82,7 @@ def typing(rig, monkeypatch):
 
         def ask(window, name, label, count, links, **k):
             got = left.pop(0)
+            rig.before.append(k.get("earlier"))
             return got and {"scores": got, "runs": list(enumerate(got)), "unit": "points", "note": None}
         monkeypatch.setattr(run_tests, "_ask_scores", ask)
         entry = NS(id="page_only", name="Page only", ref=rig.wl)
@@ -99,6 +100,8 @@ def test_uneven_typed_scores_get_one_more_run_in_the_same_session_twice_at_most(
     enter(r)
     finish(qapp, r.panel)
     enter(r)
+    # an extra run's score is checked against the ones typed before it
+    assert r.before == [None, {"": [100, 110, 120]}, {"": [100, 110, 120, 90]}]
     assert [n for _, n in r.asked] == [1, 2] and not r.offers               # never a third
     assert [i for i, _ in r.wl.ran] == [1, 2, 3, 4, 5] and len({f for _, f in r.wl.ran}) == 1       # one run folder
     rows = typed(r, r.sid)

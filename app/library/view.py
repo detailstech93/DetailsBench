@@ -6,6 +6,7 @@ from typing import Dict, List, Mapping, Optional
 
 from app import blender_public
 from app.library import games
+from app.trust import TYPED
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
          ("storage", "Storage"))
@@ -289,7 +290,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
                     else f"Did not work: {r.get('why')}" if a.get("kind") == "failed"
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
                     "accuracy": "" if a.get("kind") == "failed" else
-                    "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust")) if x),
+                    "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust"), r.get("typed") and TYPED) if x),
                     "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),
                     "options": games.options_text(p), "left_out": r.get("left_out") or [], "playable": games.playable(p), "public": public,

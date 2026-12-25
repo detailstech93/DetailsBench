@@ -110,13 +110,18 @@ def test_the_three_typed_scores_of_each_run_are_stored(tmp_path, monkeypatch):
         for field, text in zip(d.scores, ("11000", "11200")):
             field.setText(text)
         d._try_accept()
+        assert d.values is None                     # typed once: asked for once more
+        for field, text in zip(d.seconds + d.scores, ("5000", "2500", "5100", "", "11000", "11200")):
+            field.setText(text)
+        d._try_accept()
         return d.values
     pages = run_tests.typed_followup(window, NS(id=wl.id, name="Geekbench AI", ref=wl), sid, ask=ask)
     assert pages == ["https://browser.geekbench.com/ai/v1/1", "https://browser.geekbench.com/ai/v1/2"]
     offered[0]()
     typed = [r for r in db.get_runs(sid, wl.id, include_test=True) if r["is_manual"]]
     assert [r["score"] for r in typed] == [11000.0, 11200.0]
-    assert typed[0]["note"] == "Single Precision may have run on the CPU; typed from https://browser.geekbench.com/ai/v1/1"
+    assert typed[0]["note"] == ("Single Precision may have run on the CPU; typed twice; "
+                                "typed from https://browser.geekbench.com/ai/v1/1")
     from app.metrics_summary import metrics_dict
     got = [{k: v["value"] for k, v in metrics_dict(db.get_result_metrics(r["id"])).items()} for r in typed]
     assert got == [{"quantized_score": 11000.0, "single_precision_score": 5000.0, "half_precision_score": 2500.0},

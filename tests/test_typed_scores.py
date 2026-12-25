@@ -16,6 +16,108 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv)
 
 
+def twice(d, ask=None):
+    """OK, then the same scores typed once more, as the window asks."""
+    d.ask = ask or (lambda text: pytest.fail(f"asked: {text}"))
+    before = [f.text() for f in d.seconds + d.scores]
+    d._try_accept()
+    if d.first is not None and d.values is None:
+        assert [f.text() for f in d.seconds + d.scores] == [""] * len(before)
+        for field, text in zip(d.seconds + d.scores, before):
+            field.setText(text)
+        d._try_accept()
+
+
+def geekbench_ai(rows, **more):
+    """The window with these (Single, Half, Quantized) scores in it."""
+    d = ScoresDialog("Geekbench AI", "#241", len(rows), metric=(("s", "Single Precision"), ("h", "Half Precision")),
+                     score_label="Quantized", **more)
+    fill(d, rows)
+    return d
+
+
+def fill(d, rows):
+    for n, (s, h, q) in enumerate(rows):
+        for field, v in zip((d.seconds[2 * n], d.seconds[2 * n + 1], d.scores[n]), (s, h, q)):
+            field.setText(str(v))
+
+
+CPU = [(6048, 2154, 10104), (6100, 2120, 10050), (5990, 2200, 10200)]      # Olares s241: Half under Single
+NPU = [(8571, 10438, 16375), (8795, 10399, 16240), (8722, 10398, 16286)]     # Olares s240: Half above Single
+
+
+def test_scores_count_once_typed_twice_the_same(qapp):
+    for rows in (CPU, NPU):
+        d = geekbench_ai(rows)
+        twice(d)
+        assert d.values["scores"] == [q for _, _, q in rows] and d.values["twice"] is True
+        assert d.values["metrics"][1] == {"s": rows[1][0], "h": rows[1][1]}
+
+
+def test_a_score_typed_differently_the_second_time_is_asked_for_again(qapp):
+    d = geekbench_ai(CPU)
+    d._try_accept()
+    fill(d, [CPU[0], (6100, 2210, 10050), CPU[2]])          # 2120 the first time
+    d._try_accept()
+    assert d.values is None
+    assert d.error.text() == "Run 2, Half Precision: 2,120 first, 2,210 now. Type the one on the page"
+    assert d.seconds[3].text() == "" and d.seconds[2].text() == "6100"         # only that one is asked for
+    d.seconds[3].setText("2120")
+    d._try_accept()
+    assert d.values is None                                  # not the same as the last one yet
+    d.seconds[3].setText("2120")
+    d._try_accept()
+    assert d.values["metrics"][1]["h"] == 2120
+
+
+def test_the_library_and_the_general_report_say_a_result_was_typed():
+    from app.library import view
+    from app.run_report import render_run_report
+    from tests.test_library_failures import packages, session, tried
+
+    def shown(manual):
+        runs = [dict(r, is_manual=manual) for r in
+                tried("geekbench6_cpu", "cpu", *[("completed", 18000.0 + i, "typed twice") for i in range(3)])]
+        (p,) = packages(runs)
+        (row,) = view.rows([dict(p, deleted=None)], p["attribution"]["part_key"])
+        return p["result"].get("typed"), row["accuracy"], render_run_report(session(runs))
+    typed, line, report = shown(True)
+    assert typed is True and line.endswith("; Typed by you") and "Typed by you" in report
+    typed, line, report = shown(False)
+    assert typed is None and "Typed by you" not in line + report
+
+
+def test_swapped_and_far_scores_are_asked_about_and_can_be_right(qapp):
+    said = []
+    d = geekbench_ai([CPU[0], (2120, 6100, 10050), CPU[2]])
+    d.ask = lambda text: said.append(text) and False
+    d._try_accept()
+    assert said == ["Run 2: Single Precision 2,120 and Half Precision 6,100 look swapped"]
+    assert d.values is None and d.first is None and d.seconds[2].text() == "2120"         # to be corrected
+    said.clear()
+    d = geekbench_ai([CPU[0], CPU[1], (5990, 2200, 1020)])
+    twice(d, ask=lambda text: said.append(text) or True)
+    assert said == ["Run 3: Quantized 1,020 is far from the other runs (about 10,050)"]      # asked once only
+    assert d.values["scores"][2] == 1020
+
+
+def test_two_runs_and_an_extra_run_are_checked_too(qapp):
+    said = []
+    d = geekbench_ai([CPU[0], (2120, 6100, 10050)])
+    d.ask = lambda text: said.append(text) and False
+    d._try_accept()
+    assert said == ["Single Precision: 6,048 in run 1, 2,120 in run 2\nHalf Precision: 2,154 in run 1, 6,100 in run 2"]
+    said.clear()
+    before = {k: [r[i] for r in CPU] for i, k in enumerate(("s", "h", ""))}
+    d = geekbench_ai([(2150, 6010, 10110)], earlier=before)
+    d.ask = lambda text: said.append(text) and False
+    d._try_accept()
+    assert said == ["Run 1: Single Precision 2,150 and Half Precision 6,010 look swapped"]
+    d = geekbench_ai([(2150, 6010, 10110)])                   # nothing to compare a lone run with
+    twice(d)
+    assert d.values
+
+
 def test_one_field_per_run_empty_ones_skipped_and_only_numbers(qapp):
     d = ScoresDialog("Speedometer 3", "#4", 3, "score", links=["https://x/1"])
     assert len(d.scores) == 3 and d.unit.text() == "score"
@@ -26,7 +128,7 @@ def test_one_field_per_run_empty_ones_skipped_and_only_numbers(qapp):
     d._try_accept()
     assert d.values is None and d.error.text().startswith("Run 3:")
     d.scores[2].setText("33")
-    d._try_accept()
+    twice(d)
     assert d.values["scores"] == [31.5, 33.0] and d.values["runs"] == [(0, 31.5), (2, 33.0)]
 
 
@@ -42,7 +144,7 @@ def test_geekbench_cpu_gets_its_single_core_score_beside_each_run(qapp):
     d._try_accept()
     assert d.values is None and d.error.text().startswith("Run 2, Single-Core:")
     d.seconds[1].setText("")
-    d._try_accept()
+    twice(d)
     assert d.values["scores"] == [21000.0, 21500.0] and d.values["metrics"] == {0: {"single_core_score": 2900.0}}
     # Fedora s8, 2026-11-19: the two numbers were typed swapped (1990 as Multi-Core, 7996 as Single-Core)
     d.values = None
@@ -58,7 +160,7 @@ def test_pugetbench_keeps_its_application_and_details(qapp):
     d.application.setCurrentIndex(0)
     d.scores[0].setText("1000")
     d.scores[1].setText("1100")
-    d._try_accept()
+    twice(d)
     app = pugetbench.TESTS[0][1]
     assert d.values["benchmark_name"] == pugetbench.test_for(app) and d.values["scores"] == [1000.0, 1100.0]
 

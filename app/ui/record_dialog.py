@@ -1,6 +1,8 @@
 """Dialog for recording one manual run result (always stored with is_manual=1)."""
 
+import itertools
 import math
+import statistics
 from typing import Optional, Tuple
 
 from PySide6.QtWidgets import (
@@ -8,6 +10,7 @@ from PySide6.QtWidgets import (
 )
 
 from app.database import RESULT_STATUSES
+from app.stats import AVERAGE_WITHIN
 
 
 def parse_score(status: str, text: str) -> Tuple[Optional[float], Optional[str]]:
@@ -25,6 +28,10 @@ def parse_score(status: str, text: str) -> Tuple[Optional[float], Optional[str]]
     if not math.isfinite(value) or value < 0:
         return None, "the score must be a finite number of 0 or more"
     return value, None
+
+
+def _said(value: Optional[float]) -> str:
+    return "empty" if value is None else f"{value:,.10g}"
 
 
 class RecordResultDialog(QDialog):
@@ -109,24 +116,67 @@ class PugetResultDialog(RecordResultDialog):
                                                    self.values["note"] or "")
 
 
+ODD = 0.15              # a typed score this far from the other runs' middle is asked about
+
+
+def odd_scores(typed: dict, labels: dict, earlier: Optional[dict] = None) -> list:
+    """[(keys, "Run 2: ... look swapped"), ...]: typed scores that do not fit the other runs. typed: {(run, field):
+    score}; earlier: {field: [scores typed before these]}. No order of the fields is assumed: Geekbench AI's Half
+    Precision is under Single Precision on one device and above it on another (Olares CPU and NPU, 2026-12-25)."""
+    runs = sorted({n for n, _ in typed})
+    if len(runs) == 2 and not earlier:          # which of the two is wrong is not known
+        return [(((runs[0], f, a), (runs[1], f, b)), f"{label}: {_said(a)} in run {runs[0] + 1}, {_said(b)} in run {runs[1] + 1}")
+                for f, label in labels.items() for a, b in [(typed.get((runs[0], f)), typed.get((runs[1], f)))]
+                if a and b and max(a, b) / min(a, b) - 1 > ODD]
+    # the middle of 3 or more, its own score too: one wrong run cannot pull it away from the right ones
+    middle = {}
+    for f in labels:
+        values = [v for (_, field), v in typed.items() if field == f] + list((earlier or {}).get(f) or ())
+        if len(values) > 2 and statistics.median(values) > 0:
+            middle[f] = statistics.median(values)
+
+    def off(n, f, against):
+        return abs(typed[n, f] / middle[against] - 1)
+    out = []
+    for n in runs:
+        left = [f for f in middle if (n, f) in typed]
+        for a, b in itertools.combinations(list(left), 2):
+            now = off(n, a, a), off(n, b, b)
+            if a in left and b in left and max(now) > AVERAGE_WITHIN / 100 and off(n, a, b) + off(n, b, a) < sum(now):
+                left = [f for f in left if f not in (a, b)]
+                out.append((((n, a, typed[n, a]), (n, b, typed[n, b])),
+                            f"Run {n + 1}: {labels[a]} {_said(typed[n, a])} and {labels[b]} {_said(typed[n, b])} look swapped"))
+        out += [(((n, f, typed[n, f]),), f"Run {n + 1}: {labels[f]} {_said(typed[n, f])} is far from the other runs "
+                                         f"(about {_said(middle[f])})") for f in left if off(n, f, f) > ODD]
+    return out
+
+
 class ScoresDialog(QDialog):
     """A test whose score is typed, run several times (owner, 2026-10-21): one field per run, every score is stored
     as its own measured MANUAL run, so the report shows their average like any other test. An empty field is a run
-    not done (nothing stored for it); failures are never typed as numbers."""
+    not done (nothing stored for it); failures are never typed as numbers. The scores are typed twice (owner
+    2026-12-25; Paulsen 2012: 0.370 wrong fields per 1000 typed once, 0.046 twice), and one that does not fit the
+    other runs is asked about."""
 
     def __init__(self, benchmark_label: str, session_label: str, count: int, default_unit: str = "points",
                  links=(), puget: bool = False, puget_version=None, parent=None,
-                 metric: Optional[Tuple[str, str]] = None, score_label: str = "score"):
+                 metric: Optional[Tuple[str, str]] = None, score_label: str = "score", earlier: Optional[dict] = None):
         """metric: (name, label) of a second number typed beside each run's score (Geekbench CPU: Single-Core next
-        to the Multi-Core score); stored as that run's metric. Several: a tuple of them (Geekbench AI's three scores)."""
+        to the Multi-Core score); stored as that run's metric. Several: a tuple of them (Geekbench AI's three scores).
+        earlier: {metric name, or "" for the score: [scores of the runs typed before these]}."""
         super().__init__(parent)
         # not "metric": that name is QWidget.metric(), which Qt calls on every paint
         self.second_metrics = [metric] if metric and isinstance(metric[0], str) else list(metric or ())
         self.setWindowTitle(f"Scores: {benchmark_label}")
         self.puget_version = puget_version
+        self.labels = {**dict(self.second_metrics), "": score_label[0].upper() + score_label[1:]}
+        self.earlier = earlier
+        self.first: Optional[dict] = None       # what was typed before; the scores count once two typings agree
+        self.said_right = set()                 # odd scores the owner said are on the page like that
         layout = QVBoxLayout(self)
-        layout.addWidget(QLabel(f"Session: {session_label}\nOne field per run, the score exactly as displayed; "
-                                "leave a field empty for a run that did not finish. Recorded as MANUAL entries."))
+        self.head = QLabel(f"Session: {session_label}\nType each score exactly as displayed, then once more to check. "
+                           "Leave a run that did not finish empty.")
+        layout.addWidget(self.head)
         form = QFormLayout()
         self.application = self.app_version = self.preset = None
         if puget:
@@ -177,7 +227,50 @@ class ScoresDialog(QDialog):
         layout.addWidget(buttons)
         self.values: Optional[dict] = None
 
+    def _fields(self) -> dict:
+        """(run, metric name or "" for the score): its field, in the order they are typed."""
+        k = len(self.second_metrics)
+        return {(n, key): field for n, score in enumerate(self.scores) for key, field in
+                zip([key for key, _ in self.second_metrics] + [""], self.seconds[n * k:(n + 1) * k] + [score])}
+
     def _try_accept(self):
+        values = self._read()
+        if values is None:
+            return
+        typed = {(n, ""): s for n, s in values["runs"]}
+        typed.update({(n, key): v for n, m in values["metrics"].items() for key, v in m.items()})
+        odd = [x for x in odd_scores(typed, self.labels, self.earlier) if x[0] not in self.said_right]
+        if odd:
+            text = "\n".join(line for _, line in odd)
+            if not self.ask(text):
+                self.error.setText(text)
+                return
+            self.said_right |= {keys for keys, _ in odd}
+        if self.first == typed:
+            self.values = values
+            self.accept()
+            return
+        fields, again = self._fields(), self.first is not None
+        wrong = [k for k in fields if again and self.first.get(k) != typed.get(k)]
+        lines = [f"Run {n + 1}, {self.labels[key]}: {_said(self.first.get((n, key)))} first, "
+                 f"{_said(typed.get((n, key)))} now. Type the one on the page" for n, key in wrong]
+        self.first = typed
+        for k in wrong or fields:
+            fields[k].clear()
+            fields[k].setPlaceholderText("again")
+        self.head.setText("Type the scores once more, from the page.")
+        self.error.setText("\n".join(lines))
+        fields[(wrong or list(fields))[0]].setFocus()
+
+    def ask(self, text: str) -> bool:
+        """The page really says so?"""
+        from app.ui.long_question import ask_buttons
+        return ask_buttons(self, "Check these scores", f"{text}\n\nDoes the page say so?",
+                           [("Let me check", False), ("Yes, it says so", True)]) is True
+
+    def _read(self) -> Optional[dict]:
+        """The fields as they are now; None, with the reason in the window, when they cannot be right."""
+        self.error.setText("")
         scores, metrics = [], {}
         for n, field in enumerate(self.scores):
             k = len(self.second_metrics)
@@ -207,12 +300,12 @@ class ScoresDialog(QDialog):
         if not scores:
             self.error.setText("enter at least one score")
             return
-        self.values = {"scores": [s for _, s in scores], "runs": scores, "unit": self.unit.text().strip() or "points",
-                       "note": self.note.text().strip() or None, "metrics": metrics}
+        values = {"scores": [s for _, s in scores], "runs": scores, "unit": self.unit.text().strip() or "points",
+                  "note": self.note.text().strip() or None, "metrics": metrics, "twice": True}
         if self.application is not None:
             from app.pro import pugetbench
             app = self.application.currentText()
-            self.values.update(benchmark_name=pugetbench.test_for(app), display_name=f"PugetBench {app}",
-                               note=pugetbench.note_text(self.puget_version, self.app_version.text(),
-                                                         self.preset.text(), self.values["note"] or ""))
-        self.accept()
+            values.update(benchmark_name=pugetbench.test_for(app), display_name=f"PugetBench {app}",
+                          note=pugetbench.note_text(self.puget_version, self.app_version.text(),
+                                                    self.preset.text(), values["note"] or ""))
+        return values

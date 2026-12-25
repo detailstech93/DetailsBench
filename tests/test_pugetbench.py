@@ -64,7 +64,7 @@ def test_typed_scores_go_into_the_report_with_their_own_section(qapp, tmp_path):
             [("pugetbench_photoshop", 9876.0, 1), ("pugetbench_premiere_pro", 1234.0, 1)]
         assert opened == [path] and path.parent == tmp_path / "reports"
         html = path.read_text(encoding="utf-8")
-        assert "TYPED IN BY YOU" in html and "Why this result" not in html      # the one-test report (plan 4.4)
+        assert "Typed by you" in html and "typed score, not watched by the app" in html and "Why this result" not in html      # the one-test report (plan 4.4)
         # each typed score gets its own report, named after the test and the time (owner, 2026-10-20)
         assert "1,234" in html and "9,876" not in html and "PugetBench version" in html   # the other one: its own
         assert path.name.startswith("pugetbench_premiere_pro_") or path.name.startswith("PugetBench")

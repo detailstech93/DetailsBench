@@ -5,7 +5,7 @@ the worst first, with at most three short reasons.
   runs is forgiven when the runs themselves were measured quiet), not slowed by heat.
 - Use with care: the average of any of its results is not sure enough; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
-  ask results to be reproducible); a typed score; an emulated build; an AI test with MTP on; a game held by a frame
+  ask results to be reproducible); a typed score the app did not watch or that was typed once only; an emulated build; an AI test with MTP on; a game held by a frame
   limit (the score is the limit, not the PC).
 - Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
 - No result: no measured run completed.
@@ -19,6 +19,8 @@ from typing import List, Mapping
 TRUSTED, CARE, AGAIN, NONE = "trusted", "care", "again", "none"
 HEAT_SHARE = 0.05          # share of a run at the heat limit: slowed by heat (app/report.py HEAT_SHARE, 5 %)
 MOST_REASONS = 3
+TYPED = "Typed by you"      # beside the verdict: where the numbers come from, not how good they are
+TWICE = "typed twice"       # in a run's note: its scores were typed twice and agreed
 # tests built to run once (fixed_counts (0, 1)): Cinebench averages its own passes over its ~10 min (owner 2026-10-19)
 ONE_RUN_BY_DESIGN = ("cinebench",)
 HEAT_KEYS = {"cpu": ("tel_cpu_at_heat_limit_avg", "CPU"), "gpu": ("tel_gpu0_limit_heat_avg", "graphics card")}
@@ -103,6 +105,20 @@ def uneven(cv, runs: int, average: bool) -> str:
     return f"runs differ {cv:.1f}%" if cv > CV_LIMIT_PERCENT else ""
 
 
+def is_typed(done: List[Mapping]) -> bool:
+    return any(r.get("is_manual") for r in done)
+
+
+def typed_reasons(done: List[Mapping]) -> List[str]:
+    """Why typed scores need care (owner 2026-12-25). A run the app watched like any other, whose scores were typed
+    twice and agreed, is judged like any other; that they were typed is said beside the verdict."""
+    from app.report_set import OTHER
+    typed = [r for r in done if r.get("is_manual")]
+    if any(_value(r, OTHER + "avg") is None for r in typed):
+        return ["typed score, not watched by the app"]
+    return ["typed score, typed once only"] if any(TWICE not in str(r.get("note") or "") for r in typed) else []
+
+
 def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
     from app.report import TEST_PARTS_SHOWN, _emulated
@@ -156,8 +172,7 @@ def verdict(export: Mapping, name: str) -> dict:
         reasons.append("power changed between runs")
     if on["mode"] == "changed":
         reasons.append("power mode changed")
-    if any(r.get("is_manual") for r in done):
-        reasons.append("typed score")
+    reasons += typed_reasons(done)
     if name in _emulated(export):
         reasons.append("ran emulated")
     if name.startswith("llama_benchy"):

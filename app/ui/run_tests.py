@@ -1520,6 +1520,18 @@ def not_sure_enough(db, session_id: int, test_id: str) -> str:
     return f"{label + ': ' if label else ''}average known only to ±{margin:.1f}%" if margin > AVERAGE_WITHIN else ""
 
 
+def _typed_before(db, session_id: int, test_id: str) -> dict:
+    """{metric name, "" for the score: [values]} of the scores of this test typed in this session so far."""
+    out = {}
+    for r in db.get_runs(session_id, test_id, include_test=True):
+        if r["is_manual"] and r["status"] == "completed" and r["score"] is not None:
+            out.setdefault("", []).append(r["score"])
+            for key, value in db.get_result_metrics(r["id"]).items():
+                if key.endswith("_score"):
+                    out.setdefault(key, []).append(value[0])
+    return out
+
+
 def ask_more(window, name: str, why: str, nth: int) -> bool:
     from app.stats import AVERAGE_WITHIN
     from app.ui.automation_panel import EXTRA_RUNS
@@ -1581,6 +1593,7 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
     if not pages:
         window.status_label.setText(f"{entry.name} left no result page to read its score from.")
         return None
+    from app.trust import TWICE
     from app.ui.automation_panel import EXTRA_RUNS
     for page in pages:
         window.tests_page.open_url(page)
@@ -1589,7 +1602,9 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
     def record():
         metric = getattr(entry.ref, "typed_metric", None)
         main = getattr(entry.ref, "typed_main", None)       # (metric, label) of the score itself, when it has a name
-        values = (ask or _ask_scores)(window, entry.name, f"#{session_id}", len(pages), pages,
+        # an extra run's scores are checked against the runs typed before it
+        before = {} if not nth else {"earlier": _typed_before(window.db, session_id, entry.id)}
+        values = (ask or _ask_scores)(window, entry.name, f"#{session_id}", len(pages), pages, **before,
                                       **({"metric": metric} if metric else {}), **({"score_label": main[1]} if main else {}))
         if values is None:
             return None
@@ -1600,7 +1615,8 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
                     benchmark_version=entry.ref.version(), is_manual=True, status="completed", is_warmup=False,
                     run_index=run_of[pages[n]] or n + 1, note="; ".join(x for x in (
                         nth and f"Extra run: {why}, extra run {nth} of {EXTRA_RUNS}", values["note"],
-                        getattr(entry.ref, "typed_note", None), f"typed from {pages[n]}") if x))
+                        getattr(entry.ref, "typed_note", None), values.get("twice") and TWICE,
+                        f"typed from {pages[n]}") if x))
                 extra = dict((values.get("metrics") or {}).get(n) or {}, **({main[0]: score} if main else {}))
                 if extra:
                     window.db.save_result_metrics(result_id, {k: (v, values["unit"]) for k, v in extra.items()})
@@ -1690,11 +1706,11 @@ def ask_count(window, name: str) -> Optional[int]:
 
 
 def _ask_scores(window, name: str, session_label: str, count: int, links=(), puget=False, puget_version=None,
-                metric=None, score_label=None):
+                metric=None, score_label=None, earlier=None):
     from app.ui.record_dialog import ScoresDialog
     dialog = ScoresDialog(name, session_label, count, "points", links, puget, puget_version, window, metric=metric,
                           score_label=score_label or ("Multi-Core" if metric and metric[0] == "single_core_score"
-                                                         else "score"))
+                                                         else "score"), earlier=earlier)
     return dialog.values if dialog.exec() == QDialog.Accepted else None
 
 

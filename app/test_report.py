@@ -255,6 +255,12 @@ class _Test:
         return bool(loads) and max(loads) < IDLE_LOAD
 
 
+def typed_pill(t: _Test) -> str:
+    """Grey, beside the verdict: where the numbers come from, not how good they are (owner 2026-12-25)."""
+    from app.trust import TYPED, is_typed
+    return f'<span class="pill typed">{TYPED}</span> ' if is_typed(t.done) else ""
+
+
 def _header(t: _Test) -> str:
     from app.trust import power, power_html
     level = t.verdict["level"]
@@ -298,15 +304,13 @@ def _header(t: _Test) -> str:
     badges = ""
     if session.get("is_test"):
         badges += '<p class="flag bad">TEST DATA - not real results</p>'
-    if any(r.get("is_manual") for r in t.done):
-        badges += '<p class="flag">TYPED IN BY YOU from the program&#39;s own results screen (the app did not read it).</p>'
     if t.name in _emulated(t.export):
         badges += '<p class="flag">Ran emulated: not compared with native results.</p>'
     badges += _mtp_badges(t.export).replace('class="badge mtp"', 'class="flag"')
     return ('<div class="card">'
             f'<div class="row"><div><p class="title">{esc(t.title)}</p>'
             f'<p class="sub">{esc(" · ".join(x for x in (t.detail, ("v" + t.version) if t.version else "") if x))}'
-            f'</p></div><span class="pill {pill[0]}">{pill[1]}</span></div>'
+            f'</p></div><span class="pills">{typed_pill(t)}<span class="pill {pill[0]}">{pill[1]}</span></span></div>'
             + (f'<p class="sub right">{esc(why)}</p>' if why else "") + score
             + (f'<div class="facts">{"".join(facts)}</div>' if facts else "")
             + f'<p class="sub" style="margin-top:10px">{" · ".join(w for w in where if w)}</p>{badges}</div>')
@@ -991,6 +995,7 @@ line-height:1.1;padding-bottom:4px}.score small{font-size:18px;color:var(--m);fo
 .pill{display:inline-block;border-radius:999px;padding:3px 10px;font-size:13px;font-weight:600;border:1px solid;
 white-space:nowrap}
 .ok{color:var(--s);border-color:var(--s)}.care{color:var(--a);border-color:var(--a)}.bad{color:var(--r);border-color:var(--r)}
+.typed{color:var(--m);border-color:var(--l)}.pills{text-align:right}
 .badtext{color:var(--r)}.warn{color:var(--a)}
 .facts strong{font-weight:600}.facts{display:flex;flex-wrap:wrap;gap:6px 18px;margin-top:12px;font-size:14px}.facts b{font-weight:600}
 .flag{margin:10px 0 0;padding:6px 10px;border:1px solid var(--a);border-radius:8px;color:var(--a);font-size:13px}

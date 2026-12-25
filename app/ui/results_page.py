@@ -18,9 +18,16 @@ from app.blender_public import HIGH, LOW, said as public_said
 from app.library import failures
 from app.library.compare import IDLE_POWER, with_word
 from app.stats import MIN_RUNS, average_margin, difference_text, interval_text
+from app.trust import TYPED, is_typed
 from app.ui import look
 
 logger = logging.getLogger(__name__)
+
+
+def _word(trust: str, typed) -> str:
+    """The verdict and, for scores typed by hand, that they were (owner 2026-12-25)."""
+    return " · ".join(x for x in (trust, typed and TYPED) if x)
+
 
 LEVEL = {"trusted": "Trusted", "care": "Use with care", "again": "Run again", "none": "No result"}
 TONE = {"trusted": "ok", "care": "care", "again": "bad", "none": "bad"}
@@ -73,7 +80,7 @@ def my_runs(db, limit: int = RUNS_SHOWN) -> List[dict]:
             for name in tested_names(export):
                 t = _Test(one_test(export, name))
                 tests.append({"name": t.title, "detail": getattr(t, "detail", "") or "", "value": _number(t.mean),
-                              "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"],
+                              "unit": t.unit if t.mean is not None else "", "level": t.verdict["level"], "typed": is_typed(t.done),
                               "scores": [float(r["score"]) for r in t.done], "cv": t.spread, "average": t.average,
                               "warmups": len(t.warmups), "playable": t.playable or _kept(export, name, t)})
                 kind = KIND.get(t.kind.lower(), t.kind[:1].upper() + t.kind[1:])
@@ -445,7 +452,7 @@ class RunCard(QFrame):
             value = QLabel(f'<span style="font-family:Consolas,monospace">{t["value"]}</span> '
                            f'<span style="color:{MUTED}; font-size:11px">{t["unit"]}</span>')
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-            word = _label(LEVEL.get(t["level"], t["level"]), "", tone=TONE[t["level"]])
+            word = _label(_word(LEVEL.get(t["level"], t["level"]), t.get("typed")), "", tone=TONE[t["level"]])
             self.words.append(word.text())
             for w in (name, value, word):       # a click on the result: a window with its runs (owner)
                 w.setCursor(Qt.PointingHandCursor)
@@ -467,7 +474,7 @@ class RunCard(QFrame):
     def show_result(self, t: dict):
         title = t["name"] + (f" {t['detail']}" if t.get("detail") else "")
         self.show_dialog(ResultDialog(title, [{**t, "when": self.run["when"], "who": "This PC",
-                                                "word": LEVEL.get(t["level"], t["level"])}], self))
+                                                "word": _word(LEVEL.get(t["level"], t["level"]), t.get("typed"))}], self))
 
     def mousePressEvent(self, event):
         self.body.setVisible(not self.body.isVisible())
@@ -800,7 +807,7 @@ class ResultsPage(QWidget):
                 shown.append({"when": r["date"], "who": " · ".join(x for x in (r.get("pc"), r["options"]) if x),
                               "value": _number(mean) if mean is not None else r["result"],
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
-                              "word": res.get("trust") or "", "level": "", "playable": r["playable"], "public": r["public"],
+                              "word": _word(res.get("trust") or "", res.get("typed")), "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
                               "left_out": r["left_out"], "tiles": res.get("tiles"), "runs": res.get("runs"),
                               "cv": res.get("cv_percent"), "average": bool(res.get("trust_rule"))})

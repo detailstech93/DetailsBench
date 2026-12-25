@@ -31,6 +31,21 @@ def test_trusted_and_each_reason_for_care():
     assert many["text"].endswith("and 2 more") and len(many["reasons"]) == 5
 
 
+def test_typed_scores_are_trusted_only_when_watched_and_typed_twice():
+    """Owner 2026-12-25: Geekbench AI, run and watched by the app, was "Use with care" only for being typed."""
+    def typed(note, busy=1.0):
+        return [dict(run(i, manual=True, note=note), metrics={} if busy is None else {"tel_cpu_other_avg": {"value": busy}})
+                for i in (1, 2, 3)]
+    twice = "typed twice; typed from https://browser.geekbench.com/ai/v1/1"
+    assert verdict(export(typed(twice)), "t") == {"level": TRUSTED, "text": "Trusted", "reasons": []}
+    assert verdict(export(typed(twice, None)), "t")["text"] == "Use with care: typed score, not watched by the app"
+    assert verdict(export(typed("typed from https://x")), "t")["text"] == "Use with care: typed score, typed once only"
+    assert verdict(export(typed(twice), cv=4.2), "t")["level"] == CARE       # every other rule still counts
+    hot = typed(twice)
+    hot[1]["metrics"]["tel_cpu_at_heat_limit_avg"] = {"value": 0.4}
+    assert verdict(export(hot), "t")["text"] == "Use with care: CPU slowed by heat"
+
+
 def test_power_limit_is_information_and_cinebench_runs_once():
     capped = [dict(r, metrics={"tel_cpu_at_power_limit_avg": {"value": 1.0}}) for r in (run(1), run(2), run(3))]
     assert verdict(export(capped), "t")["level"] == TRUSTED                  # how the PC is built: not a reason
