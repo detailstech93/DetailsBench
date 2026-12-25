@@ -152,4 +152,4 @@ def test_lm_studios_llama_server_is_the_ai_test_not_another_program():
     cpu = OtherProgramsSource(psutil_module=FakePs(), times=lambda: next(times), foreground=lambda: None, own_pid=10,
                               clock=lambda: next(clock), platform_name="win32")
     cpu.available()
-    assert cpu.read() == {"cpu_other": (10.0, "%"), "cpu_other_chrome.exe": (10.0, "%")}
+    assert cpu.read() == {"cpu_other": (10.0, "%"), "cpu_desktop": (0.0, "%"), "cpu_other_chrome.exe": (10.0, "%")}

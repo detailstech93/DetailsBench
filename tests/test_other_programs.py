@@ -24,7 +24,7 @@ def test_only_programs_that_are_not_the_test_count():
                               own_pid=10, clock=lambda: next(clock), platform_name="win32")
     assert src.available()[0]
     # 4 cores over 1 s: chrome 0.4 s = 10%, tiny 0.04 s = 1% (not named); the app, its child, the game, PresentMon not
-    assert src.read() == {"cpu_other": (11.0, "%"), "cpu_other_chrome.exe": (10.0, "%")}
+    assert src.read() == {"cpu_other": (11.0, "%"), "cpu_desktop": (0.0, "%"), "cpu_other_chrome.exe": (10.0, "%")}
 
 
 def _run(index, other, named=None, warmup=False):
@@ -127,7 +127,7 @@ def test_on_linux_the_game_is_what_steam_launched_not_another_program():
                               box_id=lambda: "")
     src.available()
     # 4 cores over 1 s: firefox and kswapd0 2 s each = 50% each; the game, its Wine and its NTFS reads are the test
-    assert src.read() == {"cpu_other": (100.0, "%"), "cpu_other_firefox": (50.0, "%"), "cpu_other_kswapd0": (50.0, "%")}
+    assert src.read() == {"cpu_other": (100.0, "%"), "cpu_desktop": (0.0, "%"), "cpu_other_firefox": (50.0, "%"), "cpu_other_kswapd0": (50.0, "%")}
 
 
 def test_a_stress_test_is_never_run_again_its_other_programs_are_information():
@@ -154,7 +154,7 @@ def test_a_test_in_the_apps_distrobox_is_the_test_not_another_program():
                               box_id=lambda: asked.append(1) or "abc", in_box=lambda pid, box: pid == 40 and box == "abc")
     src._game_roots = lambda: set()
     src.available()
-    assert src.read() == {"cpu_other": (50.0, "%"), "cpu_other_firefox": (50.0, "%")}
+    assert src.read() == {"cpu_other": (50.0, "%"), "cpu_desktop": (0.0, "%"), "cpu_other_firefox": (50.0, "%")}
     assert 40 in src._test and asked == [1]
 
 
@@ -167,5 +167,42 @@ def test_the_bc250_gpu_governor_is_part_of_the_pc_not_another_program():
     src = OtherProgramsSource(psutil_module=FakePs(), times=lambda: next(reads), foreground=lambda: None, own_pid=10,
                               clock=lambda: next(clock), platform_name="linux", box_id=lambda: "")
     src.available()
-    assert src.read() == {"cpu_other": (50.0, "%"), "cpu_other_firefox": (50.0, "%")}
+    assert src.read() == {"cpu_other": (50.0, "%"), "cpu_desktop": (0.0, "%"), "cpu_other_firefox": (50.0, "%")}
     assert src.services == {"cyan-skillfish-": 50.0}
+
+
+def test_the_desktops_own_share_is_read_apart_on_linux_and_windows():
+    for name, system in (("gnome-shell", "linux"), ("dwm.exe", "win32")):
+        reads = iter([{10: ("app", 0.0), 30: (name, 0.0), 31: ("firefox", 0.0)},
+                      {10: ("app", 0.0), 30: (name, 0.64), 31: ("firefox", 0.04)}])
+        clock = iter([0.0, 1.0])
+        ps = FakePs()
+        ps.process_iter = lambda attrs: []
+        src = OtherProgramsSource(psutil_module=ps, times=lambda: next(reads), foreground=lambda: None, own_pid=10,
+                                  clock=lambda: next(clock), platform_name=system, box_id=lambda: "")
+        src._game_roots = lambda: set()
+        assert src.available()[0]
+        got = src.read()
+        assert got["cpu_other"] == (17.0, "%") and got["cpu_desktop"] == (16.0, "%")
+
+
+def test_the_desktop_drawing_a_graphics_tests_window_is_not_run_again():
+    """Owner, 2026-12-25: the G2 Plus' vkmark, gnome-shell 16% in every run, said "Run again" however often it ran."""
+    from app.report_set import busy_runs
+
+    def of(kind, *runs):
+        out = []
+        for i, (other, desktop) in enumerate(runs, 1):
+            r = dict(_run(i, other, {"gnome-shell": desktop or 16.0}), benchmark_type=kind)
+            if desktop is not None:
+                r["metrics"]["tel_cpu_desktop_avg"] = {"value": desktop, "unit": "%"}
+            out.append(r)
+        return busy_runs(dict(_export(), runs=out), "frames_bl3")
+
+    same = [(16.1, 15.5), (16.0, 15.6), (15.6, 15.4)]
+    assert of("gpu", *same) == [] and of("gpu", same[0]) == []
+    assert len(of("cpu", *same)) == 3                                      # a CPU test loses that share
+    assert len(of("gpu", *[(o, None) for o, _ in same])) == 3              # an older result: no reading, the old rule
+    assert of("gpu", *same[:2], (19.0, 18.5)) == ["run 3: 19% (gnome-shell 18%), the other runs 16%"]
+    assert len(of("gpu", *[(o + 11, d) for o, d in same])) == 3            # another program busy in every run
+    assert of("gpu", *same[:2], (19.0, 15.5)) == ["run 3: 19% (gnome-shell 16%), the other runs 16%"]

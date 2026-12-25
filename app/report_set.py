@@ -197,6 +197,10 @@ BUSY_LIMIT = 10.0
 # 6.2-6.3%); 3 missed those three.
 ABOVE_RUNS = 2.0
 OTHER = "tel_cpu_other_"
+# owner, 2026-12-25 (G2 Plus, vkmark: gnome-shell 16% of the CPU in every run, 0.6% at rest): in a graphics test the
+# desktop puts the test's own window on the screen, so its share is measured against the other runs only (ABOVE_RUNS).
+# Results without this reading (before that day) keep the rule above
+DESKTOP = "tel_cpu_desktop_avg"
 # owner's to change (2026-11-27, plan "GPU per program" step 2): a run where programs that are not the test used this
 # share of its graphics card on average. Nothing else used it during the games of 2026-11-16 (Windows' own share,
 # gpu_windows, is kept apart and never flagged).
@@ -295,14 +299,17 @@ def _busy(export: Mapping, name: str, prefix: str, what: str) -> List[str]:
             continue
         share = ((r.get("metrics") or {}).get(prefix + "avg") or {}).get("value")
         if isinstance(share, (int, float)):
-            runs.append((r, share))
-    middle = statistics.median(v for _, v in runs) if len(runs) > 1 else None
+            desktop = ((r.get("metrics") or {}).get(DESKTOP) or {}).get("value")
+            own = desktop if not gpu and r.get("benchmark_type") == "gpu" and isinstance(desktop, (int, float)) else 0.0
+            runs.append((r, share, share - own))
+    said = statistics.median(v for _, v, _ in runs) if len(runs) > 1 else None
+    middle = statistics.median(v for _, _, v in runs) if len(runs) > 1 else None      # without the desktop
     if gpu:
         limit = GPU_BUSY_PERCENT if middle is None else min(BUSY_LIMIT, max(GPU_BUSY_PERCENT, middle + ABOVE_RUNS))
     else:
         limit = busy_percent(export) if middle is None else min(BUSY_LIMIT, middle + ABOVE_RUNS)
-    for r, share in runs:
-        if share < limit:
+    for r, share, without in runs:
+        if without < limit and (share == without or said is None or share < said + ABOVE_RUNS):
             continue
         m = r.get("metrics") or {}
         named = sorted(((k[len(prefix):-len("_avg")], v.get("value")) for k, v in m.items()
@@ -310,7 +317,7 @@ def _busy(export: Mapping, name: str, prefix: str, what: str) -> List[str]:
                         and isinstance(v.get("value"), (int, float))), key=lambda p: -p[1])[:3]
         which = ", ".join(f"{n} {v:.0f}%" for n, v in named)
         out.append(f"run {r.get('run_index')}: {what}{share:.0f}%" + (f" ({which})" if which else "")
-                   + (f", the other runs {middle:.0f}%" if middle is not None else
+                   + (f", the other runs {said:.0f}%" if said is not None else
                       f", {rest:.0f}% at rest" if rest is not None else ""))
     return out
 

@@ -4,6 +4,7 @@ BL3 and SOTTR scored 7-14% low on runs where something else kept the CPU busy (w
 above the clean runs, the CPU clock lower); the check before a launch saw nothing. Each sample gives:
   cpu_other              share of the whole CPU used by programs that are not the test, in %
   cpu_other_<program>    the share of each such program using at least NAMED_PERCENT of the whole CPU
+  cpu_desktop            of cpu_other, the desktop's own compositor (it puts a test's window on the screen)
   cpu_driver             share of the whole CPU spent in drivers (Windows interrupts + DPCs, Linux irq + softirq)
   cpu_driver_core        the same on the busiest core (interrupts often all land on one core)
 "The test" is the window in front (a game, a benchmark's window) and what it started, this app and what it
@@ -106,6 +107,11 @@ LINUX_GAME_HELPERS = ("wineserver", "mount.ntfs", "ntfs-3g")
 # 28% of one thread at rest, a whole thread in a game): not another program; its share is kept in `services`.
 # "cyan-skillfish-" also matches the name cut to 15 letters (Linux's comm)
 SYSTEM_SERVICES = ("cyan-skillfish-", "oberon-governor")
+# the programs that draw the desktop, a test's window with it: dwm.exe on Windows, the compositor on Linux
+# (labwc: Raspberry Pi OS since late 2024, 11 % of the Pi 5's GPU under vkmark, 2026-12-24; wayfire: before that)
+LINUX_DESKTOP = ("kwin_wayland", "kwin_x11", "gnome-shell", "xwayland", "xorg", "gamescope", "gamescope-wl", "labwc",
+                 "wayfire")
+DESKTOP = ("dwm.exe",) + LINUX_DESKTOP
 ROOTS_EVERY_SECONDS = 10.0          # Steam's launch of a game is looked for this often, not on every read
 
 
@@ -213,7 +219,7 @@ class OtherProgramsSource:
         span = (now - last[0]) * self.cores
         test = self._test_pids()
         test = self._test = test | self._box_pids(set(times) - test)     # kept for the GPU share of the same sample
-        total, named = 0.0, {}
+        total, desktop, named = 0.0, 0.0, {}
         self.services = {}
         for pid, (name, used) in times.items():
             before = last[1].get(pid)
@@ -226,9 +232,12 @@ class OtherProgramsSource:
                 self.services[name] = self.services.get(name, 0.0) + share
                 continue
             total += share
+            if name.lower() in DESKTOP:
+                desktop += share
             if share >= NAMED_PERCENT:
                 named[name] = named.get(name, 0.0) + share
-        reading = {"cpu_other": (round(min(total, 100.0), 1), "%")}
+        reading = {"cpu_other": (round(min(total, 100.0), 1), "%"),
+                   "cpu_desktop": (round(min(desktop, 100.0), 1), "%")}
         cores, before = self._core_times(), getattr(self, "_cores_last", None)
         self._cores_last = cores
         driver = _driver_share(before, cores) if before and cores else None
