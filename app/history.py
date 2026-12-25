@@ -317,6 +317,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         return []
     found: Dict[str, List[dict]] = {n: [] for n in wanted}
     left_out: Dict[str, List[dict]] = {n: [] for n in wanted}
+    others: Dict[str, List[dict]] = {n: [] for n in wanted}      # a game's sessions with other settings
     now_power = {n: power_label(_driver_shares(db, grouped[n], POWER_KEY), start_power(manifest)) for n in wanted}
     now_mode = {n: mode_label(_driver_shares(db, grouped[n], MODE_KEY)) for n in wanted}
     sessions = [s for s in db.search_sessions(include_test=True)
@@ -350,12 +351,20 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
                 left_out[name].append({"session_id": s["id"], "driver": _driver_shares(db, group)})
                 continue
             rooms = _driver_shares(db, group, "tel_room_temperature_avg")
-            found[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
+            # a game: only its sessions with these settings, when there are any (RDR2 with DLSS had its earlier range
+            # from the runs without it too, 2026-12-22); the others take no place, or a line of several settings
+            # would push the same ones out
+            block = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
+                     or {}).get("level") == "block"
+            if block and len(others[name]) >= HISTORY_LIMIT:
+                continue
+            (others if block else found)[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
                                 "mean": mean, "runs": side["summary"].get("included"), "version": side["version"],
                                 "driver": _driver_shares(db, group), "side": side,
                                 "scores": _score_values(db, name, group),
                                 "room": sum(rooms) / len(rooms) if rooms else None})
     rows = []
+    found = {n: found[n] or others[n] for n in wanted}
     for name in sorted(n for n in wanted if found[n] or left_out[n]):
         if not found[name]:
             rows.append({"benchmark": name, "unit": _unit(grouped[name]), "changes": [], "earlier": [], "compare": {},
@@ -366,9 +375,6 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             found[name] = same
         issues = {e["session_id"]: game_settings_issue(name, e["side"]["manifest"], manifest, e["side"]["noted"],
                                                        now_sides[name]["noted"]) for e in found[name]}
-        same = [e for e in found[name] if (issues[e["session_id"]] or {}).get("level") != "block"]
-        if same:                    # a game: only its sessions with these settings, when there are any (RDR2 with
-            found[name] = same      # DLSS had its earlier range from the runs without it too, 2026-12-22)
         latest = found[name][0]
         before = latest.pop("side")
         result = compare_benchmark(name, before, now_sides[name])

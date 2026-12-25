@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 import pytest
 from PySide6.QtCore import QEvent, Qt
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QLabel, QWidget
 
 from app.catalog import ASSISTED, AUTOMATIC, INSTALLED, MISSING, TestEntry
 from app.database import Database
@@ -576,10 +576,11 @@ def test_queue_next_shows_while_tests_run_and_hands_the_ticked_tests_to_the_run(
                              status_label=QLabel(), tests_page=page)
     from app.ui import run_tests
     asked_for = []
-    monkeypatch.setattr(run_tests, "prepare_one", lambda w, e, ask: asked_for.append(e.id) or "chosen")
+    chosen = SimpleNamespace(choice=None)
+    monkeypatch.setattr(run_tests, "prepare_one", lambda w, e, ask: asked_for.append(e.id) or chosen)
     assert queue_tests(window, [a, b, game], licenses=lambda w, e: e) == ["tool_b", "game"]
     assert queued_refs == ["A", "B"] and asked_for == ["game"]          # the game's dialog opened now
-    assert [(w.entry.id, w.prepared) for w in window.run_line] == [("game", "chosen")]
+    assert [(w.entry.id, w.prepared) for w in window.run_line] == [("game", chosen)]
     # owner 2026-12-18: a game queued after a run makes a line: one general report at its end
     assert window.line_sessions == []
     assert run_tests.line_marks(window) == {"game": "queued"}
@@ -1535,3 +1536,93 @@ def test_idle_power_without_a_plug_says_what_it_needs(qapp):
     assert state_text(entry("idle_power", state="unusable", ref=idle)) == "⚠ needs a smart plug"
     assert state_text(entry("idle_power", ref=idle)) == "✔ installed"
     assert state_text(entry("other", state="unusable", ref=SimpleNamespace())) == "⚠ cannot run"
+
+
+LEVELS = {"1091500": (dict(OFFERED["1091500"][0], preset=["Low", "High", "Ultra"]), None)}
+
+
+def test_a_game_card_keeps_several_settings_for_the_line(qapp):
+    """Owner 2026-12-16: one game, several settings in a row: each kept on the card once, in the game's own words;
+    the run dialog lists and counts each."""
+    from types import SimpleNamespace
+    from app.games.presets import GamePreset
+    from app.ui.run_tests import GameSettings, RunTestsDialog
+    page = TestsPage()
+    game = entry("steam_1091500", group="game", source="steam", ref={"app_id": "1091500", "name": "Cyberpunk"})
+    page.set_entries([game])
+    page.set_section("games")
+    box = GameSettings([("1091500", "Cyberpunk")], LEVELS, {"1091500": GamePreset(quality="ultra")})
+    page.set_game_box(box)
+    card = box.box("1091500")
+    assert box.sets() == {} and card.sets_box.isHidden() and card.add_set.isEnabled()
+    card.add_set.click()
+    assert not card.add_set.isEnabled()                     # the same settings twice: no
+    quality = card.combos["quality"]
+    quality.setCurrentIndex(quality.findData("low"))
+    assert card.add_set.isEnabled()
+    card.add_set.click()
+    assert [p.quality for p in box.sets()["1091500"]] == ["ultra", "low"]
+    quality.setCurrentIndex(quality.findData("high"))       # not added: only the list runs
+    profile = SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0)
+    window = QWidget()
+    window.tests_page = page
+    dialog = RunTestsDialog([game], profile, [], window, [("1091500", "Cyberpunk")], LEVELS)
+    assert [p.quality for p in dialog.choice().game_sets["1091500"]] == ["ultra", "low"]
+    assert not dialog.choice().shutdown_after
+    said = " ".join(x.text() for x in dialog.findChildren(QLabel))
+    assert "2 tests" in said and "· Ultra)" in said and "· Low)" in said and "· High)" not in said
+    card._drop_set(card.sets[0])
+    assert [p.quality for p in box.sets()["1091500"]] == ["low"]
+    for w in (dialog, window, page):
+        w.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def test_one_game_runs_once_with_each_of_its_settings(qapp, tmp_path, monkeypatch):
+    """Owner 2026-12-16: each settings is written before its own run, never the next one's; one dialog, one line."""
+    import app.ui.run_tests as rt
+    from app.games.presets import GamePreset
+    from app.games.settings_file import SAVED_KEY
+    from app.paths import load_settings
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
+    try:
+        frame = w.frame_panel
+        frame.data_dir = tmp_path / "data"
+        frame.data_dir.mkdir()
+        offered = {"1091500": LEVELS["1091500"], "2": LEVELS["1091500"]}
+        monkeypatch.setattr(rt, "read_offered", lambda games, data_dir: offered)
+        monkeypatch.setattr(frame, "refresh_games", lambda: None)
+        monkeypatch.setattr(frame, "select_game", lambda app_id: True)
+        now, ran = {"running": False}, []
+
+        def bench(**kw):
+            ran.append((dict(load_settings(frame.data_dir)[0][SAVED_KEY]["1091500"]), kw["confirmed"]))
+            now["running"] = True
+            return True
+        monkeypatch.setattr(frame, "benchmark_game", bench)
+        monkeypatch.setattr(frame, "is_running", lambda: now["running"])
+        games = [entry(i, mode=ASSISTED, group="game", source="steam",
+                       ref={"app_id": i, "name": f"Game {i}", "store": "steam"}) for i in ("1091500", "2")]
+        ultra, low = GamePreset(quality="ultra"), GamePreset(quality="low")
+        choice = RunChoice(3, 1, 0, ultra, game_presets={"1091500": ultra, "2": ultra},
+                           game_sets={"1091500": [ultra, low]})
+        assert start_tests(w, games, ask=lambda *a: choice)
+        w.tests_page.timer.stop()
+        assert [x.name for x in w.run_line] == ["1091500 (Low)", "2"]
+        assert "1091500 (Ultra) first" in w.status_label.text()
+        now["running"] = False
+        monkeypatch.setattr(w.tests_page, "busy", True, raising=False)
+        assert rt.start_waiting(w) and [x.name for x in w.run_line] == ["2"]
+        assert ran[0][0] != ran[1][0] and [c for _, c in ran] == [False, True]
+        assert "Ultra" in str(ran[0][0]) and "Low" in str(ran[1][0])
+        rt.line_next(w, stopped=True)
+        assert w.run_line == []
+        now["running"] = False                      # the only game, with two settings: a line too
+        assert start_tests(w, games[:1], ask=lambda *a: choice)
+        w.tests_page.timer.stop()
+        assert [x.name for x in w.run_line] == ["1091500 (Low)"] and w.line_sessions == []
+        w.run_line.clear()
+    finally:
+        now["running"] = False
+        w.close()

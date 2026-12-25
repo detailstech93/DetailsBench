@@ -291,3 +291,23 @@ def test_my_runs_does_not_compare_with_earlier_sessions(tmp_path, monkeypatch):
     assert runs[0]["tests"][0]["scores"] == [110.0, 111.0, 112.0]
     build_session_export(db, second)            # a report still compares
     assert len(asked) == 1
+
+
+def test_other_settings_of_a_game_take_no_place_among_its_earlier_sessions(tmp_path):
+    """Owner 2026-12-16: one game with several settings in a line; five newer sessions with other settings pushed
+    the ones with the same settings out, and nothing was compared."""
+    db = Database(str(tmp_path / "g.db"))
+    sids = []
+    for score, upscaler in [(79.0, "Off")] + [(270.0, "DLSS")] * 6 + [(80.0, "Off")]:
+        sid = db.create_session("g")
+        for i in (1, 2):
+            db.create_result(sid, "cyberpunk2077_builtin_benchmark", "game", score, "FPS", run_index=i,
+                             note=f"Settings used: Upscaler: {upscaler}, Game version: 2.51")
+        db.save_session_manifest(sid, manifest())
+        sids.append(sid)
+    import sqlite3
+    with sqlite3.connect(str(tmp_path / "g.db")) as c:
+        for n, sid in enumerate(sids):
+            c.execute("UPDATE sessions SET created_at=? WHERE id=?", (f"2026-12-25T10:{n:02d}:00", sid))
+    row = build_session_export(db, sids[-1])["earlier"][0]
+    assert [e["mean"] for e in row["earlier"]] == [79.0] and row["compare"]["status"] == "ok"

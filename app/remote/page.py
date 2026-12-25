@@ -91,6 +91,8 @@ details summary { cursor:pointer; font-weight:600; }
 .preset .pchange { grid-column:2; grid-row:1 / 3; color:var(--amber); font-size:14px; }
 .preset[open] .pchange::after { content:" ▴"; } .preset:not([open]) .pchange::after { content:" ▾"; }
 .preset[open] summary { margin-bottom:10px; }
+.gset { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.gset span { overflow-wrap:anywhere; } .gset + .gset { margin-top:8px; } .gset .act { margin:0; flex:none; }
 .error { color:var(--stop); }
 .ok { color:var(--accent); }
 iframe { width:100%; height:70vh; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
@@ -209,8 +211,10 @@ input[type=checkbox] { accent-color:var(--amber); }
           <div id="gResBox"><label for="gRes">Resolution</label><select id="gRes"></select></div>
           <div id="gRtBox"><label for="gRt">Ray tracing</label><select id="gRt"></select></div>
         </div>
+        <div id="gSetsBox"><button id="gAdd" class="act">+ Add these settings to the line</button></div>
         <p id="gCard" class="muted"></p>
         </details>
+        <div id="gSets"></div>
       </div>
       <p id="note" class="muted"></p>
       <button id="start" class="go" style="width:100%">Start</button>
@@ -281,12 +285,13 @@ function el(tag, text, cls) {
 
 function countPicked() {
   const n = document.querySelectorAll("#tests input:checked").length;
-  $("picked").textContent = n ? n + " selected" : "";
+  const runs = n + pickedSets().reduce((sum, g) => sum + g[2].length - 1, 0);
+  $("picked").textContent = n ? n + " selected" + (runs > n ? ", " + runs + " tests in line" : "") : "";
   gameTargets();
 }
 
 // ---- Tests / Games (owner, 2026-10-20): two sections that never run together; games get a preset ----------
-let section = "tests", G = null, gAll = null, gEach = {};
+let section = "tests", G = null, gAll = null, gEach = {}, gSets = {};
 function showSection(s) {
   section = s;
   $("secTests").classList.toggle("on", s === "tests");
@@ -375,16 +380,56 @@ function showPreset(p) {
   $("gFgBox").classList.toggle("hidden", mode !== "upscaling_fg");
   presetSummary();
 }
-function presetSummary() {
-  // the picked settings in one line, read from the visible lists (what Start sends)
-  const shown = (id, box) => !(box && $(box).classList.contains("hidden")) && $(id).selectedIndex >= 0
+function shown(id, box) {
+  return !(box && $(box).classList.contains("hidden")) && $(id).selectedIndex >= 0
     ? $(id).options[$(id).selectedIndex].text.replace(" (recommended)", "") : "";
+}
+function shortText() {          // "1920x1080 · Ultra · DLSS Quality", as the PC names them in the line
+  const own = (id, box, what) => { const t = shown(id, box); return t === "Keep the game's own" ? "the game's own " + what : t; };
+  const mode = shown("gUpMode", "gUpModeBox"), rt = own("gRt", "gRtBox", "ray tracing"), fg = shown("gFg", "gFgBox");
+  const up = [shown("gUp", "gUpBox"), mode === "Keep the game's own" ? "" : mode].filter((b) => b).join(" ");
+  return [own("gRes", "gResBox", "resolution"), own("gQual", "gQualBox", "quality"),
+          $("gMode").value === "keep" ? "the game's own upscaling" : up,
+          !rt || $("gRt").value === "off" ? "" : $("gRt").value === "on" ? "ray tracing" : $("gRt").value === "keep" ? rt
+            : "ray tracing " + rt, fg ? "frame generation " + fg.replace("On, ", "") : ""].filter((b) => b).join(" · ");
+}
+function presetText() {
+  // the picked settings in one line, read from the visible lists (what Start sends)
   const rt = shown("gRt", "gRtBox");
   const upMode = shown("gUpMode", "gUpModeBox");
   const bits = [shown("gMode"), shown("gUp", "gUpBox"), upMode === "Keep the game's own" ? "" : upMode, shown("gFg", "gFgBox"),
                 shown("gQual", "gQualBox"), shown("gRes", "gResBox"), rt ? "Ray tracing: " + rt : ""];
+  return bits.filter((b) => b).join(" · ");
+}
+function presetSummary() {
   const each = !$("gSame").checked && pickedGames().length > 1 ? "Each game its own · " : "";
-  $("gSummary").textContent = each + bits.filter((b) => b).join(" · ");
+  $("gSummary").textContent = each + presetText();
+  const id = setsGame();
+  $("gSetsBox").classList.toggle("hidden", !id);
+  $("gAdd").disabled = (gSets[id] || []).some((s) => s.full === presetText()) || (gSets[id] || []).length >= MAX_SETS;
+}
+// ---- several settings of one game, one after another (owner 2026-12-25), as on the PC's game card ----------
+const MAX_SETS = 10;
+function setsGame() {           // the one game the lists above are for; "" when they are for several
+  const games = pickedGames();
+  return games.length === 1 ? games[0][0] : games.length && !$("gSame").checked ? $("gWhich").value : "";
+}
+function pickedSets() {
+  return pickedGames().filter((g) => (gSets[g[0]] || []).length).map((g) => [g[0], g[1], gSets[g[0]]]);
+}
+function showSets() {
+  const box = $("gSets"), several = pickedSets();
+  box.replaceChildren();
+  for (const [id, name, sets] of several) {
+    box.append(el("p", name + ", one after another:", "muted"));
+    sets.forEach((s, i) => {
+      const row = el("div", undefined, "gset"), drop = el("button", "Remove", "act");
+      drop.onclick = () => { gSets[id] = gSets[id].filter((x) => x !== s); countPicked(); };
+      row.append(el("span", (i + 1) + ". " + s.text), drop);
+      box.append(row);
+    });
+  }
+  if (several.length) box.append(el("p", "Start plays only the settings in this list. Change the settings and add again.", "muted"));
 }
 function readPreset() {
   return { mode: $("gMode").value, upscaler: $("gUp").value, frame_gen: $("gFg").value, quality: $("gQual").value,
@@ -402,6 +447,7 @@ function gameTargets() {
   $("gSame").parentElement.classList.toggle("hidden", games.length < 2);
   // the lists follow the games picked
   if (gAll) showPreset(($("gSame").checked || games.length < 2) ? gAll : (gEach[sel.value] || gAll));
+  showSets();
 }
 function presetChanged() {
   const p = readPreset();
@@ -964,13 +1010,23 @@ $("secTests").onclick = () => showSection("tests");
 $("secGames").onclick = () => showSection("games");
 for (const id of ["gMode", "gUp", "gUpMode", "gFg", "gQual", "gRes", "gRt"]) $(id).addEventListener("change", presetChanged);
 $("gSame").addEventListener("change", () => { gameTargets(); showPreset(gAll); });
+$("gAdd").onclick = () => {
+  const id = setsGame();
+  if (!id) return;
+  gSets[id] = (gSets[id] || []).concat([{ text: shortText(), full: presetText(), preset: readPreset() }]);
+  countPicked();
+};
 $("gWhich").addEventListener("change", () => showPreset(gEach[$("gWhich").value] || gAll));
 $("start").onclick = async () => {
   const ids = [...document.querySelectorAll("#tests input:checked")].map((c) => c.value);
   if (!ids.length) { $("message").textContent = section === "games" ? "Tick at least one game." : "Tick at least one test."; return; }
   const body = { ids, repetitions: parseInt($("rep").value, 10), warmup_runs: parseInt($("warm").value, 10),
                  cooldown_seconds: parseInt($("cool").value, 10), shutdown_after: $("off").checked };
-  if (section === "games") body.game_presets = gamePresets(ids);
+  if (section === "games") {
+    body.game_presets = gamePresets(ids);
+    const several = pickedSets();
+    if (several.length) body.game_sets = Object.fromEntries(several.map((g) => [g[0], g[2].map((s) => s.preset)]));
+  }
   else body.stress_minutes = parseInt($("stressMin").value, 10);
   const asks = ids.filter((id) => asksSettings[id]), unset = asks.find((id) => !testSettings[id]);
   if (unset) return askSettings(asksSettings[unset]);      // ticked with Select all: its settings first

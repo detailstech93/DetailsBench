@@ -433,8 +433,8 @@ def write_line_summary(exports: List[Mapping], root: Path, failed=()) -> Path:
         titles, when = display_names(export), stamp((export.get("session") or {}).get("created_at"))
         for name in tested_names(export):
             title = titles.get(name, name)
-            files[name] = write_export(one_test(export, name), _free(folder / file_name(export, title, when)),
-                                       "html").name
+            files[id(export), name] = write_export(      # a game can be in the line more than once
+                one_test(export, name), _free(folder / file_name(export, title, when)), "html").name
     summary = folder / file_name(first, "Summary", stamp((first.get("session") or {}).get("created_at")))
     partial = summary.with_name(summary.name + ".partial")
     partial.write_text(render_run_report(exports, files, failed), encoding="utf-8")   # the group report (4.4)
