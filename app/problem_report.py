@@ -34,7 +34,7 @@ FAILED = ("failed", "timed_out", "invalid", "crashed")
 TEXT_FILES = (".txt", ".log", ".json", ".md", ".xml", ".csv", ".cfg", ".ini")
 MAX_FILE_BYTES = 256 * 1024          # a longer file: its end (where the error usually is)
 MAX_RUN_FILES = 200
-SECRET_KEY = re.compile(r"pass|token|secret|key|pair|code|auth|cookie", re.IGNORECASE)
+SECRET_KEY = re.compile(r"pass|token|secret|key|pair|code|auth|cookie|topic", re.IGNORECASE)
 # bounded lengths: on a long line without "@" an unbounded pattern backtracks for minutes (a 256 KB log, 2026-10-23)
 EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63}){1,8}")
 IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")

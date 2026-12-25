@@ -133,6 +133,21 @@ class AdvancedPage(QScrollArea):
         row.addWidget(change, 0, Qt.AlignRight)
         col.addWidget(ai)
 
+        card3 = look.mark(QFrame(), "card")
+        row = QHBoxLayout(card3)
+        row.setContentsMargins(18, 14, 18, 14)
+        words = QVBoxLayout()
+        name = QLabel("Phone notifications")
+        name.setStyleSheet("font-weight: bold; font-size: 15px;")
+        words.addWidget(name)
+        self.notify_text = look.mark(QLabel(""), "sub")
+        words.addWidget(self.notify_text)
+        row.addLayout(words, 1)
+        change = look.mark(QPushButton("Change..."), "link")
+        change.clicked.connect(lambda: self._do(window.edit_notifications))
+        row.addWidget(change, 0, Qt.AlignRight)
+        col.addWidget(card3)
+
         self.opencl_box = None
         if opencl_card_shown():         # owner 2026-12-15: the OpenCL driver of an AMD card, chosen by hand too
             card2 = look.mark(QFrame(), "card")
@@ -228,6 +243,10 @@ class AdvancedPage(QScrollArea):
         for name in ("Waiting on this PC", "Earlier sessions", "Check the library"):
             self.buttons[name].setEnabled(folder is not None)
         self._fill_opencl(data)
+        from app import notify
+        way = {"ha": "Home Assistant", "ntfy": "ntfy"}.get(notify.settings().get("way"))
+        self.notify_text.setText(f"On, through {way}: when a test fails and when the run ends." if way else
+                                 "Off. A note when a test fails and when the run ends.")
         try:
             from app.ai import model_set
             total, own = len(model_set.all_models(data)), len(model_set.custom_models(data))

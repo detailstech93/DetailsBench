@@ -221,6 +221,19 @@ def _no_real_plug(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_note(monkeypatch):
+    """No test sends a note to a phone (app/notify.py); a test of it puts in its own fake."""
+    from app import notify
+
+    def refuse(*_a, **_k):
+        raise OSError("no notes in tests")
+    monkeypatch.setattr(notify, "_open", refuse)
+    notify._tests.clear()
+    monkeypatch.setattr(notify, "_held", None)
+    monkeypatch.setattr(notify, "device", "")
+
+
+@pytest.fixture(autouse=True)
 def _no_real_open(monkeypatch):
     """No test opens a real file or page (2026-12-03: a game-line test opened its Summary.html in the default
     browser; on GitHub's Windows the Edge it started kept the job's output open and the job hung to its 30 min

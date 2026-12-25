@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
                                QGridLayout, QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QScrollArea, QSizePolicy,
                                QSpinBox, QVBoxLayout, QWidget)
 
+from app import notify
 from app.catalog import TestEntry
 from app.games import presets
 from app.ui.look import mark
@@ -1330,6 +1331,14 @@ def line_summary(window, opener=None) -> Optional[Path]:
     return path
 
 
+def _report_link(window) -> str:
+    """The last report on the remote page, while remote mode is on for the network (it asks for the code there)."""
+    server = getattr(getattr(window, "remote", None), "server", None)
+    if server is None or not server.running() or server.local_only or not server.addresses():
+        return ""
+    return server.addresses()[0] + "report"
+
+
 def line_next(window, stopped: bool = False, start=None):
     """The run before is over: the next test in line starts (after the run's own callbacks are done). A stopped
     run ends the line: what you stop, the tests after it do not start."""
@@ -1337,6 +1346,7 @@ def line_next(window, stopped: bool = False, start=None):
     if not line:
         _end_helper(window)             # the line is over: the administrator helper of a games line ends
         line_summary(window)
+        notify.run_over(stopped, _report_link(window))
         return
     if stopped:
         _end_helper(window)
@@ -1345,7 +1355,9 @@ def line_next(window, stopped: bool = False, start=None):
         window.status_label.setText(f"{window.status_label.text()} Stopped: the tests in line were not started "
                                     f"({names}).".strip())
         line_summary(window)
+        notify.run_over(True)
         return
+    notify.next_in_line()
     when_free(window, start or start_waiting)
 
 
@@ -1400,8 +1412,11 @@ def start_waiting(window, opener=open_report) -> bool:
             line_next(window, stopped=True)     # owner 2026-12-15: Stop in its rest check ends the line, not one game
             return False
         window.status_label.setText(f"{w.entry.name} (in line) did not start.")
+        notify.failed(w.entry.name, "it did not start")
     if not line and not running(window):
         _end_helper(window)
+    if not running(window):
+        notify.run_over(link=_report_link(window))
     return False
 
 
@@ -1453,6 +1468,8 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
         if typed:
             if typed_followup(window, automatic[0], session_id, opener, after=go_on) is None:
                 go_on(False)                    # no score to type: the line goes on
+            else:                               # its scores are typed later: the note goes now
+                notify.run_over(link=_report_link(window))
         else:
             go_on(stopped)
         if wants_shutdown(window, choice):

@@ -44,6 +44,8 @@ different computers can be compared, and each session ends with an HTML report.
   local network opens the address the app shows, types its one-time code, sees every test, starts them, follows
   each test and run with its scores and the time left, stops them and reads the report right there. Off by
   default; no internet.
+- **Phone notifications**: a note when a test fails and when the run ends, through Home Assistant's app or ntfy. Off
+  by default (Advanced).
 - **Reports folder**: asked once, the first time; every report is saved there.
 - **Telemetry**: temperatures, clocks and power during a run where the hardware reports them.
 - **Stress tests**: CPU, GPU, CPU + GPU, memory, drive and whole system, with stability, heat and clocks over time.
