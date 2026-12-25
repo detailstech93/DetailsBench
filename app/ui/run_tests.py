@@ -15,7 +15,7 @@ import subprocess
 import sys
 import webbrowser
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QFrame,
@@ -40,6 +40,7 @@ class RunChoice:
     extra_runs: int = 0                              # extra runs allowed when the scores vary a lot
     game_presets: Optional[Dict[str, presets.GamePreset]] = None     # {app id: preset}; None: `preset` for all
     shutdown_after: bool = False                     # shut the computer down when the run ends (app/ui/shutdown_after.py)
+    game_sets: Optional[Dict[str, List[presets.GamePreset]]] = None      # {app id: settings run one after another}
 
 
 PRESET_KEY = "game_preset"          # settings.json: the last preset chosen on the Tests screen
@@ -135,6 +136,8 @@ class PresetBox(QGroupBox):
         hint = screen_modes.bigger_hint(self.screens, screen_modes.native_size(), screen_modes.screen_adapter())
         self.per_game: Dict[str, presets.GamePreset] = {app_id: initial for app_id, _ in games}
         self.all_preset = initial
+        self.sets: List[presets.GamePreset] = []     # a game card's settings to run one after another
+        self.on_sets: Callable[[], None] = lambda: None
         grid = QGridLayout(self)
         grid.setColumnStretch(2, 1)
         grid.setHorizontalSpacing(14)
@@ -225,6 +228,18 @@ class PresetBox(QGroupBox):
             self.summary.setVisible(False)
             self.missing_note = grey("")
             add(self.missing_note)
+            # owner 2026-12-16: one game, several settings in a row: each one kept here is a run of its own
+            self.add_set = QPushButton("+ Add these settings to the line")
+            self.add_set.setProperty("look", "link")
+            self.add_set.setToolTip("Keep these settings, change them and add again: Run then plays the game once "
+                                    "with each, one after another, and compares them in the general report.")
+            self.add_set.clicked.connect(self._add_set)
+            add(self.add_set)
+            self.sets_box = QWidget(self)
+            self.sets_rows = QVBoxLayout(self.sets_box)
+            self.sets_rows.setContentsMargins(0, 0, 0, 0)
+            self.sets_rows.setSpacing(2)
+            add(self.sets_box)
         else:
             add(self.bigger)
             if gpu:
@@ -235,6 +250,10 @@ class PresetBox(QGroupBox):
                      " (listed above), never guessed."))
         self._load(initial)
         self._target_changed()
+        if page and len(games) == 1:
+            self._show_sets()
+        elif page:
+            self.add_set.setVisible(False)
 
     # ---- what the card runs and the game has --------------------------------------------------------------
     def _one(self) -> bool:
@@ -420,6 +439,49 @@ class PresetBox(QGroupBox):
             return {app_id: self.all_preset for app_id, _ in self.games}
         return dict(self.per_game)
 
+    # ---- several settings of one game, one after another (a card on the Games screen) -----------------------
+    def _add_set(self):
+        mine = self.preset()
+        if mine not in self.sets and not self.missing(self.games[0][0]):
+            self.sets.append(mine)
+            self._show_sets()
+
+    def _drop_set(self, preset: "presets.GamePreset"):
+        self.sets.remove(preset)
+        self._show_sets()
+
+    def _show_sets(self):
+        while self.sets_rows.count():
+            old = self.sets_rows.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        app_id = self.games[0][0]
+        for n, p in enumerate(self.sets, 1):
+            row = QWidget()
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            name = QLabel(f"{n}. {settings_name(app_id, p, (self.offered.get(app_id) or (None, None))[0])}")
+            name.setWordWrap(True)
+            line.addWidget(name, 1)
+            drop = QPushButton("Remove")
+            drop.setProperty("look", "link")
+            drop.clicked.connect(lambda checked=False, x=p: self._drop_set(x))
+            line.addWidget(drop)
+            self.sets_rows.addWidget(row)
+        if self.sets:
+            note = QLabel("Run plays only the settings in this list." if len(self.sets) > 1 else
+                          "Change the settings and add again.")
+            note.setProperty("look", "sub")
+            note.setWordWrap(True)
+            self.sets_rows.addWidget(note)
+        self.sets_box.setVisible(bool(self.sets))
+        self._sync_add()
+        self.on_sets()
+
+    def _sync_add(self):
+        """Nothing to add twice, and nothing the game lacks."""
+        self.add_set.setEnabled(self.preset() not in self.sets and not self.missing(self.games[0][0]))
+
     def lines(self) -> List[str]:
         out = []
         chosen = self.presets()
@@ -430,6 +492,22 @@ class PresetBox(QGroupBox):
 
     def update_summary(self, *_):
         self.summary.setText("\n".join(self.lines()))
+        if self.page and hasattr(self, "add_set"):
+            self._sync_add()
+
+
+def settings_name(app_id, preset: "presets.GamePreset", offered: Optional[dict] = None) -> str:
+    """"1440p · Ultra · FSR Quality": one of a game's settings in the line (owner 2026-12-16), in the game's own words."""
+    c, name = preset.chosen(), presets.LABELS
+    up = "" if c.get("upscaler", "off") == "off" else name[c["upscaler"]] + (
+        f" {name[c['upscaler_mode']]}" if "upscaler_mode" in c else "")
+    rt, fg = c.get("ray_tracing", "off"), c.get("frame_gen", "off")
+    res = c.get("resolution", "")
+    return " · ".join(x for x in (
+        PresetBox.SHORT.get(("resolution", res), res).split(" (")[0],
+        presets.quality_word(app_id, offered, c["quality"]) if "quality" in c else "", up,
+        "" if rt == "off" else "ray tracing" + ("" if rt == "on" else f" {name[rt]}"),
+        "" if fg == "off" else f"frame generation {fg[1:]}x") if x) or "the game's own settings"
 
 
 def leave_out_typed(entries: List[TestEntry]) -> Tuple[List[TestEntry], List[TestEntry]]:
@@ -467,6 +545,10 @@ class GameSettings:
     def preset(self) -> "presets.GamePreset":
         return self.boxes[self.games[0][0]].preset()
 
+    def sets(self) -> Dict[str, List["presets.GamePreset"]]:
+        """{app id: the settings to run one after another}, only for the games that have some."""
+        return {app_id: list(box.sets) for app_id, box in self.boxes.items() if box.sets}
+
     def missing(self, app_id: str) -> List[str]:
         box = self.boxes.get(app_id)
         return box.missing(app_id) if box is not None else []
@@ -495,6 +577,10 @@ class RunTestsDialog(QDialog):
                  initial: Optional["presets.GamePreset"] = None, saved: Optional[dict] = None):
         super().__init__(parent)
         self.setWindowTitle("Run tests" if saved is None else "Run a saved plan")
+        page_box = getattr(getattr(parent, "tests_page", None), "game_box", None)
+        kept = page_box.sets() if games and saved is None and hasattr(page_box, "sets") else {}
+        self.sets = {a: kept[a] for a, _ in games or [] if a in kept}      # each is a run of the game of its own
+        names = [name for e in entries for name in self._names(e)]
         outer = QVBoxLayout(self)
         # everything but the buttons scrolls: with many tests and games the dialog is taller than the screen
         self.scroll = QScrollArea()
@@ -506,7 +592,7 @@ class RunTestsDialog(QDialog):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(12)
         # owner 2026-12-24: the count, the kinds and the time first; the list and what the time leaves out on a click
-        layout.addWidget(mark(QLabel(f"{len(entries)} tests" if len(entries) != 1 else entries[0].name), "big"))
+        layout.addWidget(mark(QLabel(f"{len(names)} tests" if len(names) != 1 else names[0]), "big"))
         self.time = QLabel()
         self.time.setWordWrap(True)
         layout.addWidget(self.time)
@@ -522,8 +608,8 @@ class RunTestsDialog(QDialog):
         self.details = mark(QFrame(), "card")
         inside = QVBoxLayout(self.details)
         inside.setContentsMargins(16, 12, 16, 12)
-        if len(entries) > 1:
-            inside.addWidget(QLabel("\n".join(f"• {e.name}" for e in entries)))
+        if len(names) > 1:
+            inside.addWidget(QLabel("\n".join(f"• {name}" for name in names)))
         self.expected = mark(QLabel(), "sub")
         self.expected.setWordWrap(True)
         inside.addWidget(self.expected)
@@ -596,13 +682,12 @@ class RunTestsDialog(QDialog):
             layout.addWidget(card)
         self.preset_box = None
         self.page_box, self.page_games = None, []
-        page_box = getattr(getattr(parent, "tests_page", None), "game_box", None)
         if games and saved is None and page_box is not None and                 {a for a, _ in games} <= {a for a, _ in page_box.games}:
             # owner, plan 4.3: the game settings are set on the Games screen; here only what each game gets
             self.page_box, self.page_games = page_box, list(games)
             chosen = page_box.presets()
-            lines = [line for a, n in games
-                     for line in presets.summary_lines(a, n, chosen[a], *(page_box.offered.get(a) or (None, None)))]
+            lines = [line for a, n in games for p in self.sets.get(a) or [chosen[a]]
+                     for line in presets.summary_lines(a, n, p, *(page_box.offered.get(a) or (None, None)))]
             got = QLabel("Game settings (set on the Games screen):\n" + "\n".join(lines))
             got.setWordWrap(True)
             layout.addWidget(got)
@@ -625,13 +710,19 @@ class RunTestsDialog(QDialog):
         outer.addWidget(buttons)
         self._fit_screen(body)
 
+    def _names(self, e: TestEntry) -> List[str]:
+        """The test's name, or one per settings of a game that runs with several."""
+        app_id = (game_of(e) or ("",))[0] if self.sets and e.source == "steam" else ""
+        return [f"{e.name} ({settings_name(app_id, p)})" for p in self.sets.get(app_id, [])] or [e.name]
+
     def update_expected(self, *_):
         """The plan's expected time from this PC's past runs (owner's plan 4.1); follows the numbers chosen."""
         from app.automation.plan_text import expected_text, expected_total, short_time
         runs = self.warmup.value() + self.repetitions.value()
         parts = [((self.stress_minutes.currentData() * 60, 1, "set") if e.id.startswith("stress_") and
                   self.stress_minutes is not None else
-                  ((getattr(e, "expected_minutes", None) or 0) * 60 or None, runs, getattr(e, "time_source", ""))) for e in self.entries]
+                  ((getattr(e, "expected_minutes", None) or 0) * 60 or None, runs, getattr(e, "time_source", ""))) for e in self.entries
+                 for _ in self._names(e)]
         from app.environment.conditions import IDLE_READS        # the rest check comes after this dialog
         total = expected_total(parts, self.cooldown.value(), IDLE_READS)
         text = short_time(total)
@@ -677,18 +768,18 @@ class RunTestsDialog(QDialog):
 
     def choice(self) -> RunChoice:
         if self.page_box is not None:
-            chosen = {a: self.page_box.presets()[a] for a, _ in self.page_games}
+            chosen = {a: (self.sets.get(a) or [self.page_box.presets()[a]])[0] for a, _ in self.page_games}
             return RunChoice(self.repetitions.value(), self.warmup.value(), self.cooldown.value(),
                              chosen[self.page_games[0][0]],
                              self.stress_minutes.currentData() if self.stress_minutes is not None else None,
                              self.extra_runs_count if self.extra_runs.isChecked() else 0, chosen,
-                             self.shutdown_after.isChecked() and self.shutdown_after.isEnabled())
+                             self.shutdown_after.isChecked() and self.shutdown_after.isEnabled(), self.sets or None)
         return RunChoice(self.repetitions.value(), self.warmup.value(), self.cooldown.value(),
                          self.preset_box.preset() if self.preset_box is not None else None,
                          self.stress_minutes.currentData() if self.stress_minutes is not None else None,
                          self.extra_runs_count if self.extra_runs.isChecked() else 0,
                          self.preset_box.presets() if self.preset_box is not None else None,
-                         self.shutdown_after.isChecked() and self.shutdown_after.isEnabled())
+                         self.shutdown_after.isChecked() and self.shutdown_after.isEnabled(), self.sets or None)
 
 
 def ask_choice(window, entries, profile, others, games=None, offered=None, initial=None,
@@ -986,6 +1077,7 @@ class Prepared:
     confirmed: bool = False                         # a game after the first of a line of games: no question
     order: List[str] = dataclasses.field(default_factory=list)     # the tests' order in the list (a line runs so)
     tools_ready: bool = False                       # the phone's start: no LibreHardwareMonitor question at the PC
+    settings_name: str = ""                         # one of several settings of the same game: which
 
 
 def choose_run(window, automatic: List[TestEntry], others: List[TestEntry], lone_game: bool, ask=ask_choice,
@@ -1015,6 +1107,19 @@ def choose_run(window, automatic: List[TestEntry], others: List[TestEntry], lone
     if choice is None:
         return None
     return Prepared(automatic, others, choice, games, offered)
+
+
+def by_settings(p: Prepared, entry: TestEntry) -> List[Prepared]:
+    """The game's runs in the line: one, or one per settings kept on its card, each written before its own run and
+    the owner's put back after it (owner 2026-12-16)."""
+    game = game_of(entry) if entry.source == "steam" else None
+    sets = (getattr(p.choice, "game_sets", None) or {}).get(game[0]) if game else None
+    if not sets:
+        return [p]
+    offered = (p.offered.get(game[0]) or (None, None))[0]
+    return [dataclasses.replace(p, games=[game], settings_name=settings_name(game[0], s, offered),
+                                choice=dataclasses.replace(p.choice, game_presets={game[0]: s}, game_sets=None))
+            for s in sets]
 
 
 def lacking_asked(p: Prepared) -> Dict[str, str]:
@@ -1091,10 +1196,11 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
         # plan tests and Steam games: each alone, in the order of the list (owner, 2026-11-04: the first one first)
         rank = {i: n for n, i in enumerate(p.order)}
         seq = sorted(automatic + others, key=lambda e: rank.get(e.id, len(rank)))
-        steps = [Waiting(e, dataclasses.replace(p, automatic=[e] if e in automatic else [],
-                                                others=[] if e in automatic else [e],
-                                                confirmed=p.confirmed or n > 0))
-                 for n, e in enumerate(seq)]
+        steps = [Waiting(e, dataclasses.replace(one, automatic=[e] if e in automatic else [],
+                                                others=[] if e in automatic else [e]))
+                 for e in seq for one in by_settings(p, e)]
+        for w in steps[1:]:
+            w.prepared.confirmed = True
         line = line_of(window)
         line[:0] = steps[1:]
         window.line_sessions = []
@@ -1106,29 +1212,36 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
             _end_helper(window)
             window.line_sessions = None
             return False
-        window.status_label.setText(f"{seq[0].name} first; then, each alone: "
-                                    + ", ".join(e.name for e in seq[1:]) + ". Stopping one stops the rest.")
+        window.status_label.setText(f"{steps[0].name} first; then, each alone: "
+                                    + ", ".join(w.name for w in steps[1:]) + ". Stopping one stops the rest.")
         return True
-    if not automatic and len(others) > 1:           # a line of games: the first now, each next one when it ends
-        rest = [Waiting(e, dataclasses.replace(p, others=[e], confirmed=True)) for e in others[1:]]
+    steps = [] if automatic else [Waiting(e, dataclasses.replace(one, others=[e]))
+                                  for e in others for one in by_settings(p, e)]
+    if len(steps) > 1:                  # a line of games: the first now, each next one when it ends
+        rest = steps[1:]
+        for w in rest:
+            w.prepared.confirmed = True
         line = line_of(window)
         line[:0] = rest
         window.line_sessions = []
         helper = _one_prompt_for_games(window)
-        start_other(window, others[0], choice, after, confirmed=p.confirmed)     # the phone's start: no question
+        begin(window, steps[0].prepared, opener, after)         # confirmed (the phone's start): no question
         if not (running(window) or window.frame_panel.lhm.active()):      # cancelled or refused: none of them
             line[:] = [w for w in line if w not in rest]
             _end_helper(window)
             window.line_sessions = None
             return False
-        window.status_label.setText(f"{others[0].name} first; then, each alone: "
-                                    + ", ".join(e.name for e in others[1:]) + ". Stopping one stops the rest."
+        window.status_label.setText(f"{steps[0].name} first; then, each alone: "
+                                    + ", ".join(w.name for w in rest) + ". Stopping one stops the rest."
                                     + (f" {helper}" if helper else ""))
         return True
     if not automatic:
         if any(w.entry.source == "steam" for w in getattr(window, "run_line", [])):
             _one_prompt_for_games(window)       # the games after a plan: one prompt for all of them
-        return start_other(window, others[0], choice, after, confirmed=p.confirmed)
+        if steps[0].prepared.choice is not choice:      # one settings kept on its card: those, not the card's
+            return begin(window, steps[0].prepared, opener, after)
+        return start_other(window, others[0], choice, after, confirmed=p.confirmed,
+                           **({"settings": p.settings_name} if p.settings_name else {}))
     if p.confirmed:         # a plan test in a line: the run dialog was the owner's OK (owner, 2026-11-04)
         def confirm(text: str) -> bool:
             logger.info("In line, started without asking again: %s", text.splitlines()[0] if text else "")
@@ -1147,6 +1260,11 @@ class Waiting:
     """A test in line after the run going on: it starts on its own when that run is over."""
     entry: TestEntry
     prepared: Prepared
+
+    @property
+    def name(self) -> str:
+        which = getattr(self.prepared, "settings_name", "")
+        return self.entry.name + (f" ({which})" if which else "")
 
 
 def line_of(window) -> List[Waiting]:
@@ -1209,8 +1327,9 @@ def queue_tests(window, entries: List[TestEntry], licenses=check_licenses, ask=a
         if prepared is None:
             dropped.append(e.name)
             continue
-        line.append(Waiting(e, prepared))
-        later.append(e.name)
+        steps = [Waiting(e, one) for one in by_settings(prepared, e)]
+        line.extend(steps)
+        later.extend(w.name for w in steps)
     if later and getattr(window, "line_sessions", None) is None:
         # owner 2026-12-18 (BC-250): one game run, games queued after it: a line like the one started together,
         # one general report at its end (the run going on now joins it when it ends)
@@ -1317,7 +1436,7 @@ def line_next(window, stopped: bool = False, start=None):
         return
     if stopped:
         _end_helper(window)
-        names = ", ".join(w.entry.name for w in line)
+        names = ", ".join(w.name for w in line)
         line.clear()
         window.status_label.setText(f"{window.status_label.text()} Stopped: the tests in line were not started "
                                     f"({names}).".strip())
@@ -1376,7 +1495,7 @@ def start_waiting(window, opener=open_report) -> bool:
         if getattr(getattr(window, "frame_panel", None), "user_stopped", False):
             line_next(window, stopped=True)     # owner 2026-12-15: Stop in its rest check ends the line, not one game
             return False
-        window.status_label.setText(f"{w.entry.name} (in line) did not start.")
+        window.status_label.setText(f"{w.name} (in line) did not start.")
     return False
 
 
@@ -1654,7 +1773,7 @@ def game_report(window, session_id: Optional[int], summary, opener=None) -> Opti
 
 
 def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, after=None,
-                confirmed: bool = False) -> bool:
+                confirmed: bool = False, settings: str = "") -> bool:
     """One assisted or manual test: hand it to the flow that already runs it. With a choice from the run
     dialog, a Steam game uses its counts and the preset saved for it (no settings window)."""
     if window.automation_panel.is_running() or window.frame_panel.is_running():
@@ -1685,7 +1804,7 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
             else:                               # no run stored: the general report still names it (owner, 2026-11-04)
                 why = getattr(frame.worker, "capture_message", "") or str(summary or "") or "no run stored"
                 why = why[len("failed: "):] if why.lower().startswith("failed: ") else why
-                _line_session(window, {"title": entry.name, "passed": False, "skipped": "", "runs": "no run stored",
+                _line_session(window, {"title": entry.name + (f" ({settings})" if settings else ""), "passed": False, "skipped": "", "runs": "no run stored",
                                        "result": f"FAILED: {why}"[:400], "time": "", "seconds": None})
             (after or (lambda s: line_next(window, s)))(stopped)
             if wants_shutdown(window, choice):
@@ -1705,6 +1824,7 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
                 # owner 2026-12-21: during the rest check its mark and text came and went each second, not only the dot
                 running = frame.is_running() or frame.lhm.active() or busy or left is not None
                 text = f"Measuring the PC at rest before the run: {left} s left..." if left else frame.status_label.text()
+                text = f"{settings}: {text}" if settings else text      # which of the game's settings runs now
                 return RunState(running, *line_count(window, running), text,
                                 marks={entry.id: "installing" if busy else "running"} if running else {},
                                 counts="game")

@@ -696,6 +696,7 @@ class TestsPage(QWidget):
             for one in box.boxes.values():
                 for combo in one.combos.values():
                     combo.currentIndexChanged.connect(lambda *_: self.refresh_presets())
+                one.on_sets = self.refresh_presets
         self._place_settings()
         self.refresh_presets()
 
@@ -726,7 +727,8 @@ class TestsPage(QWidget):
             g = game_of(e) if self.game_box is not None else None
             lacks = self.game_box.missing(g[0]) if g and hasattr(self.game_box, "missing") else []
             runnable = e.can_run() and not e.waits_for_typed_score()
-            if lacks and runnable:
+            kept = g and getattr(self.game_box.box(g[0]), "sets", None)     # these run, not what the lists show
+            if lacks and runnable and not kept:
                 # owner 2026-12-15: a game without the chosen setting is unticked at once, so it is plain it will
                 # not run; ticked again when the setting is changed back
                 if item.checkState(0) == Qt.Checked:

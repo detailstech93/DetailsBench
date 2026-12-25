@@ -15,8 +15,9 @@ from datetime import datetime, timedelta
 from typing import Dict, Optional
 
 from app.report import esc
-from app.stats import MIN_RUNS, REAL, difference_text
-from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles)
+from app.stats import MIN_RUNS, REAL, difference, difference_text
+from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles,
+                             settings_used)
 
 PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Drive"), ("web", "Web browser"),
          ("game", "Games"), ("stress", "Stress tests"), ("idle", "Power")]
@@ -96,6 +97,7 @@ def _card(t: _Test, file: Optional[str]) -> str:
                + (f" · steadiness {t.mean:.0f}%" if t.unit == "%" and t.mean is not None else "") + "</p>")
     else:
         why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{_word(t)[1]}: {esc(_reason(t))}</p>'
+    why = (f'<p class="line sub">{esc(t.settings)}</p>' if t.settings else "") + why
     if t.playable:
         word, colour, said = t.playable
         why += f'<p class="line {colour}t"><b>{word}</b>: {esc(said)}</p>'
@@ -111,6 +113,37 @@ def _card(t: _Test, file: Optional[str]) -> str:
             f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")
 
 
+def several_settings(tests) -> str:
+    """One game run with several settings in the line (owner 2026-12-16): side by side, each against the first, with
+    the word of the difference (app/stats). "" when no game has two."""
+    from app.test_report import _metric_avg, number
+    out = ""
+    for name in dict.fromkeys(t.name for t in tests):
+        ts = [t for t in tests if t.name == name]
+        if len({settings_used(t) for t in ts}) < 2:
+            continue
+        first, rows = ts[0], ""
+        for t in ts:
+            low = _metric_avg(t, "low_1pct_fps")
+            if t is first:
+                word = "the first"
+            elif t.mean is None:
+                word = ""
+            elif first.mean is None or "again" in (t.verdict["level"], first.verdict["level"]):
+                word = "not compared"
+            else:
+                found = difference([r["score"] for r in first.done], [r["score"] for r in t.done])
+                word = f"{(t.mean / first.mean - 1) * 100:+.1f}%" + (
+                    "" if found["word"] == REAL else f" · {difference_text(found)}")
+            rows += (f"<tr><td>{esc(settings_used(t)) or 'not recorded'}</td>"
+                     f'<td class="n">{"No result" if t.mean is None else esc(number(t.mean))}</td>'
+                     f'<td class="n">{"" if low is None else esc(number(low))}</td><td class="n">{word}</td></tr>')
+        out += (f'<div class="card"><p class="tname">{esc(first.title)}: {len(ts)} settings</p><table class="sets">'
+                f'<tr><th>Settings</th><th class="n">FPS</th><th class="n">1% low</th>'
+                f'<th class="n">Against the first</th></tr>{rows}</table></div>')
+    return out
+
+
 def _group_word(level: str) -> tuple:
     return ("care", "Stopped") if level == "stopped" else LEVEL[level]
 
@@ -122,7 +155,8 @@ def _marks(up: int, down: int) -> str:
 
 def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=()) -> str:
     """The run's report; export: one session's, or a list of them (a line of games, each game its own session);
-    files: each test's own report file in the same folder (its name links there), or None (a History export of
+    files: each test's own report file in the same folder by its name, or by (id(its export), its name) in a line
+    (its name links there), or None (a History export of
     several tests: no files beside it); failed: tests that stored no run ({"title", "result"}), named under To check."""
     from app import device_name
     from app.method import section, summary_rows
@@ -134,7 +168,11 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
         for name in tested_names(one):
             t = _Test(one_test(one, name))
             t.outcome = test_outcome(one, name)
+            t.file = files.get((id(one), name)) or files.get(name)
             tests.append(t)
+    names = [t.name for t in tests]
+    for t in tests:                     # the same game more than once in the line: each card says its settings
+        t.settings = settings_used(t) if t.kind == "game" and names.count(t.name) > 1 else ""
     levels = [t.verdict["level"] for t in tests] + ["none"] * len(failed)
     session = export.get("session") or {}
 
@@ -178,7 +216,7 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
         groups.setdefault(("none", why), []).append(f)
     check = "".join(
         f'<li><span class="{_group_word(level)[0]}t"><b>{_group_word(level)[1]}</b></span> <span class="sub">{esc(reason)}</span><br>'
-        + ", ".join(_name(t, files.get(t.name), "") if isinstance(t, _Test) else f'<span class="tname">{esc(t.get("title"))}</span>'
+        + ", ".join(_name(t, t.file, "") if isinstance(t, _Test) else f'<span class="tname">{esc(t.get("title"))}</span>'
                     for t in ts) + "</li>"
         for (level, reason), ts in sorted(groups.items(), key=lambda kv: (CHECK_ORDER.get(kv[0][0], 3), kv[0][1])))
     not_ok = len(levels) - levels.count("trusted")
@@ -201,7 +239,8 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
         opened = " open" if kind == "game" and len(ts) == len(tests) else ""   # a line of games: few, open (owner)
         parts.append(f'<details class="part"{opened}><summary>{label}<span class="cnt">{len(ts)}</span>{_marks(m.count(UP), m.count(DOWN))}'
                      f'<span class="r">{state} · {esc(dur(sum(t.outcome.get("seconds") or 0 for t in ts)))}</span></summary>'
-                     f'<div class="in">{"".join(_card(t, files.get(t.name)) for t in ts)}</div></details>')
+                     f'<div class="in">{several_settings(ts) if kind == "game" else ""}'
+                     f'{"".join(_card(t, t.file) for t in ts)}</div></details>')
 
     body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts) + section(summary_rows(tests))
             + '<p class="foot">DetailsBench · open a test for its charts, why and details for experts</p>')

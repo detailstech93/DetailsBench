@@ -1081,6 +1081,27 @@ def _metric_avg(t: _Test, key: str):
     return sum(vals) / len(vals) if vals else None
 
 
+def settings_used(t: _Test) -> str:
+    """What the game ran with, in a line, to tell its runs with several settings apart ("" when not recorded)."""
+    from app.library.games import NOT_READ, _forced, _off, game_settings
+    note = _game_notes(t)
+    g = game_settings(t.name, t.done[-1].get("note") if t.done else "", True)
+    if g is None:                   # a game the library does not know: the size and quality its file says
+        s = {k: v for k, v in _game_settings_list(t) if not v.startswith(NOT_READ)}
+        return " · ".join(x for x in (s.get("Resolution", "").replace("x", "×"),
+                                      s.get("Quality preset") or s.get("Preset")) if x)
+    on = lambda key: "" if g[key] in (None, "Off") else g[key]
+    rt = _forced(note.get("Forced", ""), "ray_tracing")
+    rt = on("ray_tracing") if rt is None or _off(rt) else rt
+    up = on("upscaler")
+    if up in ("Quality", "Balanced", "Performance", "Ultra Performance", "DLAA"):      # SOTTR says "DLSS: Quality"
+        up = f"DLSS {up}"
+    return " · ".join(x for x in (
+        g["resolution"].replace("x", "×"), g["preset"], up or "no upscaling",
+        f"ray tracing {rt}" if on("ray_tracing") else "",
+        f"frame generation {on('frame_gen')}" if on("frame_gen") else "") if x)
+
+
 def _game_header(t: _Test) -> str:
     """The card with the tested settings in one line under the name, and the frame numbers as tiles."""
     # a setting without a value ("not read", "not in the game's file") stays in the settings table, out of the title

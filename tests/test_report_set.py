@@ -342,3 +342,26 @@ def test_a_test_whose_score_is_typed_opens_its_report_only_after_the_scores(tmp_
     panel.on_plan_finished(sid, "Session done: 1 invalid.")
     assert followed == [sid] and opened == []                   # saved, waiting for the scores
     assert window.tests_page.offered is not None                # "Open the report" stays offered
+
+
+def test_a_game_run_with_several_settings_is_compared_and_keeps_a_report_of_each(tmp_path):
+    """Owner 2026-12-16: the same game twice in a line: each card opens its own report (both opened the last one),
+    and the settings stand side by side with the word of the difference."""
+    db, exports = Database(str(tmp_path / "r.db")), []
+    for n, (forced, scores) in enumerate((("preset Ultra", (98.5, 99.0, 98.7)), ("preset High", (120.0, 120.6, 120.2)),
+                                          ("preset Low", (98.6, 98.9, 98.8)))):
+        sid = db.create_session("Cyberpunk")
+        for k, score in enumerate(scores, 1):
+            db.create_result(sid, "cyberpunk2077_builtin_benchmark", "game", score, unit="fps", status="completed",
+                             run_index=k, duration_seconds=90, note="Settings used: Resolution: 1920x1080, "
+                             "Preset: Custom, Upscaler: Off, Ray tracing: Off; Forced: " + forced)
+        export = build_session_export(db, sid)
+        export["session"]["created_at"] = f"2026-11-04T15:{30 + n}:00"
+        exports.append(export)
+    text = rs.write_line_summary(exports, tmp_path / "reports", []).read_text(encoding="utf-8")
+    for n in range(3):
+        assert text.count(f'href="cyberpunk2077_builtin_benchmark_2026-11-04_15-3{n}-00.html"') >= 1
+    assert ": 3 settings</p>" in text and "1920×1080 · Ultra · no upscaling" in text and text.count("1920×1080 · Low") == 2
+    assert "+21.8%" in text and "the first" in text and "+0.0% · " in text
+    one = rs.write_line_summary(exports[:1], tmp_path / "one", []).read_text(encoding="utf-8")
+    assert "settings</p>" not in one
