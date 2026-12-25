@@ -99,7 +99,7 @@ def test_the_three_typed_scores_of_each_run_are_stored(tmp_path, monkeypatch):
                          note=result.error.replace("123456", str(i)))
     offered = []
     window = NS(db=db, status_label=NS(setText=lambda t: None), tests_page=NS(
-        open_url=lambda u: None, offer_record=lambda text, fn, *after, **more: offered.append(fn)))
+        open_url=lambda u: None, offer_record=lambda text, fn, *after: offered.append(fn)))
     monkeypatch.setattr(sync, "after_run", lambda *a: None)
     monkeypatch.setattr(reports_folder, "folder", lambda w: None)
 

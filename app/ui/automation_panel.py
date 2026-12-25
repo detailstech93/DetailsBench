@@ -694,9 +694,14 @@ class AutomationPanel(QGroupBox):
 
     def can_queue(self) -> bool:
         """A plan started from this panel runs: tests can be queued into it (not a resumed one: its counts are
-        not known here)."""
-        return (self.is_running() and getattr(self, "plan_profile", None) is not None
+        not known here), nor beside a test whose score is typed."""
+        return (self.is_running() and getattr(self, "plan_profile", None) is not None and not self.typed_runs()
                 and not self.worker.stop_event.is_set())
+
+    def typed_runs(self) -> bool:
+        """A test whose score is typed runs: it is alone from its start to its score (owner 2026-12-25)."""
+        return self.is_running() and any(getattr(wl, "typed_score", False) is True
+                                         for wl in getattr(self, "plan_workloads", []))
 
     def queue_workloads(self, workloads) -> Tuple[List[str], Dict[str, str]]:
         """Queue next (owner, 2026-10-23): add tests to the plan going on, with its counts; they run after the

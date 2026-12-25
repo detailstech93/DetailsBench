@@ -46,7 +46,7 @@ def rig(qapp, tmp_path, monkeypatch):
     panel.telemetry_box.setChecked(False)
     r = NS(wl=wl, db=db, panel=panel, offers=[], sent=[], reports=[], opened=[], asked=[], after=[], before=[], answer=True)
     r.window = NS(db=db, automation_panel=panel, status_label=NS(setText=lambda t: None), tests_page=NS(
-        open_url=r.opened.append, offer_record=lambda text, fn, then, more=False: r.offers.append((fn, then)),
+        open_url=r.opened.append, offer_record=lambda text, fn, then: r.offers.append((fn, then)),
         offer_report=lambda fn: None, watch=lambda *a, **k: None))
     monkeypatch.setattr(sync, "after_run", lambda w, sid: r.sent.append(len(typed(r, sid))))
     monkeypatch.setattr(reports_folder, "folder", lambda w: tmp_path)

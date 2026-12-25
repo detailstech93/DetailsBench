@@ -194,7 +194,7 @@ def test_manual_test_waits_for_the_score(qapp):
     assert recorded == [1] and not page.busy and not page.record_btn.isVisibleTo(page)
 
 
-def test_cancel_in_the_score_window_keeps_the_button_and_skip_goes_on(qapp):
+def test_cancel_in_the_score_window_keeps_the_button_and_there_is_no_skip(qapp):
     """Owner 2026-12-25: after Cancel the scores of a finished test could never be typed."""
     page, answers, after = TestsPage(), [False, "report"], []
     page.offer_record("Finished.", lambda: answers.pop(0), after.append)
@@ -206,9 +206,8 @@ def test_cancel_in_the_score_window_keeps_the_button_and_skip_goes_on(qapp):
     page._record()
     assert not page.skip_btn.isVisibleTo(page) and not page.skip()      # nothing waits after it: only Stop
     page._stop()
-    assert after.pop() is True
-    page.offer_record("Finished.", lambda: False, after.append, more=True)
-    assert page.skip() and after == [False, False] and not page.record_btn.isVisibleTo(page)
+    page.refresh_progress()
+    assert after == [False, True] and not page.busy and not page.record_btn.isVisibleTo(page)
 
 
 def test_plan_state_waits_for_the_finished_signal():
@@ -565,6 +564,7 @@ def test_queue_next_shows_while_tests_run_and_hands_the_ticked_tests_to_the_run(
 
     queued_refs = []
     panel = SimpleNamespace(can_queue=lambda: True, skip_test=lambda: None, is_running=lambda: True,
+                            typed_runs=lambda: False,
                             queue_workloads=lambda refs: (queued_refs.extend(refs) or ["tool_b"],
                                                           {"tool_a": "already in this run"}))
     window = SimpleNamespace(automation_panel=panel, frame_panel=SimpleNamespace(is_running=lambda: False),

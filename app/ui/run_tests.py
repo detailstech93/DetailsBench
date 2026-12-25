@@ -1187,10 +1187,15 @@ def queue_tests(window, entries: List[TestEntry], licenses=check_licenses, ask=a
     """Queue next (owner, 2026-10-23): automatic tests join the run of tests going on, after its tests, with its
     numbers of runs, in the same session and report (a test's own settings menu opens now). A game, or any test
     while a game runs, gets its dialog now and waits in line: it runs alone once the run before it is over
-    (owner, 2026-10-24). A test whose score you type is never queued. Returns the names queued."""
+    (owner, 2026-10-24). A test whose score you type is never queued, and nothing is queued after it (owner
+    2026-12-25). Returns the names queued."""
     panel = window.automation_panel
     if not running(window):
         QMessageBox.information(window, "Queue next", "No run is going on; start them with Run.")
+        return []
+    if panel.typed_runs():
+        QMessageBox.information(window, "Queue next", "You type the score of the test that runs, so it runs alone. "
+                                                      "Start the next one after it.")
         return []
     entries = [e for e in licenses(window, entries) if e.can_run()]
     joining = ([e for e in entries if e.source == "workload" and not e.waits_for_typed_score()]
@@ -1669,11 +1674,9 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
             earlier()                       # the extra run's score was not typed: the first ones stand
         if after is not None:
             after(stopped)
-    more_wait = bool(getattr(window, "run_line", None))
     window.tests_page.offer_record(f"{entry.name} finished: the score of each run is on the page that opened "
                                    f"({len(pages)} page(s)). Enter them now, or press "
-                                   f"{'Skip' if more_wait else 'Stop'} and enter them later in Results > My runs.",
-                                   record, then, more=more_wait)
+                                   "Stop and enter them later in Results > My runs.", record, then)
     return pages
 
 
@@ -1936,6 +1939,5 @@ def start_library(window, entry: TestEntry, count: int, after=None) -> bool:
     window.tests_page.offer_record(f"{entry.name} was started. Run its benchmark {times}, then enter the "
                                    f"score{'s' if count > 1 else ''}.",
                                    lambda: record_and_report(window, entry, count=count),
-                                   after or (lambda stopped: line_next(window, stopped)),
-                                   more=bool(getattr(window, "run_line", None)))
+                                   after or (lambda stopped: line_next(window, stopped)))
     return True

@@ -194,11 +194,24 @@ def test_a_correction_reaches_the_library_file_and_this_pcs_index(tmp_path):
     assert there()[1]["scores"] == [2120, 2110, 2130]
 
 
-@pytest.mark.parametrize("line, says", [([], "press Stop and"), (["a game"], "press Skip and")])
-def test_skip_is_offered_only_when_a_game_waits_after_the_typed_test(rig, line, says):
-    offers = []
-    rig.window.run_line = line
-    rig.window.tests_page = NS(offer_record=lambda text, fn, then, more=False: offers.append((text, more)),
-                               open_url=lambda u: None)
-    run_tests.typed_followup(rig.window, rig.entry, rig.sid, after=lambda stopped: None)
-    assert offers and offers[0][1] is bool(line) and says in offers[0][0]
+@pytest.mark.parametrize("typed", [True, False])
+def test_nothing_is_queued_while_a_test_whose_score_is_typed_runs(qapp, monkeypatch, typed):
+    """Owner 2026-12-25: such a test runs alone; the next one starts after it. Other runs still take tests."""
+    from app.ui.automation_panel import AutomationPanel
+    from app.ui.main_window import MainWindow
+    from tests.test_tests_screen_ui import entry
+    told, asked = [], []
+    monkeypatch.setattr(run_tests.QMessageBox, "information", lambda *a: told.append(a[2]))
+    monkeypatch.setattr(run_tests, "prepare_one", lambda w, e, ask: asked.append(e.id))
+    panel = NS(is_running=lambda: True, plan_workloads=[NS(typed_score=typed)], plan_profile=object(),
+               worker=NS(stop_event=NS(is_set=lambda: False)), skip_test=None,
+               queue_workloads=lambda wls: ([wl.id for wl in wls], {}))
+    panel.typed_runs = lambda: AutomationPanel.typed_runs(panel)
+    panel.can_queue = lambda: AutomationPanel.can_queue(panel)       # what the phone asks
+    window = NS(automation_panel=panel, frame_panel=NS(is_running=lambda: False), status_label=NS(setText=lambda t: None),
+                run_line=[], line_sessions=None,
+                tests_page=NS(refresh_progress=lambda: None, allow_skip=lambda fn: None))
+    entries = [entry("tool", ref=NS(id="tool")), entry("game", mode="assisted", group="game", source="steam", ref={})]
+    queued = run_tests.queue_tests(window, entries, licenses=lambda w, e: e)
+    assert panel.can_queue() is not typed and MainWindow.takes_queued(window) is not typed
+    assert (queued, asked, bool(told)) == (([], [], True) if typed else (["tool"], ["game"], False))

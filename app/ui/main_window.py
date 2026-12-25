@@ -585,8 +585,7 @@ class MainWindow(QMainWindow):
         self.run_all_flow = RunAllFlow(self)
         self.tests_page.run_all_requested.connect(self.run_all_flow.start)
         self.tests_page.can_queue = self.install_queue_open
-        self.tests_page.can_add = lambda: (hasattr(self, "automation_panel") and hasattr(self, "frame_panel")
-                                           and __import__("app.ui.run_tests", fromlist=["x"]).running(self))
+        self.tests_page.can_add = self.takes_queued
         self.tests_page.waiting = lambda: __import__("app.ui.run_tests", fromlist=["x"]).line_marks(self)
         self.tests_page.queue_requested.connect(lambda entry: self.queue_install(entry))
         self.tests_page.dequeue_install_requested.connect(self.dequeue_install)
@@ -769,6 +768,12 @@ class MainWindow(QMainWindow):
         """Run one or more tests from the Tests screen (repetitions dialog, then the plan)."""
         from app.ui.run_tests import start_tests
         start_tests(self, entries)
+
+    def takes_queued(self) -> bool:
+        """Queue next is offered: a run goes on, and not one whose score is typed (that one runs alone)."""
+        from app.ui.run_tests import running
+        return (hasattr(self, "automation_panel") and hasattr(self, "frame_panel")
+                and not self.automation_panel.typed_runs() and running(self))
 
     def queue_tests(self, entries: list):
         """Queue next: the ticked tests join the run going on (app/ui/run_tests.py queue_tests)."""
