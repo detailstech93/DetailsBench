@@ -257,3 +257,11 @@ def _no_lmstudio_saved_settings(monkeypatch, request):
     from app.ai import model_set
     monkeypatch.setattr(model_set, "real_saved_settings", model_set.saved_settings, raising=False)
     monkeypatch.setattr(model_set, "saved_settings", lambda key, lms=None: "")
+
+
+@pytest.fixture(autouse=True)
+def _no_real_signing(monkeypatch, request):
+    """Results are signed with this computer's ssh-keygen. Tests do not use it, except tests/test_library_signing.py."""
+    if not request.module.__name__.endswith("test_library_signing"):
+        from app.library import signing
+        monkeypatch.setattr(signing, "tool", lambda: None)

@@ -217,16 +217,54 @@ def test_nothing_is_queued_while_a_test_whose_score_is_typed_runs(qapp, monkeypa
     assert (queued, asked, bool(told)) == (([], [], True) if typed else (["tool"], ["game"], False))
 
 
-def test_a_verdict_judged_again_is_taken_only_when_every_number_is_the_same():
+def test_a_verdict_is_never_changed_in_the_file():
     old = pkg([10, 11])
     old["result"].update(trust="Use with care: CPU slowed by heat", mean=10.5)
+    new = {**old, "hash": "new", "result": {**old["result"], "trust": "Trusted", "trust_reasons": [], "rejudged": ["was care"]}}
+    assert not completes(new, old)
 
-    def judged(*why, **result):
-        return {**old, "hash": "new", "result": {**old["result"], "trust": "Trusted", "trust_reasons": [],
-                                                 **({"rejudged": list(why)} if why else {}), **result}}
-    first = judged("2026-12-25: was care")
-    assert completes(first, old) and completes(judged("2026-12-25: was care", "b"), first)
-    assert not completes(old, first)                                     # an older copy never brings the old verdict back
-    assert not completes(judged(), old)                                  # it must say what it was
-    assert not completes(judged("other"), first)                         # and keep what was said
-    assert not completes(judged("a", mean=12), old) and not completes({**judged("a"), "pc": {}}, old)
+
+def test_todays_verdict_comes_from_the_numbers_and_the_file_keeps_its_own():
+    from app.library.view import then_said
+    from app.trust import verdict_today
+
+    def result(scores=(100, 99, 98), group="gpu", unit="points", **over):
+        r = {"trust": "Use with care: CPU slowed by heat", "scores": list(scores), "runs": len(scores),
+             "metrics": {"tel_gpu0_limit_heat_avg": {"count": len(scores), "max": 0.0}}, **over}
+        return {"test": {"id": "vkmark", "group": group, "unit": unit}, "result": r}
+    assert verdict_today(result()) == "Trusted"
+    kept = [result((100, 99, 96)), result((100, 102, 104), unit="s"), result((100, 99)), result(group="cpu"),
+            result(trust="Run again: other programs were using the CPU; CPU slowed by heat"), result(trust="Trusted"),
+            result(metrics={}), result(metrics={"tel_gpu0_limit_heat_avg": {"count": 2, "max": 0.0}}),
+            result(metrics={"tel_gpu0_limit_heat_avg": {"count": 3, "max": 0.2}}), result(each={"a": [1, 2, 3]}), result(runs=4)]
+    assert [verdict_today(p) for p in kept] == [""] * len(kept)
+    assert then_said({}) == "" and "CPU slowed by heat" in then_said({"trust_then": "Use with care: CPU slowed by heat"})
+
+
+def test_the_index_shows_both_verdicts_and_takes_an_original_back(tmp_path):
+    import json
+    from app.library import store
+    from app.library.index import LibraryIndex
+    from app.library.package import content_hash
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    store.open_library(lib, create=True)
+    first = {"format": "detailsbench.library.package", "readable_by": 1, "package_id": "u_s1_vkmark", "created_at": "2026",
+             "pc": {"unit_id": "u"}, "session": {"id": 1}, "attribution": {"part": "gpu", "part_key": "g"},
+             "test": {"id": "vkmark", "group": "gpu", "unit": "points"},
+             "result": {"trust": "Use with care: CPU slowed by heat", "scores": [100, 99, 98], "runs": 3, "mean": 99,
+                        "metrics": {"tel_gpu0_limit_heat_avg": {"count": 3, "max": 0.0}}}}
+    path = lib / "packages" / "u" / "s1" / "vkmark.json"
+    path.parent.mkdir(parents=True)
+
+    def write(p):
+        path.write_text(json.dumps({**p, "hash": content_hash(p)}), encoding="utf-8")
+    write({**first, "result": {**first["result"], "trust": "Trusted", "rejudged": ["was care"]}})      # the evening's file
+    index = LibraryIndex(tmp_path / "i.db")
+    index.refresh(lib)
+    write(first)
+    assert index.refresh(lib)["skipped"] == []
+    r = index.results()[0]["result"]
+    assert (r["trust"], r["trust_then"]) == ("Trusted", "Use with care: CPU slowed by heat") and "rejudged" not in r
+    write({**first, "result": {**first["result"], "trust": "Trusted"}})
+    assert "changed" in index.refresh(lib)["skipped"][0]

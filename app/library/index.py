@@ -6,7 +6,8 @@ changed files; "Refresh" reads every file again, as an edit or a damaged disk ca
 
 A result is written once. One that was edited, cut or lost afterwards is not taken: the numbers this PC read first
 stay, and it is listed until its file is right again. Its own hash shows an edit or damage, not an edit by someone
-who also made the hash again: that one is seen on each PC that had read the result before, by the hash it kept.
+who also made the hash again: that one is seen on each PC that had read the result before, by the hash it kept, and
+on every PC by the result's signature (app/library/signing.py), when it has one.
 """
 
 import json
@@ -17,9 +18,11 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
+from app.library import signing
 from app.library.package import check, completes
 from app.units import canonical
 from app.library.store import open_library
+from app.trust import verdict_today
 
 IMPORTED = "system:imported:"     # the devices of results imported from the videos' sheets (2026-11-13)
 
@@ -32,6 +35,7 @@ CREATE TABLE IF NOT EXISTS events (path TEXT PRIMARY KEY, package_id TEXT NOT NU
     at TEXT, reason TEXT, by TEXT);
 CREATE TABLE IF NOT EXISTS names (path TEXT PRIMARY KEY, part_key TEXT NOT NULL, name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS same (path TEXT PRIMARY KEY, part_key TEXT NOT NULL, same_as TEXT, at TEXT);
+CREATE TABLE IF NOT EXISTS signed (path TEXT PRIMARY KEY, code TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY, size INTEGER, mtime REAL);
 CREATE TABLE IF NOT EXISTS trouble (path TEXT PRIMARY KEY, why TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT);
@@ -86,6 +90,15 @@ def same_devices(systems) -> Dict[str, str]:
             measured.setdefault(_plain(name), set()).add(key)
     return {key: next(iter(measured[n])) for key, name in imported
             for n in [_plain(name)] if n and len(measured.get(n, ())) == 1}
+
+
+def original_back(new: dict, held: dict) -> bool:
+    """`held` is one of the six results whose verdict was changed in the library for one evening (e2cccc8), `new` its
+    original, put back on 2026-12-26: the same but for the verdict."""
+    def rest(p):
+        return {**p, "hash": None, "result": {k: v for k, v in p["result"].items()
+                                              if k not in ("trust", "trust_reasons", "rejudged")}}
+    return bool(held["result"].get("rejudged")) and "rejudged" not in new["result"] and rest(new) == rest(held)
 
 
 class LibraryIndex:
@@ -152,12 +165,17 @@ class LibraryIndex:
                 else:
                     why = check(data) if isinstance(data, dict) else "not a package"
                     first = json.loads(held[data["package_id"]][1]) if not why and data["package_id"] in held else None
-                    if first and first["hash"] != data["hash"] and not completes(data, first):
+                    if first and first["hash"] != data["hash"] and not completes(data, first) \
+                            and not original_back(data, first):
                         why = "changed after this PC first read it"
+                    code = "" if why else signing.signer(f, data["hash"])
+                    if code == signing.WRONG:
+                        why = signing.WRONG
                     if why:
                         trouble[rel] = why
                         continue
                     a, r = data["attribution"], data["result"]
+                    db.execute("INSERT OR REPLACE INTO signed VALUES (?, ?)", (rel, code))
                     db.execute("INSERT OR REPLACE INTO packages VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                                (data["package_id"], rel, data["pc"]["unit_id"], data["session"]["id"],
                                 data["test"]["id"], a.get("part"), a.get("part_key"), a.get("part_name"),
@@ -194,7 +212,7 @@ class LibraryIndex:
     def rebuild(self, library: Path) -> dict:
         """Forgets what was read and reads the whole folder again (the folder is the source)."""
         with self._db() as db:
-            for table in ("packages", "events", "names", "same", "seen", "trouble"):
+            for table in ("packages", "events", "names", "same", "signed", "seen", "trouble"):
                 db.execute(f"DELETE FROM {table}")
         return self.refresh(library)
 
@@ -223,7 +241,8 @@ class LibraryIndex:
 
     def results(self, include_deleted: bool = False, part: Optional[str] = None) -> List[dict]:
         gone, used, names = self.deleted(), self.used(), self.names()
-        query, args = "SELECT json FROM packages", []
+        query, args = "SELECT json, COALESCE(code, '') FROM packages LEFT JOIN signed USING (path)", []
+        own, approved = signing.own_code(self.path.parent), signing.known(self.path.parent)
         if part:
             query, args = query + " WHERE part = ?", [part]
         out = []
@@ -240,8 +259,10 @@ class LibraryIndex:
             for key, same_as in db.execute("SELECT part_key, same_as FROM same ORDER BY path"):
                 same[one_build(key)] = one_build(same_as)         # a record in the library wins over the name; empty takes it back
             same = {k: v for k, v in same.items() if v}
-            for (text,) in db.execute(query + " ORDER BY created_at", args):
+            for text, code in db.execute(query + " ORDER BY created_at", args):
                 pkg = json.loads(text)
+                pkg["signed_code"] = code
+                pkg["signed"] = signing.said(code, pkg["pc"].get("unit_id") or "", own, approved)
                 if pkg["pc"].get("system_key"):
                     pkg["pc"]["system_key"] = one_build(pkg["pc"]["system_key"])
                 if pkg["attribution"].get("part") == "system":
@@ -255,6 +276,9 @@ class LibraryIndex:
                 pkg["deleted"] = gone.get(pkg["package_id"])
                 pkg["used"] = used.get(pkg["package_id"])
                 pkg["test"]["unit"] = canonical(pkg["test"].get("unit"))     # "pts" written before 2026-10-25
+                now = verdict_today(pkg)
+                if now:
+                    pkg["result"].update(trust=now, trust_reasons=[], trust_then=pkg["result"]["trust"])
                 if include_deleted or not pkg["deleted"]:
                     out.append(pkg)
         return out

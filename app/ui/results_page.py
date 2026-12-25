@@ -193,7 +193,8 @@ class ResultDialog(QDialog):
             said = QLabel(words)
             said.setWordWrap(True)
             box.addWidget(said)
-            for why in r.get("left_out") or []:
+            then = r.get("then") or ""
+            for why in [x for x in (then[:1].upper() + then[1:], r.get("signed")) if x] + (r.get("left_out") or []):
                 line = _label(f"{why}.", "sub")
                 line.setWordWrap(True)
                 box.addWidget(line)
@@ -835,7 +836,7 @@ class ResultsPage(QWidget):
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
                               "word": _word(res.get("trust") or "", res.get("typed")), "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
-                              "left_out": r["left_out"], "tiles": res.get("tiles"), "runs": res.get("runs"),
+                              "left_out": r["left_out"], "then": r["then"], "signed": q.get("signed"), "tiles": res.get("tiles"), "runs": res.get("runs"),
                               "cv": res.get("cv_percent"), "average": bool(res.get("trust_rule"))})
             for w in (title, value):
                 w.setCursor(Qt.PointingHandCursor)

@@ -6,7 +6,7 @@ from typing import Dict, List, Mapping, Optional
 
 from app import blender_public
 from app.library import games
-from app.trust import TYPED
+from app.trust import HEAT_RULE, TYPED
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
          ("storage", "Storage"))
@@ -252,6 +252,12 @@ def rest_checks(results: List[Mapping], part_key: str) -> List[dict]:
     return out
 
 
+def then_said(result: Mapping) -> str:
+    """The verdict of its day, where today's rule gives another one."""
+    was = result.get("trust_then")
+    return f"when measured: {was} (rule changed {HEAT_RULE})" if was else ""
+
+
 def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> List[dict]:
     """One row per result of the part: newest driver first, then newest date. "Tested on" is the device's name
     in the library when the owner gave one."""
@@ -290,7 +296,8 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
                     else f"Did not work: {r.get('why')}" if a.get("kind") == "failed"
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
                     "accuracy": "" if a.get("kind") == "failed" else
-                    "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust"), r.get("typed") and TYPED) if x),
+                    "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust"), r.get("typed") and TYPED, then_said(r)) if x),
+                    "then": then_said(r),
                     "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),
                     "options": games.options_text(p), "left_out": r.get("left_out") or [], "playable": games.playable(p), "public": public,

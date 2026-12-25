@@ -92,6 +92,7 @@ class AdvancedPage(QScrollArea):
                 ("Waiting on this PC", library.send, "Send now"),
                 ("Earlier sessions", library.add_earlier, "Add..."),
                 ("Check the library", lambda: library.send(every=True), "Check now"),
+                ("PCs that sign", self.approve_pcs, "Approve..."),
                 ("Deleted results", self.open_library, "Show and restore..."),
                 ("Devices", self.open_library, "Name..."))
         self.buttons = {}
@@ -195,7 +196,7 @@ class AdvancedPage(QScrollArea):
 
     def fill(self):
         """What each row is now."""
-        from app.library import store, sync
+        from app.library import signing, store, sync
         from app.ui import reports_folder
         try:
             self.library.refresh()
@@ -215,6 +216,13 @@ class AdvancedPage(QScrollArea):
                                                   "Nothing waiting")
         self.values["Earlier sessions"].setText("Add this PC's older sessions")
         self.values["Check the library"].setText("Is each result still as it was written?")
+        waits = self._waiting_pcs()
+        code = signing.own_code(data)
+        self.values["PCs that sign"].setText(
+            (f"{len(waits)} {'PC waits' if len(waits) == 1 else 'PCs wait'} for your yes" if waits else "No PC waits")
+            + (f"\nThis PC's code: {code}" if code else "\nThis PC's code is made with its next result"))
+        self.values["PCs that sign"].setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.buttons["PCs that sign"].setEnabled(bool(waits))
         self.values["Deleted results"].setText("Hidden, never erased")
         self.values["Devices"].setText("Give a device a name")
         for name in ("Waiting on this PC", "Earlier sessions", "Check the library"):
@@ -245,6 +253,27 @@ class AdvancedPage(QScrollArea):
         driver, why = opencl.decide(settings, opencl.amd_targets())
         self.opencl_text.setText(f"Now: {'Mesa Rusticl' if driver == 'rusticl' else 'AMD ROCm'} ({why}). "
                                  "Automatic: ROCm only on cards on AMD's list that never hung here.")
+
+    def _waiting_pcs(self) -> list:
+        from app.library import signing
+        data = Path(self.library.data_dir())
+        return signing.waiting(getattr(self.library, "all_results", []), signing.own_code(data), signing.known(data))
+
+    def approve_pcs(self):
+        """One short question for each PC that signs and was not approved here yet."""
+        from app.library import signing
+        from app.library.index import device_name
+        names = getattr(self.library, "names", {})
+        for pc in self._waiting_pcs():
+            if self.ask("Approve this PC?", f"{names.get(pc['pc'].get('system_key')) or device_name(pc['pc'])} signed {pc['results']} "
+                        f"result{'s' if pc['results'] != 1 else ''}.\n\nIts code:\n{pc['code']}\n\n"
+                        "Is it the same code on that PC (Advanced, PCs that sign)?"):
+                signing.approve(Path(self.library.data_dir()), pc["unit"], pc["code"])
+
+    def ask(self, title: str, text: str) -> bool:
+        from PySide6.QtWidgets import QMessageBox
+        return QMessageBox.question(self, title, text, QMessageBox.Yes | QMessageBox.No,
+                                    QMessageBox.No) == QMessageBox.Yes
 
     def showEvent(self, event):
         super().showEvent(event)

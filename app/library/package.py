@@ -377,22 +377,11 @@ def battery_package(found: List[Mapping], hw: Mapping, app: Optional[Mapping] = 
     return pkg, None
 
 
-def judged_again(new: Mapping, old: Mapping) -> bool:
-    """`new` is `old` with another verdict and nothing else: it says in result.rejudged what the verdict was and why
-    it changed, and every number is the same (owner 2026-12-25: the rule for heat in graphics tests)."""
-    def rest(p):
-        return {**p, "hash": None, "result": {k: v for k, v in (p.get("result") or {}).items()
-                                              if k not in ("trust", "trust_reasons", "rejudged")}}
-    was, now = ((p.get("result") or {}).get("rejudged") or [] for p in (old, new))
-    return len(now) > len(was) and now[:len(was)] == was and rest(new) == rest(old)
-
-
 def completes(new: Mapping, old: Mapping) -> bool:
     """`new` is `old` with runs it missed: more runs, and every score of `old` still in it; or `old` with a typed score
-    corrected, which it says beside what the score was; or `old` judged again. The only ways a result in the library may change (0df42f7
-    packaged llama-benchy after 2 of its 3 runs; typed scores 2026-12-25)."""
-    if judged_again(new, old):
-        return True
+    corrected, which it says beside what the score was; the only ways a result in the library may change (0df42f7
+    packaged llama-benchy after 2 of its 3 runs; typed scores 2026-12-25). A verdict never changes in the file: today's
+    is worked out from its numbers when it is read (app/trust.py verdict_today)."""
     before, after = ((p.get("result") or {}).get("scores") or [] for p in (old, new))
     was, now = (set((p.get("result") or {}).get("corrected") or ()) for p in (old, new))
     if now > was and len(after) >= len(before):

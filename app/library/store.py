@@ -3,6 +3,7 @@
 Not one database file on the share (SQLite over SMB or a sync tool can break when two PCs write). Instead:
   <library>/library.json                                   what this folder is, and its format version
   <library>/packages/<unit id>/s<session>/<test>.json      one package per finished test, written once
+  <library>/packages/<unit id>/s<session>/<test>.json.sig  that PC's signature of it (app/library/signing.py)
   <library>/events/<package id>__<time>__<unit>.json       delete / restore, also written once; the newest wins
   <library>/names/<part>__<time>__<unit>.json              the owner's name for a device, newest wins
   <library>/same/<device>__<time>__<unit>.json             an imported device that is a measured one, newest wins
@@ -20,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import List, Mapping, Optional, Tuple
 
+from app.library import signing
 from app.library.package import check, completes, safe_name
 
 LIBRARY_FILE = "library.json"
@@ -91,6 +93,14 @@ def waiting(outbox: Path) -> List[Path]:
     return sorted(p for p in Path(outbox).glob("packages/*/*/*.json")) if Path(outbox).is_dir() else []
 
 
+def _write_signed(dest: Path, pkg: Mapping, data_dir: Path) -> None:
+    """The signature first: a PC that finds the result finds it signed."""
+    signature = signing.sign(data_dir, pkg["hash"])
+    if signature:
+        signing.write(dest, signature)
+    _write_once(dest, pkg)
+
+
 def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
     """Copies what waits in the outbox into the library. (sent, problems). Stops at the first copy that fails
     (the share went away): the rest waits for the next send."""
@@ -107,7 +117,7 @@ def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
         try:
             there = _read(dest)
             if there is None:
-                _write_once(dest, pkg)
+                _write_signed(dest, pkg, Path(outbox).parent)
                 there = _read(dest)
             if there is None:
                 problems.append(f"{rel}: written but cannot be read back (kept in the outbox)")
@@ -120,7 +130,7 @@ def send(outbox: Path, library: Path) -> Tuple[int, List[str]]:
             elif completes(pkg, there):
                 # the same test of the same session from this PC, with more runs: the earlier one missed some
                 # (0df42f7 packaged llama-benchy after 2 of its 3 runs), or a typed score was corrected. Only this PC writes this path.
-                _write_once(dest, pkg)
+                _write_signed(dest, pkg, Path(outbox).parent)
                 sent += 1
             # else: this test of this session is in the library already (added again, e.g. "Add earlier
             # sessions"): the file there stays as it was written; this copy is not needed

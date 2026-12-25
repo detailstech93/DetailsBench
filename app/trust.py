@@ -25,6 +25,7 @@ TWICE = "typed twice"       # in a run's note: its scores were typed twice and a
 # tests built to run once (fixed_counts (0, 1)): Cinebench averages its own passes over its ~10 min (owner 2026-10-19)
 ONE_RUN_BY_DESIGN = ("cinebench",)
 HEAT_FALL = 3.0            # %: a graphics score that fell more than this as the runs went on (3DMark's stress test passes at 97 %)
+HEAT_RULE = "2026-12-25"    # the day of that rule: a result from before it shows both verdicts
 HEAT_KEYS = {"cpu": ("tel_cpu_at_heat_limit_avg", "CPU"), "gpu": ("tel_gpu0_limit_heat_avg", "graphics card")}
 
 
@@ -128,12 +129,30 @@ def held_its_score(name: str, runs: List[Mapping], done: List[Mapping]) -> bool:
     ran = sorted((r for r in runs if r.get("status") == "completed" and r.get("score") is not None),
                  key=lambda r: (not r.get("is_warmup"), r.get("run_index") or 0))
     lists = [(s["lower"], [v for _, v in s["values"]]) for s in scores(name, [dict(r, is_warmup=False) for r in ran])]
-    for lower, values in lists or [(lower_is_better(done[0].get("unit"), name), [r["score"] for r in ran])]:
-        for i, later in enumerate(values):
-            for earlier in values[:i]:
-                if earlier and 100 * ((later - earlier) if lower else (earlier - later)) / earlier > HEAT_FALL:
-                    return False
-    return True
+    return not any(fell(values, lower) for lower, values in
+                   lists or [(lower_is_better(done[0].get("unit"), name), [r["score"] for r in ran])])
+
+
+def fell(values: List[float], lower: bool) -> bool:
+    """One of these scores, in the order they were run, is over HEAT_FALL % worse than an earlier one."""
+    return any(earlier and 100 * ((later - earlier) if lower else (earlier - later)) / earlier > HEAT_FALL
+               for i, later in enumerate(values) for earlier in values[:i])
+
+
+def verdict_today(pkg: Mapping) -> str:
+    """"Trusted" for a library result whose stored verdict had one reason only, the hot CPU in a graphics test, and whose
+    own numbers show that the score held (the rule of HEAT_RULE); "" where the stored verdict stands. Worked out at
+    each reading and never written: the file keeps the verdict of its day (owner 2026-12-26; MHRA data integrity 6.13:
+    a change never overwrites the first record). The file has no warm-up: it goes by the counted runs."""
+    from app.library.compare import lower_is_better
+    r, test = pkg.get("result") or {}, pkg.get("test") or {}
+    values = r.get("scores") or []
+    heat = (r.get("metrics") or {}).get(HEAT_KEYS["gpu"][0]) or {}
+    if test.get("group") != "gpu" or r.get("trust") != "Use with care: CPU slowed by heat" or r.get("each") \
+            or len(values) < 3 or len(values) != r.get("runs") or heat.get("count") != len(values) \
+            or not isinstance(heat.get("max"), (int, float)) or heat["max"] >= HEAT_SHARE:
+        return ""
+    return "" if fell(values, lower_is_better(test.get("unit"), test.get("id") or "")) else "Trusted"
 
 
 def typed_reasons(done: List[Mapping]) -> List[str]:
