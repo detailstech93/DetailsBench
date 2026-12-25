@@ -1669,9 +1669,11 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
             earlier()                       # the extra run's score was not typed: the first ones stand
         if after is not None:
             after(stopped)
+    more_wait = bool(getattr(window, "run_line", None))
     window.tests_page.offer_record(f"{entry.name} finished: the score of each run is on the page that opened "
-                                   f"({len(pages)} page(s)). Enter them now, or skip and enter them later in "
-                                   "Results > My runs.", record, then)
+                                   f"({len(pages)} page(s)). Enter them now, or press "
+                                   f"{'Skip' if more_wait else 'Stop'} and enter them later in Results > My runs.",
+                                   record, then, more=more_wait)
     return pages
 
 
@@ -1934,5 +1936,6 @@ def start_library(window, entry: TestEntry, count: int, after=None) -> bool:
     window.tests_page.offer_record(f"{entry.name} was started. Run its benchmark {times}, then enter the "
                                    f"score{'s' if count > 1 else ''}.",
                                    lambda: record_and_report(window, entry, count=count),
-                                   after or (lambda stopped: line_next(window, stopped)))
+                                   after or (lambda stopped: line_next(window, stopped)),
+                                   more=bool(getattr(window, "run_line", None)))
     return True

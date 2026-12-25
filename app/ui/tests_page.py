@@ -958,14 +958,14 @@ class TestsPage(QWidget):
                                       if on else "")
 
     def offer_record(self, text: str, record: Callable[[], object],
-                     after: Optional[Callable[[bool], object]] = None):
+                     after: Optional[Callable[[bool], object]] = None, more: bool = False):
         """A manual test was started: the bar waits, the score is typed in when it ends (record() gives False when it
         was not: the bar keeps waiting). after(stopped): once the scores are typed, or Skip or Stop is pressed, e.g.
-        the next test in line."""
+        the next test in line. more: a test waits in line after it (a game queued while it ran): only then Skip."""
         self.record_fn, self.after_manual = record, after
         self.record_btn.setVisible(True)
         self.watch(lambda: RunState(True, 0, None, text), lambda: self._end_manual(stopped=True),
-                   self._end_manual)
+                   self._end_manual if more else None)
         self.skip_btn.setToolTip("Goes on without the scores.")
 
     def offer_report(self, open_report: Callable[[], object]):

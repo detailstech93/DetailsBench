@@ -204,6 +204,10 @@ def test_cancel_in_the_score_window_keeps_the_button_and_skip_goes_on(qapp):
     assert not page.busy and after == [False]
     page.offer_record("Finished.", lambda: False, after.append)
     page._record()
+    assert not page.skip_btn.isVisibleTo(page) and not page.skip()      # nothing waits after it: only Stop
+    page._stop()
+    assert after.pop() is True
+    page.offer_record("Finished.", lambda: False, after.append, more=True)
     assert page.skip() and after == [False, False] and not page.record_btn.isVisibleTo(page)
 
 

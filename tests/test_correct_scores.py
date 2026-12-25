@@ -192,3 +192,13 @@ def test_a_correction_reaches_the_library_file_and_this_pcs_index(tmp_path):
     assert problems == [] and result["scores"] == [2120, 2110, 2130] and result["corrected"] == [said]
     add(*typed)                                     # the old scores never come back
     assert there()[1]["scores"] == [2120, 2110, 2130]
+
+
+@pytest.mark.parametrize("line, says", [([], "press Stop and"), (["a game"], "press Skip and")])
+def test_skip_is_offered_only_when_a_game_waits_after_the_typed_test(rig, line, says):
+    offers = []
+    rig.window.run_line = line
+    rig.window.tests_page = NS(offer_record=lambda text, fn, then, more=False: offers.append((text, more)),
+                               open_url=lambda u: None)
+    run_tests.typed_followup(rig.window, rig.entry, rig.sid, after=lambda stopped: None)
+    assert offers and offers[0][1] is bool(line) and says in offers[0][0]
