@@ -262,12 +262,10 @@ class AdvancedPage(QScrollArea):
     def approve_pcs(self):
         """One short question for each PC that signs and was not approved here yet."""
         from app.library import signing
-        from app.library.index import device_name
+        from app.ui.new_pcs import question
         names = getattr(self.library, "names", {})
         for pc in self._waiting_pcs():
-            if self.ask("Approve this PC?", f"{names.get(pc['pc'].get('system_key')) or device_name(pc['pc'])} signed {pc['results']} "
-                        f"result{'s' if pc['results'] != 1 else ''}.\n\nIts code:\n{pc['code']}\n\n"
-                        "Is it the same code on that PC (Advanced, PCs that sign)?"):
+            if self.ask("Approve this PC?", question(pc, names)):
                 signing.approve(Path(self.library.data_dir()), pc["unit"], pc["code"])
 
     def ask(self, title: str, text: str) -> bool:

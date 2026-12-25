@@ -103,3 +103,32 @@ def test_the_owner_approves_a_pc_in_advanced(qapp, tmp_path, monkeypatch):  # no
     assert signing.known(tmp_path) == {"u1": ["SHA256:abc"]}
     AdvancedPage.approve_pcs(page)
     assert len(asked) == 2                                  # approved once
+
+
+@needs_tool
+def test_a_new_pc_is_asked_about_when_the_app_opens(sent, qapp, monkeypatch):  # noqa: F811
+    from PySide6.QtWidgets import QWidget
+    from app.library import sync
+    from app.paths import save_setting
+    from app.ui import new_pcs, run_tests
+    lib, a, b, pkg, path = sent
+    busy = [True]
+    monkeypatch.setattr(run_tests, "running", lambda window: busy[0])
+    window = QWidget()
+
+    def opened():
+        window._new_pc_box = None
+        new_pcs.check_later(window, b, start=lambda fn: fn())
+        return window._new_pc_box
+    assert opened() is None                                 # no library folder chosen
+    save_setting(b, sync.FOLDER_KEY, str(lib))
+    assert opened() is None                                 # a test runs: no window over it
+    busy[0] = False
+    press = lambda box, text: next(x for x in box.buttons() if x.text() == text).click()
+    box = opened()
+    assert not box.isModal() and signing.own_code(a) in box.text()
+    press(box, "Later")
+    assert signing.known(b) == {}
+    press(opened(), "Approve")                              # asked again at the next start
+    assert signing.known(b) == {pkg["pc"]["unit_id"]: [signing.own_code(a)]}
+    assert opened() is None

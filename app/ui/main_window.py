@@ -576,6 +576,8 @@ class MainWindow(QMainWindow):
         from app.ui import folder_check
         # owner 2026-12-12: each start, the library and reports folders picked are checked (a NAS share not mounted)
         _QTimer.singleShot(2000, lambda: folder_check.check_later(self, self.frame_panel.data_dir))
+        from app.ui import new_pcs
+        _QTimer.singleShot(3000, lambda: new_pcs.check_later(self, Path(self.frame_panel.data_dir)))
         from app.ui.install_flow import InstallFlow
         self.install_flow = InstallFlow(self)
         self.tests_page.install_requested.connect(self.install_flow.start)

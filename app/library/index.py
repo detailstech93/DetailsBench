@@ -13,6 +13,7 @@ on every PC by the result's signature (app/library/signing.py), when it has one.
 import json
 import re
 import sqlite3
+import threading
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -24,6 +25,7 @@ from app.units import canonical
 from app.library.store import open_library
 from app.trust import verdict_today
 
+_reading = threading.Lock()       # one reading of the library at a time: the app's start has two that may meet
 IMPORTED = "system:imported:"     # the devices of results imported from the videos' sheets (2026-11-13)
 
 SCHEMA = """
@@ -122,7 +124,7 @@ class LibraryIndex:
         """Reads the library's new and changed files, or every file. {"added", "events", "skipped": [why]}."""
         library = open_library(library)
         added, events, trouble = 0, 0, {}
-        with self._db() as db:
+        with _reading, self._db() as db:
             seen = {} if every else {p: (s, m) for p, s, m in db.execute("SELECT path, size, mtime FROM seen")}
             for (path,) in db.execute("SELECT path FROM trouble"):
                 seen.pop(path, None)                # read again until it is right
