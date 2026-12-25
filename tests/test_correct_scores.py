@@ -215,3 +215,18 @@ def test_nothing_is_queued_while_a_test_whose_score_is_typed_runs(qapp, monkeypa
     queued = run_tests.queue_tests(window, entries, licenses=lambda w, e: e)
     assert panel.can_queue() is not typed and MainWindow.takes_queued(window) is not typed
     assert (queued, asked, bool(told)) == (([], [], True) if typed else (["tool"], ["game"], False))
+
+
+def test_a_verdict_judged_again_is_taken_only_when_every_number_is_the_same():
+    old = pkg([10, 11])
+    old["result"].update(trust="Use with care: CPU slowed by heat", mean=10.5)
+
+    def judged(*why, **result):
+        return {**old, "hash": "new", "result": {**old["result"], "trust": "Trusted", "trust_reasons": [],
+                                                 **({"rejudged": list(why)} if why else {}), **result}}
+    first = judged("2026-12-25: was care")
+    assert completes(first, old) and completes(judged("2026-12-25: was care", "b"), first)
+    assert not completes(old, first)                                     # an older copy never brings the old verdict back
+    assert not completes(judged(), old)                                  # it must say what it was
+    assert not completes(judged("other"), first)                         # and keep what was said
+    assert not completes(judged("a", mean=12), old) and not completes({**judged("a"), "pc": {}}, old)
