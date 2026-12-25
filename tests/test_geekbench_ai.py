@@ -72,6 +72,23 @@ def test_the_ids_come_from_the_programs_own_list(test_id, ids, tmp_path, monkeyp
     assert seen == [[wl.exe, "--ai", "--ai-framework", ids[0], "--ai-backend", ids[1], "--ai-device", ids[2]]]
 
 
+def test_the_list_is_asked_in_the_programs_own_folder(tmp_path, monkeypatch):
+    """Linux: banff finds its libraries only from its own folder (RUNPATH starts with the current one; GMKtec,
+    2026-12-25: "Geekbench AI listed no device" on every test)."""
+    folder = tmp_path / "GeekbenchAI-1.8.0-Linux"
+    folder.mkdir()
+
+    def runner(command, cwd=None, **kw):
+        if cwd != str(folder):
+            return subprocess.CompletedProcess(command, 127, stdout="", stderr="banff: error while loading shared "
+                                               "libraries: libonnxruntime.so.1.18.1: cannot open shared object file")
+        return subprocess.CompletedProcess(command, -1, stdout=LIST if command[1] == "--ai-list" else HEAD, stderr="")
+    wl = ga.GeekbenchAIWorkload("geekbench_ai_cpu_onnx", exe=str(folder / "banff"), runner=runner)
+    assert wl.version() == "1.8" and wl._device()[0].backend == "CPU"
+    elsewhere = ga.GeekbenchAIWorkload("geekbench_ai_cpu_onnx", exe=str(tmp_path / "banff"), runner=runner)
+    assert "libonnxruntime.so.1.18.1" in elsewhere._device()[1]        # its own words, not "listed no device"
+
+
 def test_a_run_ends_on_its_result_page_for_the_typed_scores(tmp_path, monkeypatch):
     from types import SimpleNamespace as NS
     from app.ui.automation_panel import failed_tests

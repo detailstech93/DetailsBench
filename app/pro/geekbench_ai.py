@@ -162,8 +162,12 @@ class GeekbenchAIWorkload(Workload):
         return self.exe, "Geekbench AI's folder"
 
     def _ask(self, option: str) -> str:
+        # from its own folder: on Linux it finds its libraries nowhere else
         res = self._run([self.exe, option], capture_output=True, text=True, encoding="utf-8", errors="replace",
-                        timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                        timeout=120, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                        cwd=str(Path(self.exe).parent))
+        if not res.stdout and res.stderr:
+            raise OSError(res.stderr.strip().splitlines()[-1][-200:])
         return res.stdout or ""
 
     def version(self) -> Optional[str]:
