@@ -19,7 +19,7 @@ if __name__ == "__main__":
     if library is None:
         sys.exit("No results library folder is chosen.")
     done = signed_later.sign_older(library, data_dir, capture(data_dir)["unit_id"], "--write" in sys.argv)
-    print(f"{library}: {done['results']} result(s) not signed, {len(done['problems'])} problem(s)")
+    print(f"{library}: {done['results']} result(s) and {done['readings']} readings not signed, {len(done['problems'])} problem(s)")
     for line in done["problems"][:20]:
         print("  " + line)
     print(f"Written: {done['file']}" if done["file"] else "Nothing written to the library.")

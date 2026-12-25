@@ -290,6 +290,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "trust_rule": (export.get("manifest") or {}).get("trust_rule"),
                        "noisy": bool(uneven(cv, len(measured), by_average(export))),
                        "scores": [r["score"] for r in measured],
+                       "run_numbers": [r.get("run_index") for r in measured],      # a failed run has readings too
                        "measured_at": [r.get("timestamp") for r in measured],
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
                        "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2

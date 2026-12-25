@@ -1,10 +1,12 @@
 """Readings over a test (temperature, power, clock, load), kept in the library next to the result (owner, 2026-10-25).
 
 Each run writes telemetry.csv in its run folder (app/telemetry/sampler.py), on that PC only. Here the measured
-runs of a test are put in one file beside the package, in a folder of their own, so a package is never changed
-(its hash stays) and an app that does not know this folder never reads it:
-  <library>/readings/<unit id>/s<session>/<test>.json      written once, like a package
-It goes the same way as a package: this PC's outbox first, then the library.
+runs of a test are put in one file beside the package, in a folder of their own, so an app that does not know this
+folder never reads it:
+  <library>/readings/<unit id>/s<session>/<test>.json
+It goes the same way as a package: this PC's outbox first, then the library. The package holds its hash, so the
+package's signature covers it too (2026-12-26); older ones are in a list signed later (app/library/signed_later.py).
+Only the runs whose scores count are in it: before 2026-12-26 a failed run's readings were kept too.
 The chart shows the worst run of the reading chosen: the highest peak (temperature, power, load, memory), or the
 lowest average for a clock (owner, 2026-10-25).
 """
@@ -19,7 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Tuple
 
-from app.library.package import safe_name
+from app.library.package import completes, content_hash, safe_name
 
 logger = logging.getLogger(__name__)
 
@@ -152,8 +154,8 @@ def _write_once(path: Path, data: Mapping) -> None:
 
 
 def to_outbox(outbox: Path, packages: List[Mapping], runs_root: Optional[Path]) -> int:
-    """The readings of each package (one session's) into this PC's outbox; never raises (a result never waits on
-    its readings)."""
+    """The readings of each package (one session's) into this PC's outbox, their hash into the package: call it before
+    the packages go to the outbox. Never raises (a result never waits on its readings)."""
     n = 0
     try:
         if not packages:
@@ -164,40 +166,82 @@ def to_outbox(outbox: Path, packages: List[Mapping], runs_root: Optional[Path]) 
             if pkg["attribution"].get("kind") == "failed":
                 continue
             path = Path(outbox) / relative_path(pkg)
-            data = build(pkg, from_runs(folder, pkg["test"].get("run_as") or pkg["test"]["id"])) if folder and not path.exists() else None
-            if data:
-                _write_once(path, data)
-                n += 1
+            counted = pkg["result"].get("run_numbers")
+            data = build(pkg, [r for r in from_runs(folder, pkg["test"].get("run_as") or pkg["test"]["id"])
+                               if counted is None or r["run"] in counted])
+            if not data:
+                continue
+            waits = _read(Path(outbox) / _package_of(relative_path(pkg)))
+            if waits is None or completes(pkg, waits):      # else the package waiting there stays, with its readings
+                if _read(path) != data:
+                    _write_once(path, data)
+                    n += 1
+            pkg["readings"] = content_hash(data)
+            pkg["hash"] = content_hash(pkg)
     except Exception:
         logger.exception("Results library: readings not kept")
     return n
 
 
 def send(outbox: Path, library: Path) -> int:
-    """What waits in the outbox into the library (the library is open already); one there already is kept."""
+    """What waits in the outbox into the library (the library is open already), after the packages. One there already
+    is kept, unless its package was completed with more runs and names these now."""
     n = 0
     for path in sorted(Path(outbox).glob(f"{FOLDER}/*/*/*.json")):
-        dest = Path(library) / path.relative_to(outbox)
-        if not dest.exists():
-            _write_once(dest, json.loads(path.read_text(encoding="utf-8")))
-            n += 1
+        rel = path.relative_to(outbox)
+        if (Path(outbox) / _package_of(rel)).exists():
+            continue                        # its package is not in the library yet
+        data, dest = json.loads(path.read_text(encoding="utf-8")), Path(library) / rel
+        named = (_read(Path(library) / _package_of(rel)) or {}).get("readings")
+        if named == content_hash(data) or (named is None and not dest.exists()):
+            if _read(dest) != data:
+                _write_once(dest, data)
+                n += 1
         path.unlink()
     return n
 
 
+def _read(path: Path) -> Optional[dict]:
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _package_of(rel: Path) -> Path:
+    return Path("packages", *Path(rel).parts[1:])
+
+
 def load(places: List[Optional[Path]], pkg: Mapping) -> Optional[dict]:
-    """The package's readings from the library or, not sent yet, this PC's outbox."""
+    """The package's readings from the library or, not sent yet, this PC's outbox. "wrong": why they are not shown,
+    when the package (or a list signed later) has their hash and no file fits it; "note": what to say beside them."""
+    named, found = pkg.get("readings"), False
     for place in places:
-        if not place:
+        path = Path(place) / relative_path(pkg) if place else None
+        if path is None or not path.exists():
             continue
-        try:
-            data = json.loads((Path(place) / relative_path(pkg)).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
+        found, data = True, _read(path)
+        if named and (data is None or content_hash(data) != named):
             continue
-        if (isinstance(data, dict) and data.get("format") == FORMAT and data.get("package_id") == pkg["package_id"]
+        if (data and data.get("format") == FORMAT and data.get("package_id") == pkg["package_id"]
                 and isinstance(data.get("format_version"), int) and data["format_version"] <= FORMAT_VERSION):
-            return data
-    return None
+            return dict(data, note=_note(len(data.get("runs") or []), pkg["result"].get("runs"), named))
+    if not named:
+        return None
+    return {"runs": [], "wrong": "The readings of this result were changed after they were written: not shown." if found
+            else "The readings of this result are missing from the library, or it cannot be reached."}
+
+
+def _note(kept: int, counted: Optional[int], named: Optional[str]) -> str:
+    out = []
+    if counted and kept > counted:
+        out.append(f"{kept - counted} of these {kept} runs did not count in the result")
+    elif counted and kept < counted:
+        out.append(f"The readings of {counted - kept} of its {counted} runs were not kept")
+    if not named:
+        out.append("These readings are not signed")
+    return "".join(f"{line}. " for line in out).strip()
 
 
 def choices(data: Mapping) -> List[Tuple[str, str, str]]:

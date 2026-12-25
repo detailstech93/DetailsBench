@@ -3,6 +3,7 @@ of each result's hash, with that PC's signature of the list, as Debian signs one
 
   <library>/signed/<time>__<unit>.json (and .json.sig)
 
+The readings over the tests written before their hash was in the package (2026-12-26) are listed the same way.
 It says "these results are unchanged since that day, by that PC", and is shown so: not that the PC that measured
 signed them. A result in a list that has another hash is refused, unless its own PC signed it since (more runs)."""
 
@@ -38,15 +39,17 @@ def said(pc_name: str, day: str, code: str, unit_id: str, own: str, approved: Ma
 
 def sign_older(library: Path, data_dir: Path, unit_id: str, write: bool = False) -> dict:
     """Lists the library's results that nobody signed, each compared with what this PC read first; with write=True the
-    list goes to the library. Nothing is written when one result is not right. {"results", "problems", "file"}."""
+    list goes to the library. Nothing is written when one result is not right. {"results", "readings", "problems",
+    "file"}."""
+    from app.library import readings
     from app.library.index import LibraryIndex
     from app.library.store import _write_once, open_library
     from app.library.sync import INDEX
     library = open_library(library)
     index = LibraryIndex(Path(data_dir) / INDEX)
     problems = index.refresh(library)["skipped"]
-    held = index.hashes()
-    results, pc = {}, None
+    held, listed = index.hashes(), index.listed()
+    results, charts, pc = {}, {}, None
     for f in sorted(library.glob("packages/*/*/*.json")):
         rel = f.relative_to(library).as_posix()
         try:
@@ -61,15 +64,24 @@ def sign_older(library: Path, data_dir: Path, unit_id: str, write: bool = False)
             continue
         if pkg["pc"]["unit_id"] == unit_id and (pc is None or pkg["created_at"] > pc[0]):
             pc = (pkg["created_at"], pkg["pc"])
-        if not signing.signature_path(f).exists() and rel not in index.listed():
+        if not signing.signature_path(f).exists() and rel not in listed:
             results[rel] = pkg["hash"]
+        chart = library / readings.relative_path(pkg)
+        rel = chart.relative_to(library).as_posix()
+        if chart.exists() and not pkg.get("readings") and rel not in listed:
+            data = readings.load([library], pkg)
+            if data is None:
+                problems.append(f"{rel}: not the readings of its result")
+            else:
+                data.pop("note")
+                charts[rel] = content_hash(data)
     if pc is None:
         problems.append("this PC has no result in the library: its name is not known")
-    out = {"results": len(results), "problems": problems, "file": None}
-    if problems or not results or not write:
+    out = {"results": len(results), "readings": len(charts), "problems": problems, "file": None}
+    if problems or not (results or charts) or not write:
         return out
     at = datetime.now().isoformat(timespec="seconds")
-    data = {"format": FORMAT, "at": at, "pc": pc[1], "results": results}
+    data = {"format": FORMAT, "at": at, "pc": pc[1], "results": {**results, **charts}}
     data["hash"] = content_hash(data)
     signature = signing.sign(data_dir, data["hash"])
     if not signature:

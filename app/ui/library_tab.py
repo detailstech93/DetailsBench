@@ -644,6 +644,9 @@ class LibraryTab(QWidget):
         from app.library import readings
         data = readings.load([sync.folder_setting(self._data()), self._data() / sync.OUTBOX], pkg)
         if data is None or not readings.choices(data):
+            if data and data.get("wrong"):
+                self.part_title.setText(self.part_title.text().split("\n")[0] + "\n" + data["wrong"])
+                return
             self.part_title.setText(self.part_title.text().split("\n")[0] + "\nNo readings over the test were kept "
                                     "for this result (imported, run before this version, or its run folder is on "
                                     "another PC).")

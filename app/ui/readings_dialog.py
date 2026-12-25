@@ -71,7 +71,7 @@ class ReadingsDialog(QDialog):
         key, label, unit = choice
         s = readings.summary(run, key)
         self.detail.setText(f"{label} over the test; {why}. Lowest {s['min']:,.1f}, average {s['avg']:,.1f}, "
-                            f"highest {s['max']:,.1f} {unit}.")
+                            f"highest {s['max']:,.1f} {unit}. {self.data.get('note') or ''}".strip())
         self.chart.load(QByteArray(_qt_svg(readings.svg(run, key, label, unit))))
 
     def save_report(self) -> None:
@@ -85,6 +85,7 @@ class ReadingsDialog(QDialog):
         if not path:
             return
         try:
+            why = ". ".join(x for x in (why, (self.data.get("note") or "").rstrip(".")) if x)
             Path(path).write_text(readings.report_html(self.title, why, label, unit, run, key), encoding="utf-8")
         except OSError as e:
             self.detail.setText(f"Not saved: {e}")

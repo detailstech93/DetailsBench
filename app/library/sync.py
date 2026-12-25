@@ -86,8 +86,8 @@ def add_session(db, session_id: int, data_dir: Path, runs_root: Optional[Path] =
     packages = [p for p in packages if only in (None, p["test"]["id"])]
     for test_id, why in left:
         logger.info("Results library: session %s %s not added: %s", session_id, test_id, why)
+    readings.to_outbox(Path(data_dir) / OUTBOX, packages, runs_root)        # first: a package holds their hash
     new = store.to_outbox(Path(data_dir) / OUTBOX, packages)
-    readings.to_outbox(Path(data_dir) / OUTBOX, packages, runs_root)
     logger.info("Results library: session %s: %d package(s), %d new", session_id, len(packages), new)
     if not packages:
         return "No result of this session goes to the library" + (f" ({left[0][1]})." if left else ".")
@@ -157,8 +157,8 @@ def add_earlier(db, data_dir: Path, runs_root: Optional[Path] = None, this_pc: O
             packages = [legacy.mark(p) for p in packages]
             older += 1
         sessions += 1
-        store.to_outbox(Path(data_dir) / OUTBOX, packages)
         readings.to_outbox(Path(data_dir) / OUTBOX, packages, runs_root)
+        store.to_outbox(Path(data_dir) / OUTBOX, packages)
     if not sessions:
         return "No earlier session to add."
     return (f"{sessions} session(s) read" + (f", {older} of them from before the parts record (driver unknown)"

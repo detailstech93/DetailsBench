@@ -151,7 +151,7 @@ def test_older_results_are_signed_by_one_list_and_said_so(older):
     from app.library.sync import INDEX
     lib, a, b, pkg, path = older
     was = path.read_bytes()
-    assert later(lib, a, pkg, write=False) == {"results": 1, "problems": [], "file": None}
+    assert later(lib, a, pkg, write=False) == {"results": 1, "readings": 0, "problems": [], "file": None}
     assert not (lib / "signed").exists()
     assert later(lib, a, pkg)["file"]
     assert path.read_bytes() == was and not signing.signature_path(path).exists()
@@ -212,3 +212,20 @@ def test_an_edited_list_is_not_used_and_an_edit_before_it_is_found(older):
     fresh = LibraryIndex(b / "fresh.db")
     assert [s for s in fresh.refresh(lib)["skipped"]] == [f"signed/{sheet.name}: {signing.WRONG}"]
     assert fresh.results()[0]["signed"] == "Not signed" and fresh.results()[0]["result"]["mean"] == pkg["result"]["mean"]
+
+
+@needs_tool
+def test_older_readings_are_signed_by_the_list_too(sent):
+    from app.library import readings
+    lib, a, b, pkg, path = sent
+    chart = lib / readings.relative_path(pkg)
+    run = {"run": 1, "seconds": [0.0, 1.0], "series": {"t": {"unit": "C", "values": [50.0, 60.0]}}}
+    readings._write_once(chart, readings.build(pkg, [run]))
+    assert later(lib, a, pkg, write=False) == {"results": 0, "readings": 1, "problems": [], "file": None}
+    assert later(lib, a, pkg)["file"] and later(lib, a, pkg)["readings"] == 0
+    index = LibraryIndex(b / "i.db")
+    assert index.refresh(lib)["skipped"] == []
+    there, = index.results()
+    assert there["signed_code"] == signing.own_code(a) and "not signed" not in readings.load([lib], there)["note"]
+    chart.write_text(chart.read_text(encoding="utf-8").replace("60.0", "40.0"), encoding="utf-8")
+    assert "changed after they were written" in readings.load([lib], there)["wrong"]

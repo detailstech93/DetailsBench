@@ -321,6 +321,9 @@ class LibraryIndex:
                 pkg = json.loads(text)
                 pkg["signed_code"] = code
                 pkg["signed"] = signing.said(code, pkg["pc"].get("unit_id") or "", own, approved)
+                charts = listed.get(path.replace("packages/", "readings/", 1))
+                if charts and not pkg.get("readings"):          # its readings' hash (app/library/readings.py)
+                    pkg["readings"] = charts[0]
                 later = listed.get(path) if code in ("", signing.UNCHECKED) else None
                 if later and later[0] == pkg["hash"]:
                     _, pkg["signed_code"], at, pkg["signed_by"] = later
