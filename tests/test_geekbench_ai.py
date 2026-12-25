@@ -57,6 +57,7 @@ def _run(test_id, tmp_path, monkeypatch, text=RUN_OUT, exit_code=0, listed=LIST)
         # its list ends with -1 although it worked
         return subprocess.CompletedProcess(command, -1, stdout=listed if command[1] == "--ai-list" else HEAD, stderr="")
     wl = ga.GeekbenchAIWorkload(test_id, exe=r"C:\GA\banff.exe", gpu_name=lambda: CARD, runner=runner)
+    wl._opencl_plan = None              # not this machine's own graphics driver
     ctx = RunContext(output_dir=tmp_path, stop_event=threading.Event())
     return wl, wl.run(ctx), seen
 
