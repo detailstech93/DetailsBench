@@ -136,9 +136,9 @@ def _arch_fields(native: str, arch: str) -> dict:
     return {"architecture": arch, "compatibility": {"comparable_to_native": not is_emulated(native, arch)}}
 
 
-def language_models(parent, read_models=None, start_server=None, sizes=None) -> Optional[list]:
-    """LM Studio's language models (loaded ones first); None (with a message) when there are none to measure.
-    Reads LM Studio's local server once (5 s limit)."""
+def find_language_models(read_models=None, start_server=None, sizes=None) -> Tuple[Optional[list], str]:
+    """(LM Studio's language models, loaded ones first, "") or (None, why there are none to measure). No window: the
+    phone page asks too. Reads LM Studio's local server once (5 s limit)."""
     from app.ai import lmstudio
     read = read_models or lmstudio.read_models
     try:
@@ -150,16 +150,20 @@ def language_models(parent, read_models=None, start_server=None, sizes=None) -> 
         except (OSError, ValueError) as again:
             e, started = again, None
         if models is None:
-            QMessageBox.warning(parent, "llama-benchy", f"LM Studio's server is not reachable: {e}\n"
-                                + (f"lms server start: {started}\n" if started else "")
-                                + "Start it in LM Studio (Developer tab), or with: lms server start")
-            return None
+            return None, (f"LM Studio's server is not reachable: {e}\n"
+                          + (f"lms server start: {started}\n" if started else "")
+                          + "Start it in LM Studio (Developer tab), or with: lms server start")
     models = [m for m in models if m.get("type") in (None, "llm", "vlm")]
     models.sort(key=lambda m: m.get("state") != "loaded")
     mark_fit(models, sizes)
-    if not models:
-        QMessageBox.warning(parent, "llama-benchy", "LM Studio lists no language models.")
-        return None
+    return (models, "") if models else (None, "LM Studio lists no language models.")
+
+
+def language_models(parent, read_models=None, start_server=None, sizes=None) -> Optional[list]:
+    """find_language_models, its reason shown in a window."""
+    models, why = find_language_models(read_models, start_server, sizes)
+    if models is None:
+        QMessageBox.warning(parent, "llama-benchy", why)
     return models
 
 
@@ -480,9 +484,7 @@ class AutomationPanel(QGroupBox):
                               for p, t in zip(plan, times)], cooldown)
 
     def choose_settings(self, workload) -> Optional[dict]:
-        current = {k: getattr(workload, k) for k in ("model", "pp", "tg", "depths", "concurrency", "prefix_caching",
-                                                         "mtp")}
-        return choose_llama_settings(self, current)
+        return choose_llama_settings(self, workload.settings_now())
 
     def report_text(self) -> str:
         """Every report of the last plan, each under its run's title, one after another."""

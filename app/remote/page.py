@@ -102,6 +102,10 @@ input[type=checkbox] { accent-color:var(--amber); }
   padding:16px; z-index:10; }
 #ask .box { background:var(--card); border-radius:12px; padding:16px; max-width:640px; width:100%; max-height:90vh;
   display:flex; flex-direction:column; gap:10px; }
+#askText.form { white-space:normal; display:grid; gap:10px; }
+#askText .warn { color:var(--warn); background:var(--warn-soft); font-size:13px; border-radius:6px; padding:6px 8px; }
+#askText.form label { font-size:13px; color:var(--muted); display:block; }
+#askText.form .check { display:flex; gap:8px; align-items:flex-start; font-size:14px; color:var(--text); }
 #askMore { background:none; border:none; color:var(--steel); align-self:flex-start; padding:2px 4px; font-size:14px; }
 #askText { white-space:pre-wrap; overflow:auto; font-size:14px; border:1px solid var(--line); border-radius:8px;
   padding:10px; background:var(--bg); }
@@ -124,6 +128,7 @@ input[type=checkbox] { accent-color:var(--amber); }
   <div class="box">
     <h2 id="askTitle"></h2>
     <div id="askText"></div>
+    <p id="askError" class="error" style="margin:0"></p>
     <button id="askMore" class="hidden"></button>
     <a id="askLink" class="hidden" target="_blank" rel="noopener noreferrer"></a>
     <div class="row"><button id="askYes" class="go"></button><button id="askNo">Cancel</button></div>
@@ -412,9 +417,114 @@ function gamePresets(ids) {
 
 let installable = [], unfitNames = {};
 
+// llama-benchy's settings window, as the PC's (owner, 2026-12-14): the models are LM Studio's own list, read by the PC
+let testSettings = {}, asksSettings = {};
+function settingsLine(id) {
+  const s = testSettings[id];
+  return !s ? "Its model and settings are chosen before the run."
+    : s.model + ", " + s.pp + " / " + s.tg + " tokens, depths " + s.depths.join(" ") + ", concurrency "
+      + s.concurrency.join(" ") + (s.prefix_caching ? ", prefix caching" : "") + ", MTP " + (s.mtp ? "on" : "off");
+}
+function untick(id) {
+  document.querySelectorAll("#tests input").forEach((c) => { if (c.value === id) c.checked = false; });
+  countPicked();
+}
+async function askSettings(t) {
+  $("message").textContent = "Asking LM Studio on the PC for its models...";
+  let d;
+  try { d = await (await call("/api/settings", { id: t.id })).json(); }
+  catch (e) { if (e.message !== "code") $("message").textContent = "The PC does not answer."; d = null; }
+  if (!d || !d.ok) {
+    if (d) $("message").textContent = d.text || d.error || "Not possible from here.";
+    if (!testSettings[t.id]) untick(t.id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+    return;
+  }
+  $("message").textContent = "";
+  const now = testSettings[t.id] || d.current, box = $("askText"), f = {};
+  box.className = "form";
+  box.replaceChildren();
+  const field = (key, label, node) => {
+    const l = el("label", label); node.id = "set_" + key; l.htmlFor = node.id;
+    const row = el("div"); row.append(l, node); box.append(row); f[key] = node;
+  };
+  const text = (key, label, value, type) => {
+    const i = el("input"); i.type = type; i.value = value; if (type === "text") i.inputMode = "numeric";
+    field(key, label, i);
+  };
+  const fits = d.models.filter((m) => !m.fit).map((m) => m.id);
+  const model = el("select");
+  fillSelect(model, d.models.map((m) => [m.id, m.label + (m.fit ? " - most likely does not fit" : "")]),
+             fits.includes(now.model) || (testSettings[t.id] && now.model) ? now.model : fits[0]);
+  field("model", "Model (LM Studio)", model);
+  const fit = el("div", "", "warn"); box.append(fit);
+  const showFit = () => {
+    fit.textContent = (d.models.find((m) => m.id === model.value) || {}).fit || "";
+    fit.classList.toggle("hidden", !fit.textContent);
+  };
+  model.addEventListener("change", showFit); showFit();
+  text("pp", "Prompt tokens", now.pp, "number");
+  text("tg", "Generated tokens", now.tg, "number");
+  text("depths", "Context depths, for example 0 4096 8192", now.depths.join(" "), "text");
+  text("concurrency", "Concurrency levels, for example 1 2 4", now.concurrency.join(" "), "text");
+  const mtp = el("select");
+  fillSelect(mtp, [["off", "Off: the steady score of this PC"], ["on", "On: faster, but each run differs"]],
+             now.mtp ? "on" : "off");
+  field("mtp", "MTP (speculative decoding)", mtp);
+  const pre = el("label", null, "check"), cb = el("input"); cb.type = "checkbox"; cb.checked = !!now.prefix_caching;
+  pre.append(cb, el("span", "Prefix caching")); box.append(pre); f.prefix_caching = cb;
+  box.append(el("div", d.note + " Every depth runs at every concurrency level.", "muted"));
+  asking = { what: "settings", id: t.id, f, fit: () => fit.textContent };
+  $("askTitle").textContent = t.name + " settings";
+  $("askLink").classList.add("hidden");
+  $("askMore").classList.add("hidden");
+  $("askError").textContent = "";
+  $("askYes").textContent = "Use these";
+  $("askNo").textContent = "Cancel";
+  $("ask").classList.remove("hidden");
+}
+// the settings typed, or null with the reason shown in the window (the PC checks every value again)
+function readSettings(f) {
+  const whole = (v, low, high) => /^\d+$/.test(v) && +v >= low && +v <= high;
+  const list = (v) => v.replace(/,/g, " ").trim().split(/\s+/);
+  let why = "";
+  if (!whole(f.pp.value, 1, 262144)) why = "Prompt tokens: a whole number from 1 to 262144.";
+  else if (!whole(f.tg.value, 1, 65536)) why = "Generated tokens: a whole number from 1 to 65536.";
+  else if (list(f.depths.value).length > 10 || !list(f.depths.value).every((v) => whole(v, 0, 2000000)))
+    why = "Context depths: up to 10 whole numbers of 0 or more, separated by spaces.";
+  else if (list(f.concurrency.value).length > 10 || !list(f.concurrency.value).every((v) => whole(v, 1, 256)))
+    why = "Concurrency levels: up to 10 whole numbers from 1 to 256, separated by spaces.";
+  $("askError").textContent = why;
+  if (why) return null;
+  return { model: f.model.value, pp: +f.pp.value, tg: +f.tg.value, depths: list(f.depths.value).map(Number),
+           concurrency: list(f.concurrency.value).map(Number), mtp: f.mtp.value === "on",
+           prefix_caching: f.prefix_caching.checked };
+}
+function settingsAnswer(a, yes) {
+  if (yes) {
+    const s = readSettings(a.f);
+    if (!s) return;                                   // the window stays open, the reason is in it
+    testSettings[a.id] = s;
+    const name = asksSettings[a.id].name;
+    if (a.fit()) unfitNames[a.id] = name + ", " + s.model + ": " + a.fit(); else delete unfitNames[a.id];
+    document.querySelectorAll("#tests input").forEach((c) => { if (c.value === a.id && !c.disabled) c.checked = true; });
+    document.querySelectorAll("[data-settings]").forEach((e) => {
+      if (e.dataset.settings === a.id) e.textContent = settingsLine(a.id);
+    });
+    countPicked();
+  } else if (!testSettings[a.id]) untick(a.id);
+  asking = null;
+  $("askText").className = "";
+  $("askError").textContent = "";
+  $("ask").classList.add("hidden");
+}
+
 function showInfo(info) {
   installable = info.tests.filter((t) => t.install);
+  const chosenUnfit = Object.fromEntries(Object.entries(unfitNames).filter(([id]) => testSettings[id]));
+  asksSettings = {};
   unfitNames = Object.fromEntries(info.tests.filter((t) => t.fit && !t.install).map((t) => [t.id, t.name + ": " + t.fit]));
+  Object.assign(unfitNames, chosenUnfit);
   $("installMany").classList.toggle("hidden", installable.length < 2);
   const specs = $("specs");
   specs.replaceChildren();
@@ -432,7 +542,10 @@ function showInfo(info) {
     const cb = el("input"); cb.type = "checkbox"; cb.value = t.id; cb.disabled = !t.can_start;
     cb.dataset.off = t.can_start ? "" : "1";
     cb.dataset.name = t.name;
-    cb.addEventListener("change", countPicked);
+    cb.addEventListener("change", () => {
+      countPicked();
+      if (t.settings && cb.checked && !testSettings[t.id]) askSettings(t);
+    });
     const txt = el("span", t.name);
     const meta = [];
     if (t.minutes) meta.push("about " + t.minutes + " min" + (t.rough ? " (rough)" : ""));
@@ -444,6 +557,13 @@ function showInfo(info) {
     item.append(row);
     if (t.install) item.append(actButton("Install", t, "install"));     // outside the greyed part: it can be pressed
     if (t.license) item.append(actButton("Accept license", t, "license"));
+    if (t.settings) {
+      asksSettings[t.id] = t;
+      const line = el("div", settingsLine(t.id), "muted"); line.dataset.settings = t.id;
+      const b = el("button", "Settings", "act");
+      b.addEventListener("click", (e) => { e.preventDefault(); askSettings(t); });
+      item.append(line, b);
+    }
     box.append(item);
   }
   if (!info.tests.length) box.append(el("p", "No test for this PC was found.", "muted"));
@@ -577,6 +697,7 @@ async function askMany(ids) {
 }
 
 async function answer(yes) {
+  if (asking && asking.what === "settings") return settingsAnswer(asking, yes);
   $("ask").classList.add("hidden");
   const a = asking; asking = null;
   if (!a || !yes) { $("message").textContent = "Nothing was done."; return; }
@@ -851,6 +972,9 @@ $("start").onclick = async () => {
                  cooldown_seconds: parseInt($("cool").value, 10), shutdown_after: $("off").checked };
   if (section === "games") body.game_presets = gamePresets(ids);
   else body.stress_minutes = parseInt($("stressMin").value, 10);
+  const asks = ids.filter((id) => asksSettings[id]), unset = asks.find((id) => !testSettings[id]);
+  if (unset) return askSettings(asksSettings[unset]);      // ticked with Select all: its settings first
+  if (asks.length) body.test_settings = Object.fromEntries(asks.map((id) => [id, testSettings[id]]));
   // a model that most likely does not fit: warned before the run too (owner, 2026-11-19, every system)
   const big = ids.filter((id) => unfitNames[id]).map((id) => unfitNames[id]);
   if (big.length && !confirm("WARNING before the run:\n\n" + big.join("\n\n") + "\n\nRun anyway?")) {

@@ -227,7 +227,7 @@ def test_only_tests_that_need_nobody_are_offered():
                       group="ai"),
                _entry("geekbench_6", source="library"), _entry("steam_game", source="steam", group="game")]
     ids = [e.id for e in remote_entries(entries, "linux") if e.can_run()]
-    assert ids == ["sevenzip_benchmark", "vray_gpu", "llama_benchy_gemma4_12b"]
+    assert set(ids) == {"llama_benchy", "sevenzip_benchmark", "vray_gpu", "llama_benchy_gemma4_12b"}
     admin = [_entry("passmark_cpu", ref=SimpleNamespace(needs_admin=True)),
              _entry("cyberpunk", ref=SimpleNamespace(script={"steam_app": 1091500}), group="game")]
     assert [e.id for e in remote_entries(admin, "linux")] == ["passmark_cpu", "cyberpunk"]
@@ -240,7 +240,7 @@ def test_only_tests_that_need_nobody_are_offered():
     shown = {e.id: why for e, why, _ in remote_listing(entries + [_entry("blender", state="missing")], "linux")}
     assert set(shown) == {e.id for e in entries} - {"geekbench_6", "steam_game"} | {"blender"}
     assert "license" in shown["vray_benchmark"]
-    assert "window" in shown["llama_benchy"] and "Not ready" in shown["blender"]
+    assert shown["llama_benchy"] == "" and "Not ready" in shown["blender"]      # its settings: chosen on the page
 
 
 def _window(tmp_path, entries, running=False):
@@ -1012,3 +1012,79 @@ def test_the_phone_says_which_resolution_fsr_frame_generation_needs(tmp_path, mo
     ok, text = remote_start(w, ["cp"], 1, 0, 0, launch=lambda *a, **k: started.append(1) or True,
                             game_presets={"cp": chosen})
     assert not ok and "Choose 1920x1080" in text and not started
+
+
+BENCHY = {"model": "qwen/qwen3.5-4b", "pp": 512, "tg": 128, "depths": [4096, 0], "concurrency": [1], "mtp": False,
+          "prefix_caching": False}
+
+
+def test_llama_benchys_settings_from_the_page_are_checked():
+    """Owner, 2026-12-14: the free llama-benchy starts from the phone too, its settings chosen on the page."""
+    good = {"ids": ["llama_benchy"], "repetitions": 1, "warmup_runs": 0, "cooldown_seconds": 0}
+    request, why = rs.check_start({**good, "test_settings": {"llama_benchy": {**BENCHY, "x": 1}}}, ["llama_benchy"])
+    assert why == "" and request["test_settings"] == {"llama_benchy": {**BENCHY, "depths": [0, 4096]}}
+    for change, text in (({"model": ""}, "model"), ({"model": 5}, "model"), ({"pp": 0}, "pp"), ({"tg": True}, "tg"),
+                         ({"depths": []}, "depths"), ({"depths": [-1]}, "depths"), ({"depths": "0 4096"}, "depths"),
+                         ({"depths": list(range(11))}, "depths"), ({"concurrency": [0]}, "concurrency"),
+                         ({"mtp": "on"}, "mtp"), ({"prefix_caching": 1}, "prefix_caching")):
+        request, why = rs.check_start({**good, "test_settings": {"llama_benchy": {**BENCHY, **change}}},
+                                      ["llama_benchy"])
+        assert request is None and text in why, change
+    request, why = rs.check_start({**good, "test_settings": {"other": BENCHY}}, ["llama_benchy", "other"])
+    assert request is None and "tests picked" in why
+
+
+def test_llama_benchys_settings_reach_the_run_and_no_window_opens_at_the_pc(tmp_path):
+    from app.ui.remote_control import remote_start
+    ref, seen = SimpleNamespace(configure=lambda s: None), []
+    w = _window(tmp_path, [_entry("llama_benchy", ref=ref, group="ai"), _entry("sevenzip_benchmark")])
+    launch = lambda *a, **k: seen.append(k) or True
+    ok, text = remote_start(w, ["llama_benchy"], 1, 0, 0, launch=launch)
+    assert not ok and text == "Choose the settings first: llama_benchy" and not seen
+    assert remote_start(w, ["llama_benchy"], 1, 0, 0, launch=launch, test_settings={"llama_benchy": BENCHY})[0]
+    assert seen[-1]["settings"] == {"llama_benchy": BENCHY}
+    assert remote_start(w, ["sevenzip_benchmark"], 1, 0, 0, launch=launch)[0] and "settings" not in seen[-1]
+
+
+def test_only_a_model_of_lm_studios_own_list_is_taken_from_the_page(monkeypatch):
+    from app.ai.llama_benchy import LlamaBenchyWorkload
+    from app.ui import automation_panel, remote_control
+    ref, started, busy = LlamaBenchyWorkload(None, exe="x"), [], [False]
+    entry = _entry("llama_benchy", ref=ref, group="ai")
+    window = SimpleNamespace(tests_page=SimpleNamespace(entries=[entry, _entry("a")], host=None, busy=False),
+                             automation_panel=SimpleNamespace(is_running=lambda: busy[0]),
+                             install_flow=SimpleNamespace(busy=lambda: False),
+                             run_all_flow=SimpleNamespace(busy=lambda: False))
+    api = remote_control.RemoteApi(window, SimpleNamespace(run=lambda fn: fn()))
+    monkeypatch.setattr(remote_control, "remote_start", lambda *a, **k: started.append(k) or (True, "Started"))
+    asked = []
+    monkeypatch.setattr(automation_panel, "find_language_models", lambda: asked.append(1) or (
+        [{"id": "qwen/qwen3.5-4b", "quantization": "Q4_K_M", "state": "loaded"},
+         {"id": "big", "quantization": None, "state": "not-loaded", "fit": "It needs 21 GB."}], ""))
+    send = {"llama_benchy": BENCHY}
+    assert not api.start(["llama_benchy"], 1, 0, 0, test_settings=send)[0] and not started     # no list given yet
+    busy[0] = True
+    assert "wait for it" in api.settings("llama_benchy")["text"] and not asked        # LM Studio left alone in a run
+    busy[0] = False
+    found = api.settings("llama_benchy")
+    assert found["ok"] and found["current"]["depths"] == [0] and found["current"]["mtp"] is False
+    assert found["models"] == [{"id": "qwen/qwen3.5-4b", "fit": "", "label": "qwen/qwen3.5-4b (Q4_K_M, loaded)"},
+                               {"id": "big", "fit": "It needs 21 GB.", "label": "big (?, not-loaded)"}]
+    ok, why = api.start(["llama_benchy"], 1, 0, 0, test_settings={"llama_benchy": {**BENCHY, "model": "--all"}})
+    assert not ok and "not in LM Studio's list" in why and not started
+    assert api.start(["llama_benchy"], 1, 0, 0, test_settings=send)[0] and started[0]["test_settings"] == send
+    assert not api.settings("a")["ok"]
+    monkeypatch.setattr(automation_panel, "find_language_models", lambda: (None, "LM Studio's server is not reachable"))
+    assert api.settings("llama_benchy") == {"ok": False, "text": "LM Studio's server is not reachable"}
+
+
+def test_the_settings_are_asked_through_the_server(served):
+    api, _, base = served
+    info = api.info()
+    info["tests"].append({"id": "llama_benchy", "name": "llama-benchy", "can_start": True, "settings": True})
+    api.info = lambda: info
+    api.settings = lambda test_id: {"ok": True, "models": [], "asked": test_id}
+    assert call(base + "/api/settings", None, {"id": "llama_benchy"})[0] == 401
+    assert call(base + "/api/settings", "ABCD2345", {"id": "sevenzip_benchmark"})[0] == 400
+    status, _, body = call(base + "/api/settings", "ABCD2345", {"id": "llama_benchy"})
+    assert status == 200 and json.loads(body)["asked"] == "llama_benchy"
