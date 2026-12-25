@@ -123,6 +123,42 @@ def test_the_three_typed_scores_of_each_run_are_stored(tmp_path, monkeypatch):
                    {"quantized_score": 11200.0, "single_precision_score": 5100.0}]
 
 
+def test_a_typed_score_keeps_its_own_runs_time_length_and_readings(tmp_path):
+    """Olares s240, 2026-12-25: the report of three typed runs said each "started" at the minute of typing and took
+    "-", with no temperature, power or chart, although every run's readings were in its run folder."""
+    import sqlite3
+    from datetime import datetime
+    from app.database import Database
+    from app.export import build_session_export
+    from app.library.readings import add_to_typed
+    from app.test_report import _Test, _experts, _started, _why, run_tiles
+    name, page = "geekbench_ai_npu_openvino", "https://browser.geekbench.com/ai/v1/"
+    db = Database(str(tmp_path / "r.db"))
+    sid = db.create_session("Automated")
+    folder = tmp_path / "runs" / f"session_{sid}_{datetime.now():%Y%m%d_%H%M%S}"
+    for i in (1, 2):
+        db.create_result(sid, name, "cpu", None, status="invalid", run_index=i, duration_seconds=90.0,
+                         note=f"finished and uploaded: {page}{i}")
+        (folder / f"{name}_r{i}").mkdir(parents=True)
+        (folder / f"{name}_r{i}" / "telemetry.csv").write_text(
+            "seconds,cpu_load [%],cpu_package_power [W]\n" + "".join(f"{t}.0,{10 * i},{40 + i}\n" for t in range(20)),
+            encoding="utf-8")
+    with sqlite3.connect(str(tmp_path / "r.db")) as conn:
+        conn.execute("UPDATE results SET timestamp = '2026-12-25 09:37:54'")
+    for i in (1, 2):
+        db.create_result(sid, name, "cpu", 16000.0 + i, is_manual=True, run_index=i, note=f"typed from {page}{i}")
+    assert add_to_typed(db, sid, name, tmp_path / "runs") == 2
+    assert add_to_typed(db, sid, name, tmp_path / "runs") == 0          # never stored twice
+    export = build_session_export(db, sid)
+    assert [(r["timestamp"], r["duration_seconds"]) for r in export["runs"]] == [("2026-12-25 09:37:54", 90.0)] * 2
+    assert [r["metrics"]["tel_cpu_package_power_avg"]["value"] for r in export["runs"]] == [41.0, 42.0]
+    assert all(r["series"]["tel_cpu_load"]["points"] for r in export["runs"])
+    t = _Test(export)
+    assert _started(t.done[0]) == _started({"timestamp": "2026-12-25 09:36:24"})        # stored as it ended
+    assert "90.00 s" in _experts(t) and "Typed score" not in run_tiles(t) and "Run 2" in run_tiles(t)
+    assert "NPU did the test" in _why(t) and "Single Precision may have run on the CPU" in _why(t)
+
+
 def test_a_device_the_program_does_not_offer_is_skipped(tmp_path, monkeypatch):
     wl, result, seen = _run("geekbench_ai_cpu_tflite", tmp_path, monkeypatch)
     assert result.status == "skipped" and not seen

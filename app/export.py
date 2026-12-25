@@ -69,7 +69,19 @@ def typed_only(runs: list) -> list:
     """A test whose score was typed in (Geekbench 6 on Windows prints none) shows only the typed scores: its own runs
     that ended without a score are left out (owner, 2026-11-17: "Run 1-3 invalid" next to the typed ones)."""
     typed = {r["benchmark_name"] for r in runs if r["is_manual"] and r["status"] == "completed"}
-    return [r for r in runs if r["benchmark_name"] not in typed or r["is_manual"] or r["status"] == "completed"]
+    return [_with_its_run(r, runs) for r in runs
+            if r["benchmark_name"] not in typed or r["is_manual"] or r["status"] == "completed"]
+
+
+def _with_its_run(run: dict, runs: list) -> dict:
+    """A score typed from a run's result page has that run's time and length, not the moment it was typed (Olares,
+    2026-12-25: three runs that all "started" at 11:49:06 and took "-")."""
+    page = str(run.get("note") or "").partition("typed from ")[2].strip()
+    if not run["is_manual"] or not page:
+        return run
+    own = next((r for r in runs if not r["is_manual"] and r["benchmark_name"] == run["benchmark_name"]
+                and page in str(r.get("note") or "").replace(";", " ").split()), None)
+    return dict(run, timestamp=own["timestamp"], duration_seconds=own["duration_seconds"]) if own else run
 
 
 def _json_safe(value):

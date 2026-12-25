@@ -109,6 +109,29 @@ def from_runs(folder: Optional[Path], test_id: str) -> List[dict]:
     return out
 
 
+def add_to_typed(db, session_id: int, test_id: str, runs_root: Optional[Path]) -> int:
+    """The readings of the runs whose scores were typed, stored with those scores: a run without a score of its own
+    keeps them only in its run folder, so its report had no temperature, power or charts (Olares, 2026-12-25).
+    How many scores got theirs; one that has readings already is left as it is."""
+    from app.telemetry.sampler import TelemetryResult, chart_series, summarize
+    session = next((s for s in db.search_sessions(include_test=True) if s["id"] == session_id), None)
+    folder = session_folder(runs_root, session_id, (session or {}).get("created_at"))
+    found = {d["run"]: d for d in from_runs(folder, test_id)}
+    added = 0
+    for r in db.get_runs(session_id, test_id, include_test=True):
+        data = found.get(r["run_index"])
+        if not data or not r["is_manual"] or r["status"] != "completed" or any(
+                k.startswith("tel_") for k in db.get_result_metrics(r["id"])):
+            continue
+        result = TelemetryResult(samples=[
+            (t, {k: (s["values"][i], s["unit"]) for k, s in data["series"].items() if s["values"][i] is not None})
+            for i, t in enumerate(data["seconds"])])
+        db.save_result_metrics(r["id"], summarize(result))
+        db.save_result_series(r["id"], chart_series(result))
+        added += 1
+    return added
+
+
 def _tries(path: Path) -> int:
     m = re.search(r"_retry(\d+)$", path.name)
     return int(m.group(1)) if m else 0

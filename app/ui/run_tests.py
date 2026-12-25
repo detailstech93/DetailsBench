@@ -1497,8 +1497,9 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
     except Exception:
         logger.exception("Could not read the run back")
         rows = []
-    pages = list(dict.fromkeys(m for r in rows if not r.get("is_warmup")
-                               for m in RESULT_PAGE.findall(" ".join(str(v) for v in dict(r).values() if v))))
+    run_of = {m: r.get("run_index") for r in rows if not r.get("is_warmup")
+              for m in RESULT_PAGE.findall(" ".join(str(v) for v in dict(r).values() if v))}
+    pages = list(run_of)
     if not pages:
         window.status_label.setText(f"{entry.name} left no result page to read its score from.")
         return None
@@ -1517,7 +1518,7 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
                 result_id = window.db.create_result(
                     session_id, entry.id, getattr(entry.ref, "benchmark_type", "cpu"), score, values["unit"],
                     benchmark_version=entry.ref.version(), is_manual=True, status="completed", is_warmup=False,
-                    run_index=n + 1, note="; ".join(x for x in (
+                    run_index=run_of[pages[n]] or n + 1, note="; ".join(x for x in (
                         values["note"], getattr(entry.ref, "typed_note", None), f"typed from {pages[n]}") if x))
                 extra = dict((values.get("metrics") or {}).get(n) or {}, **({main[0]: score} if main else {}))
                 if extra:
@@ -1526,6 +1527,12 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
             logger.exception("Could not save the typed score")
             window.status_label.setText(f"The score was NOT saved: {e}")
             return None
+        try:
+            from app.library import readings
+            readings.add_to_typed(window.db, session_id, entry.id,
+                                  getattr(getattr(window, "automation_panel", None), "output_root", None))
+        except Exception:                   # the scores are in: a report without readings beats none
+            logger.exception("Could not store the readings of the typed runs")
         from app.library.sync import after_run
         after_run(window, session_id)       # typed after the run ended: sent again (GEEKOM s31, 2026-11-18)
         from app.ui import reports_folder

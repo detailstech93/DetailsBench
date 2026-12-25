@@ -12,7 +12,7 @@ import base64
 import math
 import statistics
 from collections.abc import Mapping
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Optional
 
@@ -151,6 +151,16 @@ def _local_time(stamp) -> str:
         return t.replace(tzinfo=timezone.utc).astimezone().strftime("%H:%M:%S")
     except ValueError:
         return esc(stamp or "-")
+
+
+def _started(run: Mapping) -> str:
+    """When the run began: a run is stored as it ends, so its length is taken off."""
+    try:
+        end = datetime.fromisoformat(str(run.get("timestamp")).replace("Z", ""))
+    except ValueError:
+        return _local_time(run.get("timestamp"))
+    took = run.get("duration_seconds")
+    return _local_time(end - timedelta(seconds=took if _num(took) else 0))
 
 
 def _day(stamp, with_time: bool = True) -> str:
@@ -414,6 +424,9 @@ def _why(t: _Test) -> str:
                          f'{", ".join(said)}.</p>')
     if not lines:
         return ""
+    if "_npu_" in t.name:
+        lines.append('<p class="why">• The NPU did the test: its load is not read here, its power is part of the CPU\'s.</p>'
+                     '<p class="why">• Single Precision may have run on the CPU.</p>')
     return '<h2>Why this result</h2><div class="card">' + "".join(lines) + "</div>"
 
 
@@ -432,7 +445,8 @@ def run_tiles(t: _Test) -> str:
             last[r.get("run_index") if r.get("run_index") is not None else id(r)] = r
     tiles = []
     for r in last.values():
-        label = "Typed score" if r.get("is_manual") else f"Run {esc(r.get('run_index'))}"
+        # typed scores have their run's number too; the line under the result says they were typed
+        label = f"Run {esc(r.get('run_index'))}" if r.get("run_index") or not r.get("is_manual") else "Typed score"
         if r in t.done:
             pct = faster_percent(r["score"], t.mean, t.lower) if t.mean else 0
             tiles.append(f'<div class="tile"><div class="k">{label}</div><div class="v">{esc(number(r["score"]))}</div>'
@@ -789,7 +803,7 @@ def _experts(t: _Test) -> str:
         result = esc(number(r.get("score"), t.unit)) if ok else esc(
             "skipped" if r.get("status") == "skipped" else "failed: " + failure_reason(r.get("note") or r.get("status")))
         took = r.get("duration_seconds")
-        rows.append(f'<tr><td>{label}</td><td class="n">{result}</td><td class="n">{_local_time(r.get("timestamp"))}</td>'
+        rows.append(f'<tr><td>{label}</td><td class="n">{result}</td><td class="n">{_started(r)}</td>'
                     f'<td class="n">{esc(number(took, "s")) if _num(took) else "-"}</td></tr>')
     manifest = t.export.get("manifest") or {}
     settings = manifest.get("run_settings") or {}
