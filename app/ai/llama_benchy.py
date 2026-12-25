@@ -278,6 +278,39 @@ def parse_ints(text: str, minimum: int) -> Optional[List[int]]:
     return values if values and values[0] >= minimum else None
 
 
+PAGE_LIMITS = {"pp": (1, 262144), "tg": (1, 65536)}         # as the PC's settings window
+PAGE_LISTS = {"depths": (0, 2_000_000), "concurrency": (1, 256)}
+MAX_LEVELS = 10
+
+
+def settings_from_page(given: object) -> Tuple[Optional[dict], str]:
+    """The phone page's llama-benchy settings (app/remote), every value checked: (settings, "") or (None, why).
+    That the model is one LM Studio has is checked where its list is known (app/ui/remote_control.py)."""
+    def whole(v, low, high):
+        return isinstance(v, int) and not isinstance(v, bool) and low <= v <= high
+
+    if not isinstance(given, dict):
+        return None, "llama-benchy's settings are not valid"
+    out: dict = {"model": given.get("model")}
+    if not isinstance(out["model"], str) or not 0 < len(out["model"]) <= 300:
+        return None, "choose a model"
+    for key, (low, high) in PAGE_LIMITS.items():
+        if not whole(given.get(key), low, high):
+            return None, f"{key} must be a whole number from {low} to {high}"
+        out[key] = given[key]
+    for key, (low, high) in PAGE_LISTS.items():
+        values = given.get(key)
+        if not isinstance(values, list) or not 0 < len(values) <= MAX_LEVELS or \
+                not all(whole(v, low, high) for v in values):
+            return None, f"{key} must be 1 to {MAX_LEVELS} whole numbers from {low} to {high}"
+        out[key] = sorted(set(values))
+    for key in ("prefix_caching", "mtp"):
+        if not isinstance(given.get(key), bool):
+            return None, f"{key} must be true or false"
+        out[key] = given[key]
+    return out, ""
+
+
 def unload_model(model: Optional[str]) -> None:
     """`lms unload <model>`, or `lms unload --all` for None (LM Studio's own command); nothing happens when lms is
     missing or it fails."""
@@ -296,6 +329,7 @@ def unload_all_models() -> None:
 
 
 class LlamaBenchyWorkload(Workload):
+    SETTINGS = ("model", "pp", "tg", "depths", "concurrency", "prefix_caching", "mtp")
     id = "llama_benchy"
     display_name = "llama-benchy (LM Studio)"
     benchmark_type = "ai"
@@ -330,9 +364,12 @@ class LlamaBenchyWorkload(Workload):
 
     def configure(self, settings: Mapping):
         """Settings from the panel's dialog: model, pp, tg, depths, concurrency, prefix_caching, mtp."""
-        for key in ("model", "pp", "tg", "depths", "concurrency", "prefix_caching", "mtp"):
+        for key in self.SETTINGS:
             if key in settings:
                 setattr(self, key, settings[key])
+
+    def settings_now(self) -> dict:
+        return {key: getattr(self, key) for key in self.SETTINGS}
 
     def availability(self) -> Tuple[bool, str]:
         if not self.exe:

@@ -22,7 +22,8 @@ network can start tests and follow them.
 
 `api` is any object with info(), state(), start(ids, repetitions, warmup_runs, cooldown_seconds) -> (ok, text),
 stop() -> text, reports() -> [{"name", "time"}], report(name=None) -> Optional[str] (HTML), and question(id, what)
-/ act(id, what) -> (ok, text) for "install" or "license" (only for tests whose info says so). The app's one
+/ act(id, what) -> (ok, text) for "install" or "license" (only for tests whose info says so), and settings(id) ->
+dict, the choices of a test that asks its settings before a run (llama-benchy). The app's one
 (app/ui/remote_control.py) runs them on the Qt thread.
 """
 
@@ -154,6 +155,16 @@ def check_start(body: object, offered: List[str]) -> Tuple[Optional[dict], str]:
         if any(p is None for p in presets.values()):
             return None, "a game preset is not valid"
         out["game_presets"] = {test_id: p.to_dict() for test_id, p in presets.items()}
+    settings = body.get("test_settings")        # optional: {test id: settings} (llama-benchy, chosen on the page)
+    if settings is not None:
+        from app.ai.llama_benchy import settings_from_page
+        if not isinstance(settings, dict) or not set(settings) <= set(out["ids"]):
+            return None, "test_settings must name the tests picked"
+        out["test_settings"] = {}
+        for test_id, given in settings.items():
+            out["test_settings"][test_id], why = settings_from_page(given)
+            if why:
+                return None, why
     shutdown = body.get("shutdown_after")       # optional: shut the PC down when the run ends (app/ui/shutdown_after.py)
     if shutdown is not None:
         if not isinstance(shutdown, bool):
@@ -321,7 +332,7 @@ def _handler(server: "RemoteServer"):
                 return
             path = self.path.split("?")[0]
             if path not in ("/api/start", "/api/stop", "/api/skip", "/api/question", "/api/act", "/api/queue",
-                            "/api/unqueue", "/api/shutdown", "/api/windows"):
+                            "/api/unqueue", "/api/shutdown", "/api/windows", "/api/settings"):
                 self._json(404, {"error": "not found"})
                 return
             try:
@@ -357,6 +368,14 @@ def _handler(server: "RemoteServer"):
                         return
                     ok, text = (server.api.queue if path == "/api/queue" else server.api.unqueue)(test_id)
                     self._json(200 if ok else 409, {"ok": ok, "text": text})
+                    return
+                if path == "/api/settings":        # what a test asks before a run (llama-benchy: its models, ...)
+                    test_id = body.get("id") if isinstance(body, dict) else None
+                    if not any(t.get("id") == test_id and t.get("settings") for t in server.api.info()["tests"]):
+                        self._json(400, {"error": "this test has no settings to choose"})
+                        return
+                    answer = server.api.settings(test_id)
+                    self._json(200 if answer.get("ok") else 409, answer)
                     return
                 if path == "/api/windows":         # a Windows question over a game: the owner's tap
                     choice = body.get("choice") if isinstance(body, dict) else None

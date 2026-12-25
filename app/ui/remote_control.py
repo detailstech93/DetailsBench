@@ -3,7 +3,8 @@ gets (app/remote/server.py). Every answer is made on the Qt thread (MainThread),
 buttons on the Tests screen; nothing on the PC waits for a click when the page starts a run:
 - every test for this PC that the app runs by itself is listed on the page (tests run by hand, a typed score or a
   Steam game played by hand, are not shown: owner, 2026-10-21); the ones that cannot start from there are shown with
-  the reason and cannot be ticked (a license still to accept, the llama-benchy settings window, not installed);
+  the reason and cannot be ticked (a license still to accept, not installed); llama-benchy's settings (model,
+  depths, MTP, ...) are chosen on the page, from LM Studio's own list of models;
 - tests that ask Windows for administrator rights (PassMark: once per run; game benchmarks: PresentMon at each run)
   can be started, with a warning: the UAC prompt shows on the PC and someone must press Yes there;
 - the counts come from the page, game tests use the game preset chosen last on the PC, a stress test its last
@@ -143,8 +144,6 @@ def remote_listing(entries: List[TestEntry], platform: str = sys.platform,
             why = f"Not ready on the PC: {e.state_reason or e.state}"[:160]
         elif getattr(ref, "license", None) and not ref.license_ok():
             why = "Its license agreement is not accepted yet: read it with Accept license."
-        elif hasattr(ref, "configure") and getattr(ref, "asks_settings", True):
-            why = "Its settings are chosen in a window on the PC: start it there."
         elif asks and game_of(e) is not None:
             warning = GAME_WARNING
         elif asks and getattr(ref, "needs_admin", False):
@@ -152,6 +151,11 @@ def remote_listing(entries: List[TestEntry], platform: str = sys.platform,
         out.append((e, why, warning))
     order = {g: i for i, (g, _) in enumerate(GROUPS)}
     return sorted(out, key=lambda x: (order.get(x[0].group, len(order)), x[0].name.lower()))
+
+
+def asks_settings(entry: TestEntry) -> bool:
+    """llama-benchy: its model and settings are chosen before every run (the fixed models have theirs)."""
+    return hasattr(entry.ref, "configure") and bool(getattr(entry.ref, "asks_settings", True))
 
 
 ADMIN_NOTICE = (
@@ -218,9 +222,10 @@ def game_lists(w) -> dict:
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,
                  launch: Optional[Callable] = None, stress_minutes: Optional[int] = None,
                  game_presets: Optional[dict] = None, shutdown_after: bool = False,
-                 defer: bool = False) -> Tuple[bool, str]:
+                 defer: bool = False, test_settings: Optional[dict] = None) -> Tuple[bool, str]:
     """Start the tests the page picked, like Run selected on the Tests screen but without its windows.
-    game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset)."""
+    game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset).
+    test_settings: {test id: its settings}, for a test that asks them before a run (llama-benchy)."""
     from app.ui import run_tests
     from app.ui.automation_panel import EXTRA_RUNS
     panel, page = window.automation_panel, window.tests_page
@@ -235,6 +240,9 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     entries = [offered[i] for i in ids]
     if any(e.group == "game" for e in entries) and any(e.group != "game" for e in entries):
         return False, "Games and tests do not run together: start the games from the Games section."
+    unset = [e.name for e in entries if asks_settings(e) and not (test_settings or {}).get(e.id)]
+    if unset:                               # else its window would open at the PC
+        return False, "Choose the settings first: " + ", ".join(unset)
     data_dir = window.frame_panel.data_dir
     games = [g for g in (run_tests.game_of(e) for e in entries) if g]
     if games and kde_line():                # every listed game is driven with keys and clicks
@@ -292,7 +300,8 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
                                       tools_ready=tools_ready)
         started = go(launch or run_tests.begin)(window, prepared)
     else:
-        started = go(launch or run_tests.launch)(window, entries, choice, confirm=confirm, tools_ready=tools_ready)
+        started = go(launch or run_tests.launch)(window, entries, choice, confirm=confirm, tools_ready=tools_ready,
+                                                 **({"settings": test_settings} if test_settings else {}))
     if not started:
         return False, panel.status_label.text() or "Not started."
     window.status_label.setText(f"Started from the remote page: {len(entries)} test(s).")
@@ -422,6 +431,7 @@ class RemoteApi:
 
     def __init__(self, window, main: MainThread):
         self.window, self.main = window, main
+        self.models_shown: set = set()      # LM Studio's models the page was given: only these are accepted back
 
     def info(self) -> dict:
         return self.main.run(self._info)
@@ -439,6 +449,7 @@ class RemoteApi:
                   "minutes": max(1, round(e.expected_minutes)) if e.expected_minutes else None,
                   "rough": e.time_source == "rough", "verified": bool(e.verified), "can_start": not why,
                   "why": why, "warning": warning, "install": self._can_install(e),
+                  "settings": not why and asks_settings(e),
                   "queueable": self._can_install(e) and _queueable(e, w.tests_page.host),
                   "license": bool(e.can_run() and getattr(e.ref, "license", None) and not e.ref.license_ok())}
                  for e, why, warning in remote_listing(w.tests_page.entries)]
@@ -531,6 +542,25 @@ class RemoteApi:
             logger.info("Install of %s started from the remote page", entry.id)
             return True, f"Installing {entry.name}: follow it under Now."
         return self.main.run(run)
+
+    def settings(self, test_id: str) -> dict:
+        """llama-benchy's settings window for the page: LM Studio's models (its server started if needed, read off
+        the Qt thread), the values used last, and the note the PC's window shows."""
+        entry, busy = self.main.run(lambda: (self._entry(test_id)[0], self._busy()))
+        if entry is None or not asks_settings(entry):
+            return {"ok": False, "text": "This test has no settings to choose."}
+        if busy:
+            return {"ok": False, "text": "Something is going on at the PC; wait for it first."}
+        from app.ai.llama_benchy import WARNING
+        from app.ui.automation_panel import find_language_models
+        models, why = find_language_models()
+        if models is None:
+            return {"ok": False, "text": why}
+        self.models_shown = {m["id"] for m in models}
+        return {"ok": True, "note": WARNING, "current": entry.ref.settings_now(),
+                "models": [{"id": m["id"], "fit": m.get("fit") or "",
+                            "label": f"{m['id']} ({m.get('quantization') or '?'}, {m.get('state') or '?'})"}
+                           for m in models]}
 
     def _busy(self) -> bool:
         w = self.window
@@ -650,10 +680,14 @@ class RemoteApi:
         return out
 
     def start(self, ids, repetitions, warmup_runs, cooldown_seconds, stress_minutes=None,
-              game_presets=None, shutdown_after=False) -> Tuple[bool, str]:
+              game_presets=None, shutdown_after=False, test_settings=None) -> Tuple[bool, str]:
+        for s in (test_settings or {}).values():    # the name goes to LM Studio's `lms load`: only from its own list
+            if s["model"] not in self.models_shown:
+                return False, f"{s['model']} is not in LM Studio's list: open the settings again and choose a model."
         return self.main.run(lambda: remote_start(self.window, ids, repetitions, warmup_runs, cooldown_seconds,
                                                   stress_minutes=stress_minutes, game_presets=game_presets,
-                                                  shutdown_after=shutdown_after, defer=True))
+                                                  shutdown_after=shutdown_after, defer=True,
+                                                  test_settings=test_settings))
 
     def _phone_queueable(self) -> List[str]:
         """Queue next from the phone (owner, 2026-10-24): the automatic tests that join the run going on with no
@@ -667,7 +701,7 @@ class RemoteApi:
         for e in page.entries:
             if e.source != "workload" or not page.queueable(e):
                 continue
-            if e.id not in dropped and hasattr(e.ref, "configure") and getattr(e.ref, "asks_settings", True):
+            if e.id not in dropped and asks_settings(e):
                 continue
             lic = getattr(e.ref, "license", None)
             if lic and not e.ref.license_ok():
