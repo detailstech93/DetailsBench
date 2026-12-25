@@ -132,3 +132,83 @@ def test_a_new_pc_is_asked_about_when_the_app_opens(sent, qapp, monkeypatch):  #
     press(opened(), "Approve")                              # asked again at the next start
     assert signing.known(b) == {pkg["pc"]["unit_id"]: [signing.own_code(a)]}
     assert opened() is None
+
+
+@pytest.fixture
+def older(sent):
+    """The same result as an older app wrote it: without a signature."""
+    signing.signature_path(sent[4]).unlink()
+    return sent
+
+
+def later(lib, data, pkg, write=True):
+    from app.library import signed_later
+    return signed_later.sign_older(lib, data, pkg["pc"]["unit_id"], write)
+
+
+@needs_tool
+def test_older_results_are_signed_by_one_list_and_said_so(older):
+    from app.library.sync import INDEX
+    lib, a, b, pkg, path = older
+    was = path.read_bytes()
+    assert later(lib, a, pkg, write=False) == {"results": 1, "problems": [], "file": None}
+    assert not (lib / "signed").exists()
+    assert later(lib, a, pkg)["file"]
+    assert path.read_bytes() == was and not signing.signature_path(path).exists()
+    own = LibraryIndex(a / INDEX)
+    assert own.refresh(lib)["skipped"] == []
+    assert own.results()[0]["signed"].startswith("Signed later (2") and own.results()[0]["signed"].endswith("by this PC")
+    assert later(lib, a, pkg)["results"] == 0                       # nothing left to sign
+    other = LibraryIndex(b / "i.db")
+    assert other.refresh(lib)["skipped"] == []
+    assert "not approved" in other.results()[0]["signed"]
+    waits = signing.waiting(other.results(), "", {})
+    assert [(w["code"], w["results"]) for w in waits] == [(signing.own_code(a), 1)]
+    signing.approve(b, waits[0]["unit"], waits[0]["code"])
+    assert other.results()[0]["signed"].endswith("which you approved")
+    assert signing.waiting(other.results(), "", signing.known(b)) == []
+
+
+@needs_tool
+def test_an_older_result_edited_after_the_list_is_refused(older):
+    lib, a, b, pkg, path = older
+    late = LibraryIndex(b / "late.db")
+    later(lib, a, pkg)
+    edited = json.loads(path.read_text(encoding="utf-8"))
+    edited["result"]["mean"] = 999.0
+    edited["hash"] = pk.content_hash(edited)
+    path.write_text(json.dumps(edited), encoding="utf-8")
+    assert "changed after it was signed" in late.refresh(lib)["skipped"][0] and late.results() == []
+    # its own PC adds runs and signs it itself: taken
+    signing.write(path, signing.sign(a, edited["hash"]))
+    assert late.refresh(lib)["skipped"] == [] and late.results()[0]["signed_code"] == signing.own_code(a)
+
+
+@needs_tool
+def test_an_edited_list_is_not_used_and_an_edit_before_it_is_found(older):
+    lib, a, b, pkg, path = older
+    early = LibraryIndex(b / "early.db")
+    edited = json.loads(path.read_text(encoding="utf-8"))
+    edited["result"]["mean"] = 999.0
+    edited["hash"] = pk.content_hash(edited)
+    right = path.read_bytes()
+    from app.library.sync import INDEX
+    LibraryIndex(a / INDEX).refresh(lib)                             # the signing PC read the right one
+    path.write_text(json.dumps(edited), encoding="utf-8")
+    early.refresh(lib)
+    assert early.results()[0]["result"]["mean"] == 999.0
+    assert later(lib, a, pkg)["problems"] and not (lib / "signed").exists()     # not signed as it is now
+    path.write_bytes(right)
+    out = later(lib, a, pkg)
+    path.write_text(json.dumps(edited), encoding="utf-8")
+    assert "changed after it was signed" in early.refresh(lib)["skipped"][0]    # read before the list, seen now
+    path.write_bytes(right)
+    from pathlib import Path
+    sheet = Path(out["file"])
+    data = json.loads(sheet.read_text(encoding="utf-8"))
+    data["results"] = {k: edited["hash"] for k in data["results"]}
+    data["hash"] = pk.content_hash(data)
+    sheet.write_text(json.dumps(data), encoding="utf-8")
+    fresh = LibraryIndex(b / "fresh.db")
+    assert [s for s in fresh.refresh(lib)["skipped"]] == [f"signed/{sheet.name}: {signing.WRONG}"]
+    assert fresh.results()[0]["signed"] == "Not signed" and fresh.results()[0]["result"]["mean"] == pkg["result"]["mean"]

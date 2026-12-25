@@ -125,7 +125,8 @@ def waiting(results: List[Mapping], own: str, approved: Mapping) -> List[dict]:
     """The PCs whose signatures wait for the owner's yes: {unit, code, pc, results}."""
     out = {}
     for p in results:
-        code, unit = p.get("signed_code"), p["pc"].get("unit_id") or ""
+        pc = p.get("signed_by") or p["pc"]              # signed later: by another PC than the one that measured
+        code, unit = p.get("signed_code"), pc.get("unit_id") or ""
         if code and code not in (UNCHECKED, own) and code not in approved.get(unit, []):
-            out.setdefault((unit, code), {"unit": unit, "code": code, "pc": p["pc"], "results": 0})["results"] += 1
+            out.setdefault((unit, code), {"unit": unit, "code": code, "pc": pc, "results": 0})["results"] += 1
     return list(out.values())

@@ -19,7 +19,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from app.library import signing
+from app.library import signed_later, signing
 from app.library.package import check, completes
 from app.units import canonical
 from app.library.store import open_library
@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS events (path TEXT PRIMARY KEY, package_id TEXT NOT NU
 CREATE TABLE IF NOT EXISTS names (path TEXT PRIMARY KEY, part_key TEXT NOT NULL, name TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS same (path TEXT PRIMARY KEY, part_key TEXT NOT NULL, same_as TEXT, at TEXT);
 CREATE TABLE IF NOT EXISTS signed (path TEXT PRIMARY KEY, code TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS listed (list TEXT NOT NULL, path TEXT NOT NULL, hash TEXT NOT NULL, code TEXT NOT NULL,
+    at TEXT, pc TEXT NOT NULL, PRIMARY KEY (list, path));
 CREATE TABLE IF NOT EXISTS seen (path TEXT PRIMARY KEY, size INTEGER, mtime REAL);
 CREATE TABLE IF NOT EXISTS trouble (path TEXT PRIMARY KEY, why TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS info (key TEXT PRIMARY KEY, value TEXT);
@@ -129,6 +131,10 @@ class LibraryIndex:
             for (path,) in db.execute("SELECT path FROM trouble"):
                 seen.pop(path, None)                # read again until it is right
             held = {pid: (path, text) for pid, path, text in db.execute("SELECT package_id, path, json FROM packages")}
+            self._read_lists(db, library, seen, trouble)
+            listed = {}
+            for path, hash_ in db.execute("SELECT path, hash FROM listed"):
+                listed.setdefault(path, set()).add(hash_)
             files = (sorted(library.glob("packages/*/*/*.json")) + sorted(library.glob("events/*.json"))
                      + sorted(library.glob("names/*.json")) + sorted(library.glob("same/*.json")))
             for f in files:
@@ -173,6 +179,8 @@ class LibraryIndex:
                     code = "" if why else signing.signer(f, data["hash"])
                     if code == signing.WRONG:
                         why = signing.WRONG
+                    elif not why and code in ("", signing.UNCHECKED) and listed.get(rel, {data["hash"]}) != {data["hash"]}:
+                        why = "changed after it was signed"
                     if why:
                         trouble[rel] = why
                         continue
@@ -187,10 +195,14 @@ class LibraryIndex:
                 db.execute("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", (rel, st.st_size, st.st_mtime))
             there = {f.relative_to(library).as_posix() for f in files}
             gone = [(path,) for path, _ in held.values() if path not in there]
+            lost = [(path,) for (path,) in db.execute("SELECT DISTINCT list FROM listed") if not (library / path).exists()]
             if db.execute("SELECT 1 FROM info WHERE key = 'library' AND value != ?", (str(library),)).fetchone():
                 db.executemany("DELETE FROM packages WHERE path = ?", gone)     # another folder was chosen
                 db.executemany("DELETE FROM seen WHERE path = ?", gone)
+                db.executemany("DELETE FROM listed WHERE list = ?", lost)
+                db.executemany("DELETE FROM seen WHERE path = ?", lost)
             else:
+                trouble.update((path, "its file is gone from the library") for (path,) in lost)
                 trouble.update((path, "its file is gone from the library") for (path,) in gone)
             db.execute("DELETE FROM trouble")
             db.executemany("INSERT INTO trouble VALUES (?, ?)", sorted(trouble.items()))
@@ -198,6 +210,49 @@ class LibraryIndex:
             db.execute("INSERT OR REPLACE INTO info VALUES ('refreshed_at', ?)",
                        (datetime.now().isoformat(timespec="seconds"),))
         return {"added": added, "events": events, "checked": sum(p.startswith("packages/") for p in there), "skipped": [f"{p}: {why}" for p, why in sorted(trouble.items())]}
+
+    def _read_lists(self, db, library: Path, seen: dict, trouble: dict) -> None:
+        """The lists of results signed later, before the results: a result this PC holds with another hash than a new
+        list's is read again."""
+        for f in sorted(library.glob(f"{signed_later.FOLDER}/*.json")):
+            rel = f.relative_to(library).as_posix()
+            try:
+                st = f.stat()
+                if seen.get(rel) == (st.st_size, st.st_mtime):
+                    continue
+                data = json.loads(f.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                trouble[rel] = "cannot be read"
+                continue
+            why = signed_later.wrong(data)
+            code = "" if why else signing.signer(f, data["hash"])
+            before = dict(db.execute("SELECT path, hash FROM listed WHERE list = ?", (rel,)))
+            if code in ("", signing.UNCHECKED, signing.WRONG):
+                why = why or {"": "not signed", signing.WRONG: signing.WRONG}.get(
+                    code, "this PC could not check its signature")
+            elif before and before != data["results"]:
+                why = "changed after this PC first read it"
+            if why:
+                trouble[rel] = why
+                continue
+            db.executemany("INSERT OR REPLACE INTO listed VALUES (?, ?, ?, ?, ?, ?)",
+                           [(rel, path, hash_, code, data.get("at"), json.dumps(data["pc"], ensure_ascii=False))
+                            for path, hash_ in data["results"].items()])
+            db.execute("INSERT OR REPLACE INTO seen VALUES (?, ?, ?)", (rel, st.st_size, st.st_mtime))
+            for path, text in db.execute("SELECT path, json FROM packages").fetchall():
+                if data["results"].get(path, json.loads(text)["hash"]) != json.loads(text)["hash"]:
+                    seen.pop(path, None)
+
+    def hashes(self) -> dict:
+        """{path: the hash of the result this PC holds}."""
+        with self._db() as db:
+            return {path: json.loads(text)["hash"] for path, text in db.execute("SELECT path, json FROM packages")}
+
+    def listed(self) -> dict:
+        """{path: (hash, code, time, pc)} of the results signed later; the first list that has it."""
+        with self._db() as db:
+            return {path: (hash_, code, at or "", json.loads(pc)) for path, hash_, code, at, pc in db.execute(
+                "SELECT path, hash, code, at, pc FROM listed ORDER BY list DESC")}
 
     def trouble(self) -> List[str]:
         """The library's files that are not as they were written, one line each."""
@@ -214,7 +269,7 @@ class LibraryIndex:
     def rebuild(self, library: Path) -> dict:
         """Forgets what was read and reads the whole folder again (the folder is the source)."""
         with self._db() as db:
-            for table in ("packages", "events", "names", "same", "signed", "seen", "trouble"):
+            for table in ("packages", "events", "names", "same", "signed", "listed", "seen", "trouble"):
                 db.execute(f"DELETE FROM {table}")
         return self.refresh(library)
 
@@ -243,7 +298,8 @@ class LibraryIndex:
 
     def results(self, include_deleted: bool = False, part: Optional[str] = None) -> List[dict]:
         gone, used, names = self.deleted(), self.used(), self.names()
-        query, args = "SELECT json, COALESCE(code, '') FROM packages LEFT JOIN signed USING (path)", []
+        query, args = "SELECT json, COALESCE(code, ''), path FROM packages LEFT JOIN signed USING (path)", []
+        listed = self.listed()
         own, approved = signing.own_code(self.path.parent), signing.known(self.path.parent)
         if part:
             query, args = query + " WHERE part = ?", [part]
@@ -261,10 +317,16 @@ class LibraryIndex:
             for key, same_as in db.execute("SELECT part_key, same_as FROM same ORDER BY path"):
                 same[one_build(key)] = one_build(same_as)         # a record in the library wins over the name; empty takes it back
             same = {k: v for k, v in same.items() if v}
-            for text, code in db.execute(query + " ORDER BY created_at", args):
+            for text, code, path in db.execute(query + " ORDER BY created_at", args):
                 pkg = json.loads(text)
                 pkg["signed_code"] = code
                 pkg["signed"] = signing.said(code, pkg["pc"].get("unit_id") or "", own, approved)
+                later = listed.get(path) if code in ("", signing.UNCHECKED) else None
+                if later and later[0] == pkg["hash"]:
+                    _, pkg["signed_code"], at, pkg["signed_by"] = later
+                    pkg["signed"] = signed_later.said(names.get(pkg["signed_by"].get("system_key"))
+                                                      or device_name(pkg["signed_by"]), at[:10], pkg["signed_code"],
+                                                      pkg["signed_by"]["unit_id"], own, approved)
                 if pkg["pc"].get("system_key"):
                     pkg["pc"]["system_key"] = one_build(pkg["pc"]["system_key"])
                 if pkg["attribution"].get("part") == "system":
