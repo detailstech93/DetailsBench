@@ -43,6 +43,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 from app.automation import awake
 from app.automation.diagnostics import write_snapshot
 from app.automation.journal import INTERRUPTED_ERROR
+from app.library.failures import TOO_LONG
 from app.automation.workload import RunContext, Workload, WorkloadResult
 from app.stats import AVERAGE_WITHIN
 
@@ -412,10 +413,10 @@ class AutomationRunner:
         self._drop_rest(schedule, position, item, skip=False)
         if keep is not None:
             schedule.insert(position + 1, keep)
-            self._store_skip(summary, item, nxt, f"Skipped after one counted run: {text[len(wl.display_name) + 2:]}")
+            self._store_skip(summary, item, nxt, f"{TOO_LONG[0]}{text[len(wl.display_name) + 2:]}")
             self.on_step(position + 1, len(schedule), f"{wl.display_name}: one counted run, the rest skipped")
             return False
-        self._store_skip(summary, item, nxt, f"Skipped: {text[len(wl.display_name) + 2:]}")
+        self._store_skip(summary, item, nxt, f"{TOO_LONG[1]}{text[len(wl.display_name) + 2:]}")
         self.on_step(position + 1, len(schedule), f"{wl.display_name}: skipped, its run was too long")
         return True
 

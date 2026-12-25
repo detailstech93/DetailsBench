@@ -161,6 +161,8 @@ def to_outbox(outbox: Path, packages: List[Mapping], runs_root: Optional[Path]) 
         session = packages[0]["session"]
         folder = session_folder(runs_root, session.get("id"), session.get("created_at"))
         for pkg in packages:
+            if pkg["attribution"].get("kind") == "failed":
+                continue
             path = Path(outbox) / relative_path(pkg)
             data = build(pkg, from_runs(folder, pkg["test"].get("run_as") or pkg["test"]["id"])) if folder and not path.exists() else None
             if data:

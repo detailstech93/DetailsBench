@@ -266,7 +266,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
     pkgs.sort(key=lambda p: p["test"].get("name") or p["test"]["id"])
     groups: Dict[tuple, List[Mapping]] = {}
     for p in pkgs:
-        if p["attribution"].get("kind") not in ("info", "stress"):
+        if p["attribution"].get("kind") not in ("info", "stress", "failed"):
             groups.setdefault((p["pc"]["unit_id"], p["test"]["id"], p["test"].get("fingerprint")), []).append(p)
     setups = {pid: s for g in groups.values() for pid, s in _setups(g).items()}
     out = []
@@ -286,11 +286,13 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
         public = blender_public.of(p)
         out.append({"package_id": p["package_id"], "test": p["test"].get("name") or p["test"]["id"],
                     "result": (r.get("text") or "-") if a.get("kind") == "info" else stress_text(p) if stress
+                    else f"Did not work: {r.get('why')}" if a.get("kind") == "failed"
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
-                    "accuracy": "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust")) if x),
+                    "accuracy": "" if a.get("kind") == "failed" else
+                    "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust")) if x),
                     "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),
-                    "options": games.options_text(p), "playable": games.playable(p), "public": public,
+                    "options": games.options_text(p), "left_out": r.get("left_out") or [], "playable": games.playable(p), "public": public,
                     "pc": pc_name(p, names, devices),
                     "date": (p["session"].get("created_at") or p.get("created_at") or "")[:16].replace("T", " "),
                     "notes": ", ".join(flags + ([blender_public.said(public)] if public else [])), "stress": stress,

@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (QComboBox, QCompleter, QDialog, QFrame, QGridLayo
                                QScrollArea, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget)
 
 from app.blender_public import HIGH, LOW, said as public_said
+from app.library import failures
 from app.library.compare import IDLE_POWER, with_word
 from app.stats import MIN_RUNS, average_margin, difference_text, interval_text
 from app.ui import look
@@ -183,6 +184,10 @@ class ResultDialog(QDialog):
             said = QLabel(words)
             said.setWordWrap(True)
             box.addWidget(said)
+            for why in r.get("left_out") or []:
+                line = _label(f"{why}.", "sub")
+                line.setWordWrap(True)
+                box.addWidget(line)
             tiles = QHBoxLayout()
             for step, v in r.get("tiles") or [(f"Run {n}", v) for n, v in enumerate(r.get("scores") or [], 1)]:
                 tile = look.mark(QFrame(), "tile")
@@ -579,7 +584,8 @@ class ResultsPage(QWidget):
 
     # ---- the library -------------------------------------------------------------------------------------------
     def _kept(self) -> list:
-        return [p for p in getattr(self.library, "results", []) if not p.get("deleted")]
+        return [p for p in getattr(self.library, "results", []) if not p.get("deleted")
+                and not failures.is_failure(p)]          # those have their own list on the device page
 
     def _results(self) -> list:
         """The library's results, each score of a test with several a line of its own (owner 2026-12-25)."""
@@ -758,6 +764,7 @@ class ResultsPage(QWidget):
         col.addSpacing(8)
         col.addLayout(head)
         self._rest_checks(col, part["key"])
+        self._did_not_work(col, part["key"])
         found = self._filtered(self._filters(col, [part["key"]]))
         tests = view.by_test(view.rows(found, part["key"], self._names()))
         if not tests:
@@ -795,7 +802,7 @@ class ResultsPage(QWidget):
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
                               "word": res.get("trust") or "", "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
-                              "tiles": res.get("tiles"), "runs": res.get("runs"),
+                              "left_out": r["left_out"], "tiles": res.get("tiles"), "runs": res.get("runs"),
                               "cv": res.get("cv_percent"), "average": bool(res.get("trust_rule"))})
             for w in (title, value):
                 w.setCursor(Qt.PointingHandCursor)
@@ -826,6 +833,25 @@ class ResultsPage(QWidget):
             grid.addWidget(value, n, 1)
             grid.addWidget(_label(f"middle of {r['checks']} checks, {r['low']:.1f} to {r['high']:.1f} W"
                                   if r["checks"] > 1 else "one check", "sub"), n, 2)
+        col.addWidget(card)
+
+    def _did_not_work(self, col, key: str):
+        """The tests that were tried here and gave no number, with why (owner 2026-12-25)."""
+        found = failures.on_device(self.library.results, key, self._names())
+        if not found:
+            return
+        card = look.mark(QFrame(), "card")
+        grid = QGridLayout(card)
+        grid.setContentsMargins(16, 8, 16, 8)
+        grid.setColumnStretch(0, 1)
+        title = QLabel("Did not work")
+        title.setStyleSheet("font-weight: bold;")
+        grid.addWidget(title, 0, 0)
+        for n, f in enumerate(found, 1):
+            grid.addWidget(_with_options(QLabel(f["test"]), f"{f['why'][:1].upper()}{f['why'][1:]}."), n, 0)
+            tried = f"tried {f['tried']} time{'s' if f['tried'] != 1 else ''}" if f["tried"] else "cannot run here"
+            grid.addWidget(_label(f"{f['os']} · {tried}", "sub"), n, 1)
+            grid.addWidget(_label(f["date"], "sub"), n, 2)
         col.addWidget(card)
 
     # ---- Compare -----------------------------------------------------------------------------------------------

@@ -24,7 +24,7 @@ from app.stats import CLOSE, MIN_RUNS, REAL, SMALLEST_PERCENT, difference, diffe
 LOWER_IS_BETTER = {"s", "sec", "seconds", "ms", "min", "minutes", "wh"}  # time to finish, energy used: less is better
 IDLE_POWER = "idle_power"                        # app/idle_power.py
 NO_WORD_KINDS = ("power", "efficiency")          # one number made from the runs: no run scores of its own
-SKIP_KINDS = {"info", "stress"}                                          # text and load checks: no score to line up
+SKIP_KINDS = {"info", "stress", "failed"}                                          # text and load checks: no score to line up
 SET_ASIDE = ("WSL", "virtual machine", "emulated")        # never in a ranking (owner, 2026-10-21)
 CHARGER = "charger"
 USUAL_RESULTS, USUAL_PCS = 5, 3          # fewer say too little about a test's usual spread

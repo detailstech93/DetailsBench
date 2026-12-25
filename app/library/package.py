@@ -3,6 +3,7 @@
 A package is a small JSON file written once and never edited: the PC (unit id, device, OS), the session, the test
 (id, version, unit, the settings it ran with), where it is filed (app/library/attribution.py), and the result: the
 mean of the measured runs (warm-ups, failed and cancelled runs left out, as in the reports), N, spread, min/max,
+or why the test did not work (app/library/failures.py),
 every measured score and the extra numbers' means. Its hash covers everything else, so a changed or cut file is
 seen. Built from the session export (app/export.py), so it says the same as the session's report.
 """
@@ -16,6 +17,7 @@ from datetime import datetime
 from typing import Callable, List, Mapping, Optional, Tuple
 
 from app import blender_public
+from app.library import failures
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
 from app.report_set import scores as each_score
@@ -158,7 +160,8 @@ def _each_score(export: Mapping) -> Tuple[Mapping, dict]:
     no overall score, so each is ranked by itself."""
     from app.pro.geekbench_ai import MODES, SCORES
     from app.stats import summarize_runs
-    names = [n for n in export.get("summaries") or {} if n in MODES]
+    scored = {r.get("benchmark_name") for r in export.get("runs") or [] if r.get("status") == "completed"}
+    names = [n for n in export.get("summaries") or {} if n in MODES and n in scored]     # failed: one line, not three
     if not names:
         return export, {}
     manifest = dict(export.get("manifest") or {})
@@ -204,10 +207,12 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         runs = runs_by_test.get(test_id, [])
         measured = [r for r in runs if not r.get("is_warmup") and r.get("status") == "completed"
                     and _finite(r.get("score")) and not r.get("is_test")]
-        if not measured:
+        dead = None if measured else failures.did_not_work(runs, session.get("created_at"))
+        group = (measured or runs or [{}])[0].get("benchmark_type") or ""
+        # a game's failed run is mostly its settings or its start, and its result is filed by those settings
+        if not measured and (not dead or group == "game"):
             left.append((test_id, "no measured run"))
             continue
-        group = measured[0].get("benchmark_type") or ""
         settings = _settings(manifest, test_id)
         minutes = next((m.get("mean") for name, m in ((export.get("metric_summaries") or {}).get(test_id) or {}).items()
                         if name == "stress_minutes"), None)
@@ -231,6 +236,11 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                          drive=settings.get("drive"), flags=flags_of(environment, manifest.get("conditions"),
                                                                      emulated, power(export, test_id)["source"]))
         attr["test_id"] = test_id
+        if dead:
+            part = system_part(hw)
+            if not attr["library"] and part and (group == "ai" or attr["why_not"].startswith("no ")):
+                attr.update(part, library=True, why_not=None)       # its part is not known: the device
+            attr.update(kind=failures.KIND, ranked=False)
         if not attr["library"]:
             left.append((test_id, attr["why_not"]))
             continue
@@ -266,7 +276,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             "pc": {"unit_id": hw["unit_id"], "device": hw.get("device"), "os": hw.get("os"),
                    "system_key": (system_part(hw) or {}).get("part_key"), "memory": memory_of(environment, hw)},
             "session": {k: session.get(k) for k in ("id", "name", "created_at")},
-            "test": {"id": test_id, "name": name, "group": group, "version": measured[0].get("benchmark_version"),
+            "test": {"id": test_id, "name": name, "group": group, "version": (measured or runs)[0].get("benchmark_version"),
                      "unit": unit, "settings": settings,
                      "fingerprint": fingerprint},
             "attribution": attr,
@@ -284,6 +294,10 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
                        "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2
         }
+        if dead:                                    # no number: in no ranking, average or comparison
+            pkg["result"] = {"mean": None, "runs": 0, "scores": [], "trust": "Did not work", **dead}
+        elif failures.left_out(runs):               # why it has fewer runs than it should
+            pkg["result"]["left_out"] = failures.left_out(runs)
         if test_id in source:                       # whose run folders hold its readings (app/library/readings.py)
             pkg["test"]["run_as"] = source[test_id]
         public = blender_public.kept(note)          # a Blender score's public results of its day
