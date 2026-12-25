@@ -167,7 +167,8 @@ def installable(entry: TestEntry, host=None, lms=None) -> bool:
 def state_text(entry: TestEntry) -> str:
     if not entry.compatible:
         return "✖ " + (entry.compatibility_reason or "not for this PC")
-    return STATE_TEXT.get(entry.state, entry.state)
+    lacks = getattr(entry.ref, "lacks", None) if entry.state == "unusable" else None
+    return f"⚠ {lacks}" if lacks else STATE_TEXT.get(entry.state, entry.state)
 
 
 SKIP_TIPS = {"test": "Ends only the test going on (the report says how far it got); the other tests go on.",
@@ -604,9 +605,8 @@ class TestsPage(QWidget):
                 item.setToolTip(1, e.compatibility_reason or e.state_reason or "")
                 item.setForeground(1, self.palette().text() if not e.compatible else
                                    _brush(STATE_COLOR.get(e.state, "#757575")))
-                # no tick before its install either (owner 2026-12-25: a ticked Geekbench AI looked like it would run
-                # with the others); its own Install button installs it
-                if not e.waits_for_typed_score() and (e.can_run() or self.can_install(e)):
+                # a typed-score test only runs alone, but can be ticked to install it with others (owner 2026-12-25)
+                if (e.can_run() and not e.waits_for_typed_score()) or self.can_install(e):
                     item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable | Qt.ItemIsSelectable)
                     item.setCheckState(0, Qt.Checked if e.id in keep else Qt.Unchecked)
                 else:

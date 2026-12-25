@@ -1488,9 +1488,9 @@ def test_fsr_frame_generation_offers_the_desktops_resolution_only(qapp, monkeypa
     assert box.preset().resolution == "1920x1080"
 
 
-def test_a_typed_score_test_not_installed_has_no_tick_and_is_not_counted(qapp, monkeypatch):
-    """Owner, 2026-12-25 (G2 Plus): Geekbench AI, not installed, could be ticked with others and "Run all 36 tests"
-    counted it, though a run of several leaves it out."""
+def test_a_typed_score_test_not_installed_can_be_ticked_but_is_not_counted(qapp, monkeypatch):
+    """Owner, 2026-12-25 (G2 Plus): "Run all 36 tests" counted Geekbench AI, though a run of several leaves it out; its
+    tick stays, to install it with others."""
     from types import SimpleNamespace
     from app.ui import tests_page
     monkeypatch.setattr(tests_page, "installable", lambda e, host: True)
@@ -1498,7 +1498,18 @@ def test_a_typed_score_test_not_installed_has_no_tick_and_is_not_counted(qapp, m
     ai = entry("geekbench_ai_cpu", state=MISSING, ref=SimpleNamespace(typed_score=True))
     page.set_entries([entry("sevenzip"), entry("fio", state=MISSING), ai])
     page.set_all(True)
-    assert page.selected_ids() == ["sevenzip", "fio"]
+    assert page.selected_ids() == ["sevenzip", "fio", "geekbench_ai_cpu"]
     page.set_all(False)
     assert page.run_btn.text() == "Run all 2 tests..."
     assert page.button_of(page.items["geekbench_ai_cpu"]).text() == "Install"
+
+
+def test_idle_power_without_a_plug_says_what_it_needs(qapp):
+    """Owner, 2026-12-25 (Olares One): "cannot run" read as a fault; a test that truly cannot run still says so."""
+    from types import SimpleNamespace
+    from app.idle_power import IdlePowerWorkload
+    from app.ui.tests_page import state_text
+    idle = IdlePowerWorkload(plugs=lambda: [], battery=lambda: SimpleNamespace(available=lambda: False))
+    assert state_text(entry("idle_power", state="unusable", ref=idle)) == "⚠ needs a smart plug"
+    assert state_text(entry("idle_power", ref=idle)) == "✔ installed"
+    assert state_text(entry("other", state="unusable", ref=SimpleNamespace())) == "⚠ cannot run"

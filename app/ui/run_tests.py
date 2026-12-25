@@ -1505,24 +1505,86 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
 RESULT_PAGE = re.compile(r"https://browser\.geekbench\.com/(?:v\d+/(?:cpu|gpu|compute)|ai/v\d+)/\d+(?![\w/?])")
 
 
-def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=None,
-                   after=None) -> Optional[List[str]]:
+def not_sure_enough(db, session_id: int, test_id: str) -> str:
+    """"Half Precision: average known only to ±7.0%" when the typed scores of a test need more runs, by the same rule
+    as the runs whose score the app reads (runner.least_sure); "" when they do not, or with fewer than 3 runs."""
+    from app.automation.cli_workload import WorkloadResult
+    from app.automation.runner import least_sure
+    from app.stats import AVERAGE_WITHIN
+    typed = [WorkloadResult(status="completed", score=r["score"], unit=r["unit"], metrics=db.get_result_metrics(r["id"]))
+             for r in db.get_runs(session_id, test_id, include_test=True)
+             if r["is_manual"] and r["status"] == "completed" and r["score"] is not None]
+    if not typed:
+        return ""
+    label, margin = least_sure(test_id, typed)
+    return f"{label + ': ' if label else ''}average known only to ±{margin:.1f}%" if margin > AVERAGE_WITHIN else ""
+
+
+def ask_more(window, name: str, why: str, nth: int) -> bool:
+    from app.stats import AVERAGE_WITHIN
+    from app.ui.automation_panel import EXTRA_RUNS
+    from app.ui.long_question import ask_buttons
+    return ask_buttons(window, "One more run?", f"{name}\n\n{why} (limit ±{AVERAGE_WITHIN:g}%).\n\n"
+                       f"One more run makes it surer (extra run {nth} of {EXTRA_RUNS}). You type its score after it. "
+                       "The PC is checked for 30 s first: do not use it until the run ends.",
+                       [("Run once more", True), ("Keep these scores", False)]) is True
+
+
+def run_more(window, entry: TestEntry, session_id: int, why: str, nth: int, opener, after, show) -> None:
+    """One more run of a typed-score test in its session; then its own score is typed. show(): opens the report as it
+    is, when the run did not start or left no page."""
+    panel, result = window.automation_panel, {}
+    rows = window.db.get_runs(session_id, entry.id, include_test=True)
+    run = max((r["run_index"] or 0) for r in rows if not r["is_warmup"]) + 1
+
+    def not_started():
+        panel.on_plan_finished = None
+        show()
+        if after is not None:
+            after(True)
+
+    def finished(sid: int, text: str):
+        done, total, _ = panel.step
+        result["final"] = (done, total, text.splitlines()[0])
+        stopped = bool(getattr(panel.last_summary, "stopped", False))
+        if stopped or typed_followup(window, entry, sid, opener, after=after, run=run, nth=nth, why=why,
+                                     earlier=show) is None:
+            show()
+            if after is not None:
+                after(stopped)
+    panel.on_plan_finished = finished
+    started = panel.run_once_more(session_id, entry.ref, run)
+    if not started and not panel.lhm.active():
+        not_started()
+        return
+    if not started:
+        panel.on_not_started = not_started
+    window.tests_page.watch(lambda: plan_state(panel, result), panel.emergency_stop)
+
+
+def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=None, after=None,
+                   run: Optional[int] = None, nth: int = 0, why: str = "",
+                   earlier=None) -> Optional[List[str]]:
     """A workload whose score is typed (Geekbench 6 on Linux): the result page of each run opens, then "Enter the
     scores..." stores one typed score per run in the same session, as manual entries next to the runs, and writes
-    the report again (with their average). The result pages, or None when the runs left none."""
+    the report again (with their average). The result pages, or None when the runs left none. While the average is
+    not sure enough, one more run is offered, twice at most (owner 2026-12-25); run, nth, why: that run's number, which
+    extra run it is and why it was added; earlier(): the report of the scores typed before it."""
     try:
         rows = window.db.get_runs(session_id, entry.id, include_test=True)
     except Exception:
         logger.exception("Could not read the run back")
         rows = []
-    run_of = {m: r.get("run_index") for r in rows if not r.get("is_warmup")
+    run_of = {m: r.get("run_index") for r in rows if not r.get("is_warmup") and run in (None, r.get("run_index"))
               for m in RESULT_PAGE.findall(" ".join(str(v) for v in dict(r).values() if v))}
     pages = list(run_of)
     if not pages:
         window.status_label.setText(f"{entry.name} left no result page to read its score from.")
         return None
+    from app.ui.automation_panel import EXTRA_RUNS
     for page in pages:
         window.tests_page.open_url(page)
+    more = {}                               # typed: the scores are in; why: one more run is needed
 
     def record():
         metric = getattr(entry.ref, "typed_metric", None)
@@ -1537,7 +1599,8 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
                     session_id, entry.id, getattr(entry.ref, "benchmark_type", "cpu"), score, values["unit"],
                     benchmark_version=entry.ref.version(), is_manual=True, status="completed", is_warmup=False,
                     run_index=run_of[pages[n]] or n + 1, note="; ".join(x for x in (
-                        values["note"], getattr(entry.ref, "typed_note", None), f"typed from {pages[n]}") if x))
+                        nth and f"Extra run: {why}, extra run {nth} of {EXTRA_RUNS}", values["note"],
+                        getattr(entry.ref, "typed_note", None), f"typed from {pages[n]}") if x))
                 extra = dict((values.get("metrics") or {}).get(n) or {}, **({main[0]: score} if main else {}))
                 if extra:
                     window.db.save_result_metrics(result_id, {k: (v, values["unit"]) for k, v in extra.items()})
@@ -1551,6 +1614,16 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
                                   getattr(getattr(window, "automation_panel", None), "output_root", None))
         except Exception:                   # the scores are in: a report without readings beats none
             logger.exception("Could not store the readings of the typed runs")
+        if nth < EXTRA_RUNS:
+            try:
+                more["why"] = not_sure_enough(window.db, session_id, entry.id)
+            except Exception:
+                logger.exception("Could not judge the typed scores")
+        more["typed"] = True
+        return None if more.get("why") else show()      # else once the question below is answered
+
+    def show():
+        """The scores into the library and the report, once no other run follows: written with all of them."""
         from app.library.sync import after_run
         after_run(window, session_id)       # typed after the run ended: sent again (GEEKOM s31, 2026-11-18)
         from app.ui import reports_folder
@@ -1558,12 +1631,22 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
         if folder is None:
             return None
         path = write_report(window.db, session_id, folder, only=entry.id, again=True)    # the run's report, again
-        window.status_label.setText(f"Score saved in session #{session_id}. Report: {path}")
         window.tests_page.offer_report(lambda: (opener or open_report)(path))
         (opener or open_report)(path)
         return path
+
+    def then(stopped: bool):
+        if more.get("why") and not stopped and ask_more(window, entry.name, more["why"], nth + 1):
+            when_free(window, lambda w: run_more(w, entry, session_id, more["why"], nth + 1, opener, after, show))
+            return
+        if more.get("why"):
+            show()
+        elif earlier is not None and not more.get("typed"):
+            earlier()                       # the extra run's score was not typed: the first ones stand
+        if after is not None:
+            after(stopped)
     window.tests_page.offer_record(f"{entry.name} finished: the score of each run is on the page that opened "
-                                   f"({len(pages)} page(s)). Enter them.", record, after)
+                                   f"({len(pages)} page(s)). Enter them.", record, then)
     return pages
 
 

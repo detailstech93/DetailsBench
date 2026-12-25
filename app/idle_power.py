@@ -96,6 +96,9 @@ class IdlePowerWorkload(Workload):
     def minutes(self) -> float:
         return MINUTES + SETTLE / 60
 
+    # owner 2026-12-25: said on the Tests screen instead of "cannot run": the test works, this PC only lacks the plug
+    lacks = "needs a smart plug"
+
     def availability(self) -> Tuple[bool, str]:
         if self.plugs() or self.on_charger() is not None:
             return True, "built in"

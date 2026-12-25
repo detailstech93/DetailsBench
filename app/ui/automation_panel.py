@@ -605,12 +605,55 @@ class AutomationPanel(QGroupBox):
         if warnings:
             details += "\n\nWARNING: " + "\n".join(warnings)
         text = with_details(self.short_question(info, workloads, warnings), details)
+        ready, now = self._rest_check(workloads, lambda: (confirm or self.confirm)(text))
+        if not ready:
+            return False
+        sid = self._create_session(workloads, profile, now)
+        self.last_session_id, self.last_summary = sid, None
+        self.plan_profile, self.plan_extra_runs = profile, extra_runs      # what a queued test gets (Queue next)
+        self._start_worker(sid, plan, profile.cooldown_seconds)
+        self.status_label.setText(f"Running in session #{sid} ({info['total_runs']} runs)...")
+        return True
+
+    def run_once_more(self, sid: int, wl, run_index: int, tools_ready: bool = False) -> bool:
+        """One more measured run of a test in its finished session (a typed score: its average is known only after
+        the runs), with the same sensors, password and rest check before it as the first ones."""
+        from app.library.readings import session_folder
+        if self.is_running() or self.lhm.busy() or self.db is None or not wl.availability()[0]:
+            return False
+        folder = session_folder(self.output_root, sid, (self.db.get_session(sid) or {}).get("created_at"))
+        if folder is None:                          # its readings must stand beside the other runs'
+            self.status_label.setText("The run folder of this session is gone; no run was added.")
+            return False
+        if self.telemetry_box.isChecked() and not tools_ready:
+            started = []
+
+            def go():
+                started.append(self.run_once_more(sid, wl, run_index, True))
+                callback, self.on_not_started = self.on_not_started, None
+                if callback is not None and not started[0]:
+                    callback()
+            self.lhm.ensure(go)
+            return bool(started and started[0])
+        if not self._rest_check([wl], lambda: True)[0]:
+            return False
+        plan = [PlanItem(wl, repetitions=run_index, warmup_runs=0, timeout_seconds=_spec_value(wl, "timeout_seconds"),
+                         retries=RETRIES)]
+        self.last_session_id, self.last_summary = sid, None
+        self.plan_profile = None                    # takes no queued tests, like a resumed plan
+        self._start_worker(sid, plan, 0, done={(wl.id, i, False) for i in range(1, run_index)},
+                           stamp=folder.name.split("_", 2)[2])
+        self.status_label.setText(f"Running in session #{sid} (one more run)...")
+        return True
+
+    def _rest_check(self, workloads, confirm: Callable[[], bool]) -> Tuple[bool, Optional[dict]]:
+        """The start question, what the run needs from the system, then the 30 s rest check: (go on, the conditions)."""
         from app.environment import conditions as pc_now
         # owner 2026-12-14: asked BEFORE the 30 s rest check; then it starts by itself when every check is OK, and
         # only a CHECK stops it with a simple window (check_dialog): one Yes, then nobody has to stay at the PC
         self.asking = True
         try:
-            confirmed = (confirm or self.confirm)(text)
+            confirmed = confirm()
             if confirmed:
                 self.ask_permissions(workloads)
             now = None
@@ -646,13 +689,8 @@ class AutomationPanel(QGroupBox):
             rested(self.window(), False)
             self._end_permissions()
             self.status_label.setText("Cancelled; nothing was run.")
-            return False
-        sid = self._create_session(workloads, profile, now)
-        self.last_session_id, self.last_summary = sid, None
-        self.plan_profile, self.plan_extra_runs = profile, extra_runs      # what a queued test gets (Queue next)
-        self._start_worker(sid, plan, profile.cooldown_seconds)
-        self.status_label.setText(f"Running in session #{sid} ({info['total_runs']} runs)...")
-        return True
+            return False, None
+        return True, now
 
     def can_queue(self) -> bool:
         """A plan started from this panel runs: tests can be queued into it (not a resumed one: its counts are
