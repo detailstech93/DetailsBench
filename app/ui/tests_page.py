@@ -553,7 +553,6 @@ class TestsPage(QWidget):
         self.tools_box.setVisible(not games)
         self.legend.setVisible(not games)
         self.games_info.setVisible(games)
-        self.hint.setVisible(not games)
         self.show_all.setText("Show games this PC cannot run" if games else "Show tests this PC cannot run")
         self.fill(set())
         self._summary()
@@ -839,6 +838,7 @@ class TestsPage(QWidget):
         every = len([e for e in self.section_entries() if e.can_run() or self.can_install(e)])
         kind = ("game" if self.section == "games" else "test") + ("" if every == 1 else "s")
         self.run_btn.setText(f"Run selected ({n})..." if n else f"Run all {every} {kind}...")
+        self.hint.setVisible(not n and self.section != "games")
         if self.section == "games":
             chosen = self.selected() or [e for e in self.section_entries() if e.can_run()]
             minutes = sum(e.expected_minutes or 0 for e in chosen)

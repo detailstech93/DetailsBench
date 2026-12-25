@@ -964,11 +964,11 @@ def test_one_run_button_runs_the_ticked_tests_or_all_of_them(qapp):
     ran, all_ = [], []
     page.run_requested.connect(ran.append)
     page.run_all_requested.connect(all_.append)
-    assert page.run_btn.text() == "Run all 2 tests..." and page.run_btn.isEnabled()
+    assert page.run_btn.text() == "Run all 2 tests..." and page.run_btn.isEnabled() and not page.hint.isHidden()
     page.run_btn.click()
     assert [e.id for e in all_[0]] == ["a", "b"] and ran == []
     page.set_checked("a")
-    assert page.run_btn.text() == "Run selected (1)..."
+    assert page.run_btn.text() == "Run selected (1)..." and page.hint.isHidden()    # "Nothing ticked" only then
     page.run_btn.click()
     assert [e.id for e in ran[0]] == ["a"] and len(all_) == 1
 
