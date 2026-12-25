@@ -171,18 +171,19 @@ class ResultDialog(QDialog):
                     box.addWidget(PublicBar(f["at"]))
                 text = public_said(f)
                 box.addWidget(_label(f"{text[0].upper()}{text[1:]}. Blender Open Data, {f['date']}.", "sub"))
-            words = plain_words(r.get("scores") or [], r.get("cv"))
+            words = plain_words(r.get("scores") or [], r.get("cv")) if r.get("scores") or not r.get("tiles") else \
+                f"It ran {r['runs']} times. Only the lowest and the highest run were kept."
             if r.get("warmups"):
                 words += f" {r['warmups']} warm-up run{'s' if r['warmups'] != 1 else ''} came first and "                          f"{'are' if r['warmups'] != 1 else 'is'} not counted."
             said = QLabel(words)
             said.setWordWrap(True)
             box.addWidget(said)
             tiles = QHBoxLayout()
-            for n, v in enumerate(r.get("scores") or [], 1):
+            for step, v in r.get("tiles") or [(f"Run {n}", v) for n, v in enumerate(r.get("scores") or [], 1)]:
                 tile = look.mark(QFrame(), "tile")
                 t = QVBoxLayout(tile)
                 t.setContentsMargins(10, 6, 10, 6)
-                t.addWidget(_label(f"Run {n}", "sub"))
+                t.addWidget(_label(step, "sub"))
                 num = QLabel(_number(v))
                 num.setStyleSheet("font-family: Consolas, monospace; font-weight: bold; font-size: 22px;")
                 t.addWidget(num)
@@ -572,8 +573,16 @@ class ResultsPage(QWidget):
         col.addStretch(1)
 
     # ---- the library -------------------------------------------------------------------------------------------
-    def _results(self) -> list:
+    def _kept(self) -> list:
         return [p for p in getattr(self.library, "results", []) if not p.get("deleted")]
+
+    def _results(self) -> list:
+        """The library's results, each score of a test with several a line of its own (owner 2026-12-25)."""
+        from app.library.scores import split
+        kept, before = self._kept(), getattr(self, "_split_of", None)
+        if before is None or len(before) != len(kept) or any(a is not b for a, b in zip(before, kept)):
+            self._split_of, self._split = kept, split(kept)
+        return self._split
 
     def _filtered(self, game: bool, every: bool = False) -> list:
         """The apps' results, or the games' that pass the games' filters. A game whose options were not recorded
@@ -656,7 +665,7 @@ class ResultsPage(QWidget):
 
     def _parts(self) -> dict:
         from app.library import view
-        return view.parts(self._results(), self._names())
+        return view.parts(self._kept(), self._names())       # counted as they are kept
 
     def _empty(self, col, text: str):
         col.addWidget(_label(text, "sub"))
@@ -781,6 +790,7 @@ class ResultsPage(QWidget):
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
                               "word": res.get("trust") or "", "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
+                              "tiles": res.get("tiles"), "runs": res.get("runs"),
                               "cv": res.get("cv_percent")})
             for w in (title, value):
                 w.setCursor(Qt.PointingHandCursor)

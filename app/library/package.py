@@ -18,6 +18,7 @@ from typing import Callable, List, Mapping, Optional, Tuple
 from app import blender_public
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
+from app.report_set import scores as each_score
 from app.trust import power, verdict
 
 FORMAT = "detailsbench.library.package"
@@ -170,7 +171,8 @@ def _each_score(export: Mapping) -> Tuple[Mapping, dict]:
         whole, of = metrics.pop(name, {}), [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
         for key, (suffix, label) in SCORES.items():
             one = f"{name}_{suffix}"
-            mine = [dict(r, benchmark_name=one, score=((r.get("metrics") or {}).get(key) or {}).get("value")) for r in of]
+            mine = [dict(r, benchmark_name=one, score=((r.get("metrics") or {}).get(key) or {}).get("value"),
+                         metrics={k: v for k, v in (r.get("metrics") or {}).items() if k not in SCORES}) for r in of]
             runs += mine
             summaries[one] = summarize_runs(mine)
             metrics[one] = {k: v for k, v in whole.items() if k not in SCORES}
@@ -250,7 +252,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             name = games.group_name(name, g)
             group_of = {"game": [g[k] for k in ("game", "build", "resolution", "level")],
                         "version": settings.get("version")}
-        stats = (summary or {}).get("stats") or {}
+        stats, judged = (summary or {}).get("stats") or {}, verdict(export, test_id)
         cv = stats.get("cv_percent")
         units = {r.get("unit") for r in measured}
         unit = units.pop() if len(units) == 1 else None
@@ -273,7 +275,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
             "result": {"mean": stats.get("mean"), "median": stats.get("median"), "min": stats.get("min"),
                        "max": stats.get("max"), "stdev": stats.get("stdev"), "cv_percent": cv,
                        "runs": len(measured), "accuracy": accuracy(len(measured), cv),
-                       "trust": verdict(export, test_id)["text"],
+                       "trust": judged["text"], "trust_reasons": judged["reasons"],
                        "power": power(export, test_id)["source"],          # battery / charger / mixed
                        "power_mode": power(export, test_id)["mode"],       # Balanced... / changed / None
                        "noisy": cv is not None and cv > NOISY_CV,
@@ -287,6 +289,9 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         public = blender_public.kept(note)          # a Blender score's public results of its day
         if public:
             pkg["result"]["public"] = public
+        each = {s["label"]: [v for _, v in s["values"]] for s in each_score(test_id, runs)[1:]}
+        if each:                                    # the other scores' runs: app/library/scores.py
+            pkg["result"]["each"] = each
         curves = work_curves(measured)
         if curves:
             pkg["result"]["work_per_second"] = curves
