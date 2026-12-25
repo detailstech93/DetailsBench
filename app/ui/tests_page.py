@@ -604,7 +604,9 @@ class TestsPage(QWidget):
                 item.setToolTip(1, e.compatibility_reason or e.state_reason or "")
                 item.setForeground(1, self.palette().text() if not e.compatible else
                                    _brush(STATE_COLOR.get(e.state, "#757575")))
-                if (e.can_run() and not e.waits_for_typed_score()) or self.can_install(e):
+                # no tick before its install either (owner 2026-12-25: a ticked Geekbench AI looked like it would run
+                # with the others); its own Install button installs it
+                if not e.waits_for_typed_score() and (e.can_run() or self.can_install(e)):
                     item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable | Qt.ItemIsSelectable)
                     item.setCheckState(0, Qt.Checked if e.id in keep else Qt.Unchecked)
                 else:
@@ -835,7 +837,8 @@ class TestsPage(QWidget):
         self.run_btn.setEnabled((n > 0 or bool(self.section_entries())) and not self.blocked())
         self.run_plan_btn.setEnabled(bool(self.entries) and not self.blocked())
         # owner 2026-12-16: with nothing ticked the name says how many it runs (Run all 5 games...)
-        every = len([e for e in self.section_entries() if e.can_run() or self.can_install(e)])
+        every = len([e for e in self.section_entries()
+                     if not e.waits_for_typed_score() and (e.can_run() or self.can_install(e))])
         kind = ("game" if self.section == "games" else "test") + ("" if every == 1 else "s")
         self.run_btn.setText(f"Run selected ({n})..." if n else f"Run all {every} {kind}...")
         self.hint.setVisible(not n and self.section != "games")

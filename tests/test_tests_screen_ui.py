@@ -1486,3 +1486,19 @@ def test_fsr_frame_generation_offers_the_desktops_resolution_only(qapp, monkeypa
     box.combos["upscaler"].setCurrentIndex(box.combos["upscaler"].findData("fsr"))
     assert [sizes.itemData(i) for i in range(sizes.count())] == ["1920x1080"]
     assert box.preset().resolution == "1920x1080"
+
+
+def test_a_typed_score_test_not_installed_has_no_tick_and_is_not_counted(qapp, monkeypatch):
+    """Owner, 2026-12-25 (G2 Plus): Geekbench AI, not installed, could be ticked with others and "Run all 36 tests"
+    counted it, though a run of several leaves it out."""
+    from types import SimpleNamespace
+    from app.ui import tests_page
+    monkeypatch.setattr(tests_page, "installable", lambda e, host: True)
+    page = TestsPage()
+    ai = entry("geekbench_ai_cpu", state=MISSING, ref=SimpleNamespace(typed_score=True))
+    page.set_entries([entry("sevenzip"), entry("fio", state=MISSING), ai])
+    page.set_all(True)
+    assert page.selected_ids() == ["sevenzip", "fio"]
+    page.set_all(False)
+    assert page.run_btn.text() == "Run all 2 tests..."
+    assert page.button_of(page.items["geekbench_ai_cpu"]).text() == "Install"
