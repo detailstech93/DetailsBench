@@ -2,7 +2,8 @@
 the worst first, with at most three short reasons.
 
 - Trusted: 3+ measured runs done, the average sure enough (uneven() below), no Run again, every rest-check row OK (a busy rest before the
-  runs is forgiven when the runs themselves were measured quiet), not slowed by heat.
+  runs is forgiven when the runs themselves were measured quiet), not slowed by heat (in a graphics test a hot CPU counts only when it
+  lowered the score: held_its_score() below).
 - Use with care: the average of any of its results is not sure enough; 1-2 runs; some runs failed; a rest-check row not OK; slowed by heat
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
   ask results to be reproducible); a typed score the app did not watch or that was typed once only; an emulated build; an AI test with MTP on; a game held by a frame
@@ -23,6 +24,7 @@ TYPED = "Typed by you"      # beside the verdict: where the numbers come from, n
 TWICE = "typed twice"       # in a run's note: its scores were typed twice and agreed
 # tests built to run once (fixed_counts (0, 1)): Cinebench averages its own passes over its ~10 min (owner 2026-10-19)
 ONE_RUN_BY_DESIGN = ("cinebench",)
+HEAT_FALL = 3.0            # %: a graphics score that fell more than this as the runs went on (3DMark's stress test passes at 97 %)
 HEAT_KEYS = {"cpu": ("tel_cpu_at_heat_limit_avg", "CPU"), "gpu": ("tel_gpu0_limit_heat_avg", "graphics card")}
 
 
@@ -115,6 +117,25 @@ def is_typed(done: List[Mapping]) -> bool:
     return any(r.get("is_manual") for r in done)
 
 
+def held_its_score(name: str, runs: List[Mapping], done: List[Mapping]) -> bool:
+    """Whether a graphics test's scores show that the hot CPU did not lower them (owner 2026-12-25): no run came out
+    more than HEAT_FALL % worse than an earlier one, the warm-up counted. Never said from under 3 counted runs, nor
+    where the graphics card's own heat was not read."""
+    from app.library.compare import lower_is_better
+    from app.report_set import scores
+    if len(done) < 3 or any(_value(r, HEAT_KEYS["gpu"][0]) is None for r in done):
+        return False
+    ran = sorted((r for r in runs if r.get("status") == "completed" and r.get("score") is not None),
+                 key=lambda r: (not r.get("is_warmup"), r.get("run_index") or 0))
+    lists = [(s["lower"], [v for _, v in s["values"]]) for s in scores(name, [dict(r, is_warmup=False) for r in ran])]
+    for lower, values in lists or [(lower_is_better(done[0].get("unit"), name), [r["score"] for r in ran])]:
+        for i, later in enumerate(values):
+            for earlier in values[:i]:
+                if earlier and 100 * ((later - earlier) if lower else (earlier - later)) / earlier > HEAT_FALL:
+                    return False
+    return True
+
+
 def typed_reasons(done: List[Mapping]) -> List[str]:
     """Why typed scores need care (owner 2026-12-25). A run the app watched like any other, whose scores were typed
     twice and agreed, is judged like any other; that they were typed is said beside the verdict."""
@@ -163,7 +184,8 @@ def verdict(export: Mapping, name: str) -> dict:
         reasons.append(f"{len(failed)} run(s) failed")
     for part in TEST_PARTS_SHOWN.get(kind, []):
         key, label = HEAT_KEYS.get(part, (None, None))
-        if key and any((_value(r, key) or 0) >= HEAT_SHARE for r in done):
+        if key and any((_value(r, key) or 0) >= HEAT_SHARE for r in done) and not (
+                kind == "gpu" and part == "cpu" and held_its_score(name, runs, done)):
             reasons.append(f"{label} slowed by heat")
     items = (((export.get("manifest") or {}).get("conditions") or {}).get("items")) or []
     # owner 2026-12-13: Firefox open in the rest check, closed from the warm-up on: the runs themselves were measured

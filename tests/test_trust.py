@@ -172,3 +172,24 @@ def test_the_runs_tile_shows_the_rule_its_session_was_judged_by():
     assert "±1.2%" in _spread_tile(0.5, 3, True) and "OK up to ±5%" in _spread_tile(0.5, 3, True)
     assert "over ±5%" in _spread_tile(7.2, 3, True) and "OK up to" not in _spread_tile(0.5, 2, True)
     assert "OK up to 3%" in _spread_tile(0.5, 3, False)
+
+
+def test_a_hot_cpu_counts_in_a_graphics_test_only_when_the_score_fell():
+    def said(scores, gpu=0.0, kind="gpu", unit="points"):
+        runs = [run(i, score=s, warm=i == 0, kind=kind, heat=0.9) for i, s in enumerate(scores)]
+        for r in runs:
+            r["unit"] = unit
+            if gpu is not None:
+                r["metrics"]["tel_gpu0_limit_heat_avg"] = {"value": gpu}
+        return verdict(export(runs), "t")["text"]
+    hot = "Use with care: CPU slowed by heat"
+    assert said([7300, 7309, 7304, 7306]) == "Trusted"                      # GMKtec G2 Plus vkmark, 2026-12-25
+    assert said([29.9, 32.0, 32.1, 32.2]) == "Trusted"                      # a slow warm-up is no fall
+    assert said([100, 96, 96, 96]) == hot                                   # even runs, all below the warm-up
+    assert said([100, 100, 99, 96.5]) == hot
+    assert said([10, 10, 10, 10.4], unit="s") == hot and said([10.4, 10, 10, 10], unit="s") == "Trusted"
+    assert said([100, 100, 100, 100], gpu=None) == hot                      # the card's own heat not read: as before
+    assert said([100, 100, 100, 100], gpu=0.2) == "Use with care: graphics card slowed by heat"
+    assert "CPU slowed by heat" in said([100, 100, 100])                    # 2 counted runs show nothing
+    assert said([100, 100, 100, 100], kind="cpu") == hot
+    assert "CPU slowed by heat" in said([100, 100, 100, 100], kind="ai")
