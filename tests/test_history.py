@@ -356,7 +356,34 @@ def test_a_changed_ai_engine_is_named(tmp_path):
     assert row["changes"] == ["AI engine 2.86.1 -> 2.90.0"] and row["compare"]["status"] != "not_comparable"
     from app.test_report import _before, _Test
     last = max(x["id"] for x in db.search_sessions())
-    assert "Changed since the last session: AI engine 2.86.1 -&gt; 2.90.0" in _before(_Test(build_session_export(db, last)))
+    assert "Changed since the last session:<br>AI engine 2.86.1 -&gt; 2.90.0" in _before(_Test(build_session_export(db, last)))
     assert ai("cuda12@2.90.0")[0]["changes"] == []
     assert ai("vulkan@2.90.0")[0]["changes"] == ["AI engine cuda12@2.90.0 -> vulkan@2.90.0"]
     assert ai(None)[0]["changes"] == []                    # not recorded: nothing is said
+
+
+def test_a_reports_own_table_names_what_changed_and_remote_desktop_is_no_change(tmp_path):
+    """Owner 2026-12-27: the driver, BIOS and RAM changes were only in the session's full report; and Remote Desktop's
+    adapter was named as a changed graphics card 14 times on the owner's PC."""
+    from app.test_report import _before, _Test
+    db = Database(str(tmp_path / "c.db"))
+    igpu, remote = {"name": "Intel(R) Graphics", "driver": "32.1"}, {"name": "Microsoft Remote Display Adapter", "driver": "10.0"}
+
+    def one(kind, bios, *gpus):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        db.create_result(sid, f"tool_{kind}", kind, 100.0, "pts", benchmark_version="1.0", run_index=1)
+        db.save_session_manifest(sid, manifest(dict(ENV, hardware={"unit_id": "u", "gpus": list(gpus),
+                                                                   "device": {"bios": bios}})))
+        time.sleep(1.05)
+        export = build_session_export(db, sid)
+        return (export["earlier"] or [{}])[0].get("changes"), _before(_Test(export))
+    rtx = {"name": "RTX 5090", "driver": "621.40"}
+    one("gpu", "1", igpu, rtx)
+    changes, page = one("gpu", "1", igpu, remote, rtx)
+    assert changes == [] and "Changed since" not in page
+    changes, page = one("gpu", "2", igpu, dict(rtx, driver="621.47"))
+    assert changes == ["RTX 5090 driver 621.40 -> 621.47", "BIOS 1 -> 2"]
+    assert "Changed since the last session:<br>RTX 5090 driver 621.40 -&gt; 621.47<br>BIOS 1 -&gt; 2<" in page
+    one("cpu", "2", rtx)                                    # a CPU test: the graphics driver is no reason, the BIOS is
+    page = one("cpu", "3", dict(rtx, driver="621.47"))[1]
+    assert "Changed since the last session:<br>BIOS 2 -&gt; 3<" in page

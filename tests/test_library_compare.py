@@ -457,3 +457,12 @@ def test_llama_benchy_with_other_settings_is_another_test():
     names = {r["test"] for r in view.rows([one, five, old], "a")}
     assert len(names) == 3 and any("tokens not recorded, depth 5, 10 at once" in n for n in names)
     assert view.ai_settings(pkg("a", "llama_benchy_qwen35_4b", 1.0)) == ""      # a fixed test: always the same
+
+
+def test_remote_desktop_is_no_other_setup():
+    """Owner 2026-12-27: Windows lists Remote Desktop's adapter as a card; its driver marked the result "another setup"."""
+    from app.library import view
+    a, b = _bc250(100, "2026-12-15T00:52:27", 14.8, 512, "7"), _bc250(101, "2026-12-16T14:38:12", 14.8, 512, "7")
+    a["run"] = {"gpu_drivers": ["NVIDIA RTX 621.47"]}
+    b["run"] = {"gpu_drivers": ["Microsoft Remote Display Adapter 10.0.26100.10068", "NVIDIA RTX 621.47"]}
+    assert all(r["in_comparisons"] is None and "setup changed" not in r["notes"] for r in view.rows([a, b], "cpu:bc250"))

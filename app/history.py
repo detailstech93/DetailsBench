@@ -60,11 +60,16 @@ def same_pc(a: Optional[Mapping], b: Optional[Mapping]) -> bool:
     return key is not None and key == pc_key(b)
 
 
+REMOTE_ADAPTER = "Microsoft Remote Display Adapter"
+# Windows lists it as a graphics card while Remote Desktop is used: no part of the PC, its coming and going is no
+# change of the graphics card or its driver (owner's PC, 14 times in 273 sessions, 2026-12-27)
+
+
 def _setup(manifest: Optional[Mapping]) -> Dict[str, Any]:
     """The parts and settings a score depends on, by name; None where not recorded."""
     env = (manifest or {}).get("environment") if isinstance(manifest, Mapping) else None
     hw = _hardware(manifest)
-    gpus = [g for g in hw.get("gpus") or [] if isinstance(g, Mapping)]
+    gpus = [g for g in hw.get("gpus") or [] if isinstance(g, Mapping) and g.get("name") != REMOTE_ADAPTER]
     ram = hw.get("ram") if isinstance(hw.get("ram"), Mapping) else {}
     modules = [m for m in ram.get("modules") or [] if isinstance(m, Mapping)]
     speeds = sorted({m.get("configured_mts") or m.get("speed_mts") for m in modules} - {None})
@@ -86,7 +91,7 @@ def _setup(manifest: Optional[Mapping]) -> Dict[str, Any]:
         "RAM speed": " + ".join(f"{v} MT/s" for v in speeds) or None,
         "RAM usable": f"{float(usable):g} GB" if isinstance(usable, (int, float)) else None,
         "graphics memory": joined(f"{g['vram_mb']} MB" for g in gpus if isinstance(g.get("vram_mb"), int)),
-        "GPU driver": joined(g.get("driver") for g in gpus),
+        **{f"{g.get('name') or 'GPU'} driver": g.get("driver") for g in gpus},     # only the changed one is named
         "Mesa": conditions.get("mesa"),
         "OS": joined((os_.get("name"), os_.get("version"), os_.get("build"))),
         "kernel": os_.get("kernel"),
@@ -98,7 +103,7 @@ def _setup(manifest: Optional[Mapping]) -> Dict[str, Any]:
 def setup_changes(before: Optional[Mapping], now: Optional[Mapping]) -> List[str]:
     """What changed between two sessions of the same PC, as "name old -> new"; only what both recorded."""
     a, b = _setup(before), _setup(now)
-    return [f"{k} {a[k]} -> {b[k]}" for k in a if a[k] is not None and b[k] is not None and a[k] != b[k]]
+    return [f"{k} {a[k]} -> {b[k]}" for k in a if a[k] is not None and b.get(k) is not None and a[k] != b[k]]
 
 
 def engine_change(before: List[Mapping], now: List[Mapping]) -> List[str]:

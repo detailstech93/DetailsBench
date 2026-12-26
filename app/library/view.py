@@ -5,6 +5,7 @@ import re
 from typing import Dict, List, Mapping, Optional
 
 from app import blender_public
+from app.history import REMOTE_ADAPTER
 from app.library import games
 from app.trust import HEAT_RULE, IDLE_RULE, TYPED
 
@@ -79,7 +80,7 @@ def setup(pkg: Mapping) -> Dict[str, Optional[str]]:
     gb = lambda v: f"{v:g} GB" if isinstance(v, (int, float)) else None
     return {"RAM installed": gb(mem.get("installed_gb")), "RAM usable": gb(mem.get("usable_gb")),
             "graphics memory": " + ".join(f"{v} MB" for v in mem.get("graphics_mb") or []) or None,
-            "GPU driver": "; ".join(run.get("gpu_drivers") or []) or None, "Mesa": run.get("mesa"),
+            "GPU driver": "; ".join(d for d in run.get("gpu_drivers") or [] if not d.startswith(REMOTE_ADAPTER)) or None, "Mesa": run.get("mesa"),
             "OS": " ".join(str(os_[k]) for k in ("name", "version") if os_.get(k)) or None,
             "kernel": os_.get("kernel"), "BIOS": (pc.get("device") or {}).get("bios"),
             "power plan": run.get("power_plan")}

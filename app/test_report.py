@@ -10,6 +10,7 @@ Games and stress tests keep app/report.py's report for now (their own step next)
 
 import base64
 import math
+import re
 import statistics
 from collections.abc import Mapping
 from datetime import datetime, timedelta, timezone
@@ -773,9 +774,13 @@ def _before(t: _Test) -> str:
     note = (f'<tr><td colspan="{wide}" class="sub">{of} up to {spread:.0f}%: compare with the range, '
             "not only the last one.</td></tr>") if len(earlier) > 1 and not blocked else ""
     note += f'<tr><td colspan="{wide}" class="sub">{left}</td></tr>' if left else ""
-    engine = [c for c in (t.earlier or {}).get("changes") or [] if str(c).startswith("AI engine")]
-    if engine and not blocked:          # a new engine alone can change the speed (owner 2026-12-27)
-        note += f'<tr><td colspan="{wide}" class="sub">Changed since the last session: {esc(engine[0])}</td></tr>'
+    # what else changed can be the reason of a difference (owner 2026-12-27); a graphics driver is none for a CPU
+    # or drive test
+    changes = [str(c) for c in (t.earlier or {}).get("changes") or []
+               if not (t.kind in ("cpu", "storage") and re.match(r"Mesa |.* driver .+ -> ", str(c)))]
+    if changes and not blocked:
+        note += (f'<tr><td colspan="{wide}" class="sub">Changed since the last session:<br>'
+                 + "<br>".join(esc(c) for c in changes) + "</td></tr>")
     facts = _compare_facts(t)
     state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""
     state = state.split(" (")[0]
