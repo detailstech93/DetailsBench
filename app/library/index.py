@@ -345,7 +345,7 @@ class LibraryIndex:
                 pkg["test"]["unit"] = canonical(pkg["test"].get("unit"))     # "pts" written before 2026-10-25
                 now = verdict_today(pkg)
                 if now:
-                    pkg["result"].update(trust=now, trust_reasons=[], trust_then=pkg["result"]["trust"])
+                    pkg["result"].update(trust=now, trust_reasons=now.partition(": ")[2].split("; ") if ": " in now else [], trust_then=pkg["result"]["trust"])
                 if include_deleted or not pkg["deleted"]:
                     out.append(pkg)
         return out

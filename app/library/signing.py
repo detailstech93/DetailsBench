@@ -19,6 +19,8 @@ import threading
 from pathlib import Path
 from typing import List, Mapping, Optional
 
+from app.library.files import put
+
 logger = logging.getLogger(__name__)
 
 KEY = "library_signing_key"         # in the data folder, with its .pub beside it
@@ -78,7 +80,7 @@ def write(result: Path, signature: str) -> None:
     result.parent.mkdir(parents=True, exist_ok=True)
     tmp = result.with_name(f".{result.name}.sig.{os.getpid()}.part")
     tmp.write_text(signature, encoding="ascii", newline="\n")
-    os.replace(tmp, signature_path(result))
+    put(tmp, signature_path(result))
 
 
 def signer(result: Path, text: str) -> str:

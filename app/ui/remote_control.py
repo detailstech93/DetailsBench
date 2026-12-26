@@ -393,7 +393,7 @@ def plan_tests(panel, db, running: bool, line=()) -> List[dict]:
                     "average": _score(sum(scores) / len(scores)) if scores else "",
                     "playable": _playable(db, wl.id, good)})
     for w in line:                              # each runs on its own after the run (a game, ...)
-        out.append({"id": w.entry.id, "name": w.entry.name, "state": "queued", "can_unqueue": True, "runs": 0,
+        out.append({"id": w.entry.id, "name": w.name, "state": "queued", "can_unqueue": True, "runs": 0,
                     "planned": 0, "warmups": 0, "failed": 0, "scores": [], "unit": "", "average": ""})
     return out
 

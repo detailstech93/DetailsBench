@@ -6,7 +6,7 @@ from typing import Dict, List, Mapping, Optional
 
 from app import blender_public
 from app.library import games
-from app.trust import HEAT_RULE, TYPED
+from app.trust import HEAT_RULE, IDLE_RULE, TYPED
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
          ("storage", "Storage"))
@@ -255,7 +255,7 @@ def rest_checks(results: List[Mapping], part_key: str) -> List[dict]:
 def then_said(result: Mapping) -> str:
     """The verdict of its day, where today's rule gives another one."""
     was = result.get("trust_then")
-    return f"when measured: {was} (rule changed {HEAT_RULE})" if was else ""
+    return f"when measured: {was} (rule changed {IDLE_RULE if was == 'Trusted' else HEAT_RULE})" if was else ""
 
 
 def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> List[dict]:

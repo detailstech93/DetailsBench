@@ -763,6 +763,7 @@ def test_queue_next_skip_in_line_and_the_shutdown_box_from_the_page(served):
 
 def test_the_page_shows_tests_queued_skipped_and_in_line():
     from app.ui.remote_control import plan_tests
+    from app.ui.run_tests import Waiting
 
     def item(wid, runs=1):
         return SimpleNamespace(workload=SimpleNamespace(id=wid, display_name=wid), repetitions=runs, warmup_runs=0)
@@ -770,8 +771,9 @@ def test_the_page_shows_tests_queued_skipped_and_in_line():
                              session_id=1)
     panel = SimpleNamespace(worker=SimpleNamespace(runner=runner), last_session_id=1, step=(1, 3, "a: run 1"))
     db = SimpleNamespace(get_session=lambda sid: {"results": []})
-    line = [SimpleNamespace(entry=SimpleNamespace(id="g", name="Game"))]
+    line = [Waiting(SimpleNamespace(id="g", name="Game"), SimpleNamespace(settings_name="Low"))]
     tests = plan_tests(panel, db, True, line)
+    assert tests[-1]["name"] == "Game (Low)"            # one game twice in line: told apart by its settings
     assert [(t["id"], t["state"], t["can_unqueue"]) for t in tests] == [
         ("a", "running", False), ("b", "waiting", True), ("c", "skipped", False), ("d", "waiting", True),
         ("g", "queued", True)]

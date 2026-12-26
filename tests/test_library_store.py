@@ -94,6 +94,30 @@ def test_library_folder(tmp_path):
         store.open_library(tmp_path)
 
 
+def test_a_share_that_refuses_a_rename_for_a_moment(tmp_path, monkeypatch):
+    """GNOME's share mount says "File exists" while another PC reads the old file (GMKtec s17, 2026-12-26)."""
+    from app.library import files
+    real, refused = files.os.replace, []
+
+    def replace(tmp, path):
+        if len(refused) < 2 and "lib" in str(path):
+            refused.append(FileExistsError(17, "File exists") if refused else PermissionError(13, "Access is denied"))
+            raise refused[-1]
+        real(tmp, path)
+    lib = tmp_path / "lib"
+    lib.mkdir()
+    store.open_library(lib, create=True)
+    store.to_outbox(tmp_path / "outbox", pk.build_packages(export())[0][:1])
+    monkeypatch.setattr(files.os, "replace", replace)
+    monkeypatch.setattr(files.time, "sleep", lambda s: None)
+    assert store.send(tmp_path / "outbox", lib) == (1, []) and len(refused) == 2
+    assert not list(lib.rglob("*.part"))
+    monkeypatch.setattr(files, "TRIES", 1)                     # it keeps refusing: said, never lost
+    refused.clear()
+    with pytest.raises(PermissionError):
+        files.put(tmp_path / "a", lib / "b")
+
+
 def test_outbox_then_library_then_index(tmp_path):
     outbox, lib = tmp_path / "outbox", tmp_path / "lib"
     lib.mkdir()

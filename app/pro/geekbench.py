@@ -66,12 +66,20 @@ WORKLOAD_ERROR = re.compile(r"ERROR:workload_driver\.cpp\(\d+\)\] (.+)")      # 
 # 7 stood still until its 1200 s were over. -54 is CL_INVALID_WORK_GROUP_SIZE: the same in every run
 STEP_ERROR = re.compile(r"ERROR:gpu_workload\.cpp\(\d+\)\] (cl\w+)\(.* returned (-\d+)")
 STEP_ERROR_WAIT = 60.0          # seconds Geekbench gets to end by itself after it
+# Raspberry Pi 5 (owner, 2026-12-26): Geekbench 6 OpenCL needs 12 min for its first two parts there, the card busy all
+# the time, and a limit of 20 minutes ended every run. So a GPU run ends when no new part starts for an hour
+PART_WAIT = 3600.0
+# Raspberry Pi 5, Vulkan (owner, 2026-12-26): "failed to find suitable memory type" in Background Blur, 3 of 3 runs. Mesa's
+# driver there has one memory type and it is not HOST_CACHED (vulkaninfo; the same gap broke VulkanMemoryAllocator, its
+# issue 362). The library said "no GPU Score line ... it needs the internet"
+INTERNAL_ERROR = re.compile(r"^\s*Internal error message:\s*(.+?)[.\s]*$", re.M)
 RUNNING = re.compile(r"^\s*Running (.+?)\s*$", re.M)
 RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
 PLATFORM = re.compile(r"^\s*Platform Name\s+(.+?)\s*$", re.M)
 DRIVER_VERSION = re.compile(r"^\s*Device Driver Version\s+(.+?)\s*$", re.M)
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
-ROW = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*$")
+# "| 0 | 0 | name |"; Geekbench 6.4.0 prints "0 0 name" (owner's Olares One, 2026-12-26: "lists no OpenCL device")
+ROW = re.compile(r"^\|?\s*(\d+)[\s|]+(\d+)[\s|]+(.+?)\s*\|?$")
 WARNING = ("Geekbench 7's free version uploads every result to the Geekbench Browser (browser.geekbench.com) and needs "
            "the internet.")
 
@@ -306,7 +314,7 @@ class GeekbenchWorkload(Workload):
         self.title, self.options, self.expected = MODES[test_id]
         self.gpu = self.options[0] == "--gpu"
         self.benchmark_type = "gpu" if self.gpu else "cpu"
-        self.timeout_seconds = 1200 if self.gpu else 1800
+        self.timeout_seconds = 6 * 3600 if self.gpu else 1800
         self.display_name = f"Geekbench {self.major} ({self.title})"
         self.warning = warning_for(self.major)
         # Geekbench 7: real runs of all four here, 2026-10-20 (CUDA: 350115 points, RTX 5090); Geekbench 6: not yet
@@ -405,11 +413,17 @@ class GeekbenchWorkload(Workload):
         return None, f"Geekbench lists no {self.options[1]} device on this PC"
 
     @staticmethod
-    def _stuck(err: Path) -> Callable[[], bool]:
-        """True once Geekbench wrote an OpenCL error and did not end within STEP_ERROR_WAIT."""
-        seen = []
+    def _stuck(out: Path, err: Path) -> Callable[[], bool]:
+        """True once Geekbench wrote an OpenCL error and did not end within STEP_ERROR_WAIT, or wrote nothing new for
+        PART_WAIT."""
+        seen, news = [], [0, time.monotonic()]
 
         def check() -> bool:
+            size = out.stat().st_size if out.is_file() else 0
+            if size != news[0]:
+                news[:] = size, time.monotonic()
+            if time.monotonic() - news[1] >= PART_WAIT:
+                return True
             if not seen:
                 try:
                     if STEP_ERROR.search(err.read_text(encoding="utf-8", errors="replace")):
@@ -436,7 +450,7 @@ class GeekbenchWorkload(Workload):
         try:
             outcome = run_process([*self._prefix(), *command], out, err, ctx.timeout_seconds or self.timeout_seconds, ctx.stop_event,
                                   cwd=str(Path(self.exe).parent), env=self._env,
-                                  give_up=self._stuck(err) if self.gpu else None)
+                                  give_up=self._stuck(out, err) if self.gpu else None)
         finally:
             self._started = None
             if self._prefix():
@@ -461,12 +475,22 @@ class GeekbenchWorkload(Workload):
             return WorkloadResult(status="invalid", error=("the graphics driver refused" if step[2] == "-54" else
                                   "the graphics driver failed") + f" a step of Geekbench{where} ({step[1]}: {code})"
                                   + ("; Geekbench did not go on and was closed" if outcome.gave_up else ""), **common)
+        if outcome.gave_up:
+            at = RUNNING.findall(text)
+            return WorkloadResult(status="timed_out", error="Geekbench stood still or is too slow here: no new part for "
+                                  f"{PART_WAIT / 60:g} min" + (f" after {at[-1]} began" if at else ""), **common)
         broken = WORKLOAD_ERROR.findall(hang)
         if broken:
             # BC-250, Rusticl in the Fedora 45 box (2026-12-15): 3 workloads "clBuildProgram() failed: Internal
             # compilation error" and Geekbench still printed a GPU Score (3238): a score without them is no result
             return WorkloadResult(status="invalid", error=f"{len(broken)} of Geekbench's GPU workloads failed in the "
                                   f"driver ({broken[0][:120]}); the score leaves them out", **common)
+        internal = INTERNAL_ERROR.search(hang + "\n" + text)
+        if internal:
+            memory = " (the graphics driver does not offer the kind of memory it asks for)" \
+                if "suitable memory type" in internal[1] else ""
+            return WorkloadResult(status="invalid", error=f"Geekbench stopped with an internal error: {internal[1]}{memory}",
+                                  **common)
         platform = (PLATFORM.findall(text) or [""])[-1]
         if self._plan and self._plan.driver in ("intel", "nvidia", "rocm") and "rusticl" in platform.lower():
             return WorkloadResult(status="invalid", error=f"Geekbench ran on Mesa's OpenCL, not on "

@@ -21,6 +21,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Dict, List, Mapping, Optional, Tuple
 
+from app.library.files import put
 from app.library.package import completes, content_hash, safe_name
 
 logger = logging.getLogger(__name__)
@@ -150,7 +151,7 @@ def _write_once(path: Path, data: Mapping) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.part")
     tmp.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
-    os.replace(tmp, path)
+    put(tmp, path)
 
 
 def to_outbox(outbox: Path, packages: List[Mapping], runs_root: Optional[Path]) -> int:

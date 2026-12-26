@@ -8,12 +8,14 @@ the worst first, with at most three short reasons.
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
   ask results to be reproducible); a typed score the app did not watch or that was typed once only; an emulated build; an AI test with MTP on; a game held by a frame
   limit (the score is the limit, not the PC).
+- Use with care, idle power only: the CPU was busy during a reading, whoever kept it busy, this app too (not_at_rest()).
 - Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
 - No result: no measured run completed.
 A power limit is information only (SPEC asks to disclose power management, it does not make a result invalid; the
 sustained limit is set by the PC's cooling). A stress test keeps its own verdict (steady at 97 %, as UL's 3DMark; NOT stable: a wrong answer).
 """
 
+import re
 import statistics
 from typing import List, Mapping
 
@@ -26,6 +28,7 @@ TWICE = "typed twice"       # in a run's note: its scores were typed twice and a
 ONE_RUN_BY_DESIGN = ("cinebench",)
 HEAT_FALL = 3.0            # %: a graphics score that fell more than this as the runs went on (3DMark's stress test passes at 97 %)
 HEAT_RULE = "2026-12-25"    # the day of that rule: a result from before it shows both verdicts
+IDLE_RULE = "2026-12-26"    # the day of not_at_rest()
 HEAT_KEYS = {"cpu": ("tel_cpu_at_heat_limit_avg", "CPU"), "gpu": ("tel_gpu0_limit_heat_avg", "graphics card")}
 
 
@@ -118,6 +121,17 @@ def is_typed(done: List[Mapping]) -> bool:
     return any(r.get("is_manual") for r in done)
 
 
+def not_at_rest(load, threads) -> str:
+    """Why an idle power result is not the PC at rest, or "": the CPU's whole load, this app's own share in it (G2 Plus,
+    2026-12-25: 9% busy, 2.6% of it other programs, "Trusted"). The limit is report_set.BUSY_PERCENT, and at most half
+    a thread, as 5% of 24 threads is a whole core at work; never under 2%: a quiet Windows keeps 0.3-1.7% busy."""
+    from app.report_set import BUSY_PERCENT
+    if not isinstance(load, (int, float)):
+        return ""
+    limit = min(BUSY_PERCENT, max(2.0, 50.0 / threads)) if threads else BUSY_PERCENT
+    return f"the CPU was {load:.0f}% busy, not at rest" if load > limit else ""
+
+
 def held_its_score(name: str, runs: List[Mapping], done: List[Mapping]) -> bool:
     """Whether a graphics test's scores show that the hot CPU did not lower them (owner 2026-12-25): no run came out
     more than HEAT_FALL % worse than an earlier one, the warm-up counted. Never said from under 3 counted runs, nor
@@ -140,13 +154,19 @@ def fell(values: List[float], lower: bool) -> bool:
 
 
 def verdict_today(pkg: Mapping) -> str:
-    """"Trusted" for a library result whose stored verdict had one reason only, the hot CPU in a graphics test, and whose
+    """Idle power: "Use with care" when its own numbers show a busy CPU (the rule of IDLE_RULE). Then
+    "Trusted" for a library result whose stored verdict had one reason only, the hot CPU in a graphics test, and whose
     own numbers show that the score held (the rule of HEAT_RULE); "" where the stored verdict stands. Worked out at
     each reading and never written: the file keeps the verdict of its day (owner 2026-12-26; MHRA data integrity 6.13:
     a change never overwrites the first record). The file has no warm-up: it goes by the counted runs."""
     from app.library.compare import lower_is_better
     r, test = pkg.get("result") or {}, pkg.get("test") or {}
     values = r.get("scores") or []
+    if test.get("group") == "idle" and r.get("trust") == "Trusted":
+        cpu = next((re.search(r":\d+c(\d+)t$", str(p.get("part_key"))) for p in
+                    (pkg.get("attribution") or {}).get("linked") or [] if p.get("part") == "cpu"), None)
+        why = not_at_rest(((r.get("metrics") or {}).get("tel_cpu_load_avg") or {}).get("max"), int(cpu[1]) if cpu else None)
+        return f"Use with care: {why}" if why else ""
     heat = (r.get("metrics") or {}).get(HEAT_KEYS["gpu"][0]) or {}
     if test.get("group") != "gpu" or r.get("trust") != "Use with care: CPU slowed by heat" or r.get("each") \
             or len(values) < 3 or len(values) != r.get("runs") or heat.get("count") != len(values) \
@@ -194,6 +214,10 @@ def verdict(export: Mapping, name: str) -> dict:
         reasons += [f"{s['label']}: {why}" for s in several for why in [uneven(s["cv"], len(s["values"]), average)] if why]
     elif uneven(cv, len(done), average):
         reasons.append(uneven(cv, len(done), average))
+    if kind == "idle":
+        hw = ((export.get("manifest") or {}).get("environment") or {}).get("hardware") or {}
+        why = not_at_rest(max((_value(r, "tel_cpu_load_avg") or 0 for r in done)), (hw.get("cpu") or {}).get("threads"))
+        reasons += [why] if why else []
     if len(done) < 3 and not name.startswith(ONE_RUN_BY_DESIGN):
         reasons.append(f"{len(done)} run{'s' if len(done) > 1 else ''} only")
     # a run stopped with Stop is no failure (owner 2026-12-15, BC-250: the second extra run, stopped, read "1 run failed")
