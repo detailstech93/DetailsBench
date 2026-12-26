@@ -151,7 +151,10 @@ class LongQuestion(QDialog):
 def ask_buttons(parent, title: str, text: str, buttons: Sequence[Tuple[str, object]], default: int = 0,
                 cards: Optional[Sequence[Card]] = None):
     """The value of the button pressed; None when the dialog is closed. Each card's `ticked` holds its answer."""
-    dialog = LongQuestion(parent, title, text, buttons, default, cards)
+    # over the window that is open now, and modal before it is shown: it opened under the Remote window, which kept
+    # every click (Olares, 2026-12-26)
+    dialog = LongQuestion(QApplication.activeModalWidget() or parent, title, text, buttons, default, cards)
+    dialog.setModal(True)
     dialog.show()
     dialog.raise_()
     dialog.activateWindow()          # in front even when another program had the front (LibreHardwareMonitor)

@@ -26,6 +26,31 @@ def test_a_long_question_fits_the_screen_and_its_buttons_answer(qapp):
     assert short.value is None
 
 
+def test_a_question_asked_while_a_window_is_open_comes_over_it(qapp):
+    # Olares, 2026-12-26: the sensors' question opened under the Remote window and could not be clicked
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QDialog, QWidget
+    from app.ui.long_question import ask_yes_no
+    main = QWidget()
+    main.show()
+    remote = QDialog(main)
+    seen, answers = [], []
+
+    def look():
+        question = next(w for w in qapp.topLevelWidgets() if isinstance(w, LongQuestion) and w.isVisible())
+        seen.append((question.parentWidget() is remote, qapp.activeModalWidget() is question))
+        question._pick(True)
+
+    def ask():
+        QTimer.singleShot(50, look)
+        answers.append(ask_yes_no(main, "Start it?", "Start it?"))
+        remote.accept()
+    QTimer.singleShot(0, ask)
+    remote.exec()
+    main.close()
+    assert seen == [(True, True)] and answers == [True]
+
+
 def test_the_run_dialog_is_short_and_the_list_opens_on_a_click(qapp):
     """Owner 2026-12-24 (GMKtec): 26 names and a long time line stood before the settings."""
     entries = [TestEntry(id=f"t{i}", name=f"Test {i}", group="cpu" if i < 2 else "gpu", mode="automatic",
