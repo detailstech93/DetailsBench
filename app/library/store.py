@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import List, Mapping, Optional, Tuple
 
 from app.library import signing
+from app.library.files import put
 from app.library.package import check, completes, safe_name
 
 LIBRARY_FILE = "library.json"
@@ -40,7 +41,7 @@ def _write_once(path: Path, data: Mapping) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.part")
     tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(tmp, path)
+    put(tmp, path)
 
 
 def _read(path: Path) -> Optional[dict]:
