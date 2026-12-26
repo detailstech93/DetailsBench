@@ -2,6 +2,7 @@
 to remote mode, and no administrator warnings on the remote page while the app runs as administrator."""
 
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -234,3 +235,36 @@ def test_a_restart_asked_from_the_remote_button_opens_the_remote_window_again():
     w = _window()
     admin_restart.remote_window_after_restart(w)
     assert w.pages == ["tests"] and w.dialogs == 1
+
+
+@pytest.mark.parametrize("way", ["administrator", "update"])
+def test_the_app_started_again_is_not_ended_by_the_old_window_closing(way, monkeypatch):
+    """Olares, 2026-12-26: Remote > Restart as administrator closed the app and it never came back. The old window
+    ended every program it had started, the new app among them."""
+    import subprocess
+    from app.ui import update_ui
+    from app.ui.main_window import end_downloads
+    popen, code, children = subprocess.Popen, [sys.executable, "-c", "import time; time.sleep(60)"], []
+
+    def start(*a, **k):
+        children.append(popen(code))
+        return children[-1]
+    w = _window()
+    w.close = lambda: end_downloads(w)
+    children.append(popen(code))                        # another program of the app: still ended
+    try:
+        time.sleep(2.5)
+        if way == "administrator":
+            assert admin_restart.restart(w, ask=lambda *a: True, relaunch=lambda remote_on: start() and None)
+        else:
+            from PySide6.QtWidgets import QApplication
+            monkeypatch.setattr(update_ui.subprocess, "Popen", start)
+            monkeypatch.setattr(QApplication, "instance", lambda: SimpleNamespace(quit=w.close))
+            update_ui.UpdateFlow._relaunch(SimpleNamespace(window=w))
+        other, new = children
+        assert other.wait(timeout=15) is not None and new.poll() is None
+    finally:
+        for child in children:
+            if child.poll() is None:
+                child.kill()
+            child.wait(timeout=15)

@@ -2,6 +2,7 @@
 
 import logging
 import sys
+import time
 from typing import Callable, List, Optional, Sequence
 
 from PySide6.QtCore import QTimer
@@ -66,6 +67,7 @@ def restart(window, ask: Callable = ask, relaunch: Callable = elevation.relaunch
     extra = {"install_ids": list(install_ids)} if install_ids else {}
     if open_remote:
         extra["open_remote"] = True
+    before = time.time()
     why = relaunch(remote_on, **extra)
     if why is not None:
         if remote_on:
@@ -76,6 +78,7 @@ def restart(window, ask: Callable = ask, relaunch: Callable = elevation.relaunch
              + ("\n\nRemote mode is on again with a new code." if remote_on else ""))
         return False
     logger.info("Restarting as administrator (remote mode %s)", "on" if remote_on else "off")
+    window.started_again = elevation.started_since(before)
     window.close()
     return True
 

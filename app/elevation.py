@@ -64,6 +64,20 @@ def relaunch_elevated(remote_on: bool = False, startfile: Optional[Callable] = N
     return None
 
 
+def started_since(before: float) -> List[int]:
+    """Our children that run this app's program since then: the app started again. Windows gives no pid for it, and
+    closing ends our other children (Olares, 2026-12-26: the new one was ended too, the app never came back)."""
+    import psutil
+    found = []
+    for child in psutil.Process().children():
+        try:
+            if child.name().lower() == Path(sys.executable).name.lower() and child.create_time() >= before - 1:
+                found.append(child.pid)
+        except psutil.Error:
+            pass
+    return found
+
+
 def remote_on_requested(argv: Optional[List[str]] = None) -> bool:
     return REMOTE_ON_FLAG in (sys.argv if argv is None else argv)[1:]
 

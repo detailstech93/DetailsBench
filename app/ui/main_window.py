@@ -339,7 +339,8 @@ def end_downloads(window, wait: float = 5.0) -> None:
     deadline = time.monotonic() + (wait if stopped else 0)
     try:
         me = psutil.Process()
-        ours = lambda: [c for c in me.children() if not kept_at_close(c)]
+        again = getattr(window, "started_again", ())        # the app itself, started again (administrator, update)
+        ours = lambda: [c for c in me.children() if c.pid not in again and not kept_at_close(c)]
         while ours() and time.monotonic() < deadline:
             time.sleep(0.2)                 # the download's own Stop ends it first
         for child in ours():

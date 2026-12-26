@@ -219,5 +219,6 @@ class UpdateFlow(QObject):
 
     def _relaunch(self):
         from PySide6.QtWidgets import QApplication
-        subprocess.Popen(updater.restart_command(), cwd=str(updater.ROOT))
+        # quit() closes the window, and closing ends the app's children: not this one
+        self.window.started_again = [subprocess.Popen(updater.restart_command(), cwd=str(updater.ROOT)).pid]
         QApplication.instance().quit()
