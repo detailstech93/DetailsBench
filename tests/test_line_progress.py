@@ -245,3 +245,12 @@ def test_the_phone_shows_the_next_game_from_the_start(qapp, tmp_path, resting):
     finally:
         w.run_line = []
         w.close()
+
+
+def test_the_phone_does_not_wait_for_ever_for_an_answer():
+    """2026-12-27: a phone just awake asked into a network not back yet: no answer and no error, so the old picture
+    stood there with no word. Only the state has the limit: a start or a list of models may take longer."""
+    from app.remote.page import PAGE
+    call = PAGE.split("async function call(")[1].split("\n}")[0]
+    assert "stop.abort(), ms" in call and "opt.signal = stop.signal" in call
+    assert 'call("/api/state", undefined, 4000)' in PAGE and PAGE.count("undefined, 4000)") == 1

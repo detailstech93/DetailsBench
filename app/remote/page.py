@@ -223,12 +223,15 @@ const $ = (id) => document.getElementById(id);
 let running = false, timer = null, shownReport = "", knownReport = null, wasRunning = null, lastState = {};
 let picked = false, testsKey = null;    // picked: the owner chose an older report in the list
 
-async function call(path, body) {
+async function call(path, body, ms) {
   const opt = { headers: { "X-Code": code }, credentials: "same-origin" };
   if (body !== undefined) {
     opt.method = "POST"; opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body);
   }
-  const r = await fetch(path, opt);
+  const stop = ms ? new AbortController() : null;
+  const limit = ms ? setTimeout(() => stop.abort(), ms) : null;
+  if (stop) opt.signal = stop.signal;
+  const r = await fetch(path, opt).finally(() => clearTimeout(limit));
   if (r.status === 401) {
     const d = await r.json().catch(() => ({}));
     logout(d.error || "wrong code", d.wait);
@@ -966,7 +969,8 @@ async function refresh() {
   polls += 1;
   if (polls % 15 === 0 && !running && !asking) reloadInfo();   // every 30 s: a scan may have found new tests
   try {
-    showState(await (await call("/api/state")).json());
+    // 4 s, then it says so and asks again: a phone just awake sends into a network not back yet (2026-12-27)
+    showState(await (await call("/api/state", undefined, 4000)).json());
     missed = 0;
     seenAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   } catch (e) {
