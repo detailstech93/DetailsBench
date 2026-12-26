@@ -72,7 +72,6 @@ button:disabled { opacity:.45; cursor:default; }
 .ptest .count { font-size:13px; color:var(--muted); white-space:nowrap; }
 .tabs button.on { background:var(--amber); border-color:var(--amber); color:#111111; font-weight:600; }
 .tabs button { flex:1; }
-#gameBox .grid { grid-template-columns:repeat(2, 1fr); }
 .group { margin-top:12px; font-weight:700; font-size:13px; text-transform:uppercase; letter-spacing:.04em;
   color:var(--muted); }
 .item { padding:8px 0; border-bottom:1px solid var(--line); }
@@ -97,14 +96,17 @@ details summary { cursor:pointer; font-weight:600; }
 .preset .pchange { grid-column:2; grid-row:1 / 3; color:var(--amber); font-size:14px; }
 .preset[open] .pchange::after { content:" ▴"; } .preset:not([open]) .pchange::after { content:" ▾"; }
 .preset[open] summary { margin-bottom:10px; }
-.gset { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-.gset span { overflow-wrap:anywhere; } .gset + .gset { margin-top:8px; } .gset .act { margin:0; flex:none; }
+/* a game's own settings in its card, as on the PC's Games screen (owner 2026-12-26) */
+.item .preset { margin:8px 0 0; } .item .preset .grid { grid-template-columns:repeat(2, 1fr); }
+.gadd { margin-top:10px; width:100%; }
+.gset { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-top:8px; }
+.gset span { overflow-wrap:anywhere; } .gset button { padding:7px 14px; font-size:14px; flex:none; }
 .error { color:var(--stop); }
 .ok { color:var(--accent); }
 iframe { width:100%; height:70vh; border:1px solid var(--line); border-radius:8px; background:#fff; margin-top:10px; }
 a { color:var(--steel); }
 input[type=checkbox] { accent-color:var(--amber); }
-.sticky { position:sticky; bottom:0; background:var(--card); padding-top:10px; }
+.sticky { position:sticky; bottom:0; background:var(--card); padding:10px 0; }   /* only Start: the list keeps the screen */
 .act { margin-top:6px; padding:7px 14px; font-size:14px; }
 #ask { position:fixed; inset:0; background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center;
   padding:16px; z-index:10; }
@@ -185,16 +187,11 @@ input[type=checkbox] { accent-color:var(--amber); }
 
   <section>
     <div class="row tabs"><button id="secTests" class="on">Tests</button><button id="secGames">Games</button></div>
-    <p class="muted">Tests and games never run together. Greyed ones need someone at the PC and start there, unless
-    they have an Install or Accept license button; an orange note means someone must answer a Windows prompt on the
-    PC.</p>
-    <div class="row"><button id="all">Select all</button><button id="none">Select none</button>
-      <button id="installMany" class="hidden">Install several</button>
-      <span id="picked" class="muted"></span></div>
-    <p id="busyNote" class="muted hidden">Something is running on the PC (a test, an install or a scan): the
-      buttons come back when it ends.</p>
-    <div id="tests"></div>
-    <div class="sticky">
+    <p id="testsNote" class="muted">Tests and games never run together. Greyed ones need someone at the PC and start
+    there, unless they have an Install or Accept license button; an orange note means someone must answer a Windows
+    prompt on the PC.</p>
+    <details id="runsBox" class="preset" style="margin:12px 0"><summary><span class="ph">Runs</span>
+      <span id="runsText" class="psum"></span><span class="pchange">Change</span></summary>
       <div class="grid">
         <div><label for="rep">Measured runs</label><input id="rep" type="number" min="1" max="50"></div>
         <div><label for="warm">Warm-up runs</label><input id="warm" type="number" min="0" max="10"></div>
@@ -202,29 +199,15 @@ input[type=checkbox] { accent-color:var(--amber); }
         <div id="stressBox"><label for="stressMin">Stress test (min)</label><select id="stressMin">
           <option>1</option><option>5</option><option selected>10</option><option>20</option><option>30</option><option>60</option></select></div>
       </div>
-      <div id="gameBox" class="hidden">
-        <!-- folded to one line: the settings took most of the phone's screen (owner 2026-12-11) -->
-        <details id="gPreset" class="preset"><summary><span class="ph">Game preset</span>
-          <span id="gSummary" class="psum"></span><span class="pchange">Change</span></summary>
-        <label class="test"><input id="gSame" type="checkbox" checked><span>One preset for every game</span></label>
-        <div id="gWhichBox" class="hidden"><label for="gWhich" class="muted">Preset of</label><select id="gWhich"></select></div>
-        <div class="grid">
-          <div><label for="gMode">Mode</label><select id="gMode"></select></div>
-          <div id="gUpBox"><label for="gUp">Upscaler</label><select id="gUp"></select></div>
-          <div id="gUpModeBox"><label for="gUpMode">Upscaler mode</label><select id="gUpMode"></select></div>
-          <div id="gFgBox"><label for="gFg">Frame generation</label><select id="gFg"></select></div>
-          <div id="gQualBox"><label for="gQual">Quality</label><select id="gQual"></select></div>
-          <div id="gResBox"><label for="gRes">Resolution</label><select id="gRes"></select></div>
-          <div id="gRtBox"><label for="gRt">Ray tracing</label><select id="gRt"></select></div>
-        </div>
-        <div id="gSetsBox"><button id="gAdd" class="act">+ Add these settings to the line</button></div>
-        <p id="gCard" class="muted"></p>
-        </details>
-        <div id="gSets"></div>
-      </div>
-      <p id="note" class="muted"></p>
-      <button id="start" class="go" style="width:100%">Start</button>
-    </div>
+      <p id="note" class="muted" style="margin-bottom:0"></p>
+    </details>
+    <div class="row"><button id="all">Select all</button><button id="none">Select none</button>
+      <button id="installMany" class="hidden">Install several</button>
+      <span id="picked" class="muted"></span></div>
+    <p id="busyNote" class="muted hidden">Something is running on the PC (a test, an install or a scan): the
+      buttons come back when it ends.</p>
+    <div id="tests"></div>
+    <div class="sticky"><button id="start" class="go" style="width:100%">Start</button></div>
   </section>
 
   <section>
@@ -289,26 +272,33 @@ function el(tag, text, cls) {
   return e;
 }
 
-function countPicked() {
-  const n = startIds().length;
-  const runs = n + pickedSets().reduce((sum, g) => sum + g[2].length - 1, 0);
-  $("picked").textContent = n ? n + " selected" + (runs > n ? ", " + runs + " tests in line" : "") : "";
-  gameTargets();
+// the ticks of the section shown: the other section keeps its own, and they never start together
+function ticks() { return [...document.querySelectorAll('#tests [data-section="' + section + '"] input')]; }
+function startIds() { return ticks().filter((c) => c.checked).map((c) => c.value); }
+function countPicked() {        // what Start does is on the button itself
+  const ids = startIds(), n = ids.length, kind = (section === "games" ? "game" : "test") + (n === 1 ? "" : "s");
+  const plays = ids.reduce((sum, id) => sum + ((section === "games" && gSets[id]) || [0]).length, 0);
+  $("picked").textContent = n ? n + " selected" : "";
+  $("start").textContent = noStart ? "Start" : !n ? "Tick a " + (section === "games" ? "game" : "test") + " to start"
+    : "Start " + n + " " + kind + (plays > n ? " · " + plays + " settings in line" : "");
+  $("start").disabled = noStart || !n;
+}
+function runsText() {
+  const n = (id) => $(id).value || "?", s = (id, one) => n(id) + " " + one + (n(id) === "1" ? "" : "s");
+  $("runsText").textContent = [s("rep", "measured run"), s("warm", "warm-up"), n("cool") + " s pause"]
+    .concat(section === "tests" ? ["stress " + n("stressMin") + " min"] : []).join(" · ");
 }
 
-// ---- Tests / Games (owner, 2026-10-20): two sections that never run together; games get a preset ----------
-let section = "tests", G = null, gAll = null, gEach = {}, gSets = {};
+// ---- Tests / Games (owner, 2026-10-20): two sections that never run together --------------------------------
+let section = "tests", G = null, noStart = false;
 function showSection(s) {
   section = s;
   $("secTests").classList.toggle("on", s === "tests");
   $("secGames").classList.toggle("on", s === "games");
-  document.querySelectorAll("#tests [data-section]").forEach((e) => {
-    const mine = e.dataset.section === s;
-    e.classList.toggle("hidden", !mine);
-    if (!mine) e.querySelectorAll("input:checked").forEach((c) => { c.checked = false; });
-  });
-  $("gameBox").classList.toggle("hidden", s !== "games");
+  document.querySelectorAll("#tests [data-section]").forEach((e) => e.classList.toggle("hidden", e.dataset.section !== s));
+  $("testsNote").classList.toggle("hidden", s === "games");
   $("stressBox").classList.toggle("hidden", s === "games");
+  runsText();
   countPicked();
 }
 function fillSelect(sel, pairs, value) {
@@ -334,145 +324,90 @@ function nearest(pairs, value, kind) {
   }
   return best ? best[0] : value;
 }
-// the lists of the game(s) the preset is for, as the PC's run dialog shows them (owner, 2026-10-29): one game's
-// own lists, or what any of the picked games has; the common lists when the PC sent none (a run was going)
-function gameLists() {
-  const games = pickedGames().map((g) => g[0]);
-  const ids = ($("gSame").checked || games.length < 2) ? games : [$("gWhich").value];
-  const per = ids.map((id) => (G.per_game || {})[id]);
-  if (!ids.length || per.some((l) => !l)) {
-    return { qualities: G.qualities, ray_tracing: G.ray_tracing, resolutions: G.resolutions, upscaler_modes: [],
-             upscalers: null, frame_gens: null, cut: false };
-  }
-  const merge = (key) => {
-    const seen = new Map();
-    // several games with their own names for one level (Badass, Highest): the common name
-    for (const l of per) for (const [v, t] of l[key])
-      seen.set(v, !seen.has(v) || seen.get(v) === t ? t : (G[key].find((p) => p[0] === v) || [v, t])[1]);
-    const out = [...seen];
-    if (key === "qualities") { const at = G.qualities.map((p) => p[0]); out.sort((a, b) => at.indexOf(a[0]) - at.indexOf(b[0])); }
-    if (key === "resolutions") out.sort((a, b) => a[0].split("x").reduce((x, y) => x * y) - b[0].split("x").reduce((x, y) => x * y));
-    return out;
-  };
-  const values = (key) => per.some((l) => l[key]) ? [...new Set(per.flatMap((l) => l[key] || []))] : [];
-  return { qualities: merge("qualities"), ray_tracing: merge("ray_tracing"), resolutions: merge("resolutions"),
-           upscaler_modes: merge("upscaler_modes"), upscalers: values("upscalers"), frame_gens: values("frame_gens"),
-           modesOf: (u) => new Set(per.flatMap((l) => (l.modes_of || {})[u] || [])), cut: true };
-}
-function showPreset(p) {
-  const L = gameLists();
-  const upOk = (u) => !L.cut || L.upscalers.includes(u);
-  const fgOk = (f) => !L.cut || L.frame_gens.includes(f);
-  const fgOf = (u) => (G.frame_gens[u] || []).filter((f) => fgOk(f[0]));
-  const modes = G.modes.filter((m) => (!L.cut || L.upscalers.length)
-    && (m[0] !== "upscaling_fg" || G.upscalers.some((u) => upOk(u[0]) && fgOf(u[0]).length))
-    && (m[0] !== "upscaling" || G.upscalers.some((u) => upOk(u[0]))));
-  fillSelect($("gMode"), modes, nearest(modes, p.mode, "mode"));
-  const mode = $("gMode").value;
-  const ups = G.upscalers.filter((u) => upOk(u[0]) && (mode !== "upscaling_fg" || fgOf(u[0]).length));
-  const best = (ups.find((u) => u[1].endsWith("(recommended)")) || ups[0] || [""])[0];
-  fillSelect($("gUp"), ups, ups.some((u) => u[0] === p.upscaler) ? p.upscaler : best);
-  fillSelect($("gFg"), fgOf($("gUp").value), p.frame_gen);
-  // each upscaler has its own modes (2026-12-26: Cyberpunk's FSR has no Ultra Performance)
-  const upModes = L.cut ? L.upscaler_modes.filter((m) => L.modesOf($("gUp").value).has(m[0])) : [];
-  fillSelect($("gUpMode"), upModes, p.upscaler_mode);
-  fillSelect($("gQual"), L.qualities, nearest(L.qualities, p.quality, "quality"));
-  fillSelect($("gRes"), L.resolutions, nearest(L.resolutions, p.resolution, "resolution"));
-  fillSelect($("gRt"), L.ray_tracing, nearest(L.ray_tracing, p.ray_tracing, "ray_tracing"));
-  const upscaling = mode === "upscaling" || mode === "upscaling_fg";
-  $("gUpBox").classList.toggle("hidden", !upscaling);
-  $("gMode").parentElement.classList.toggle("hidden", !modes.length);
-  $("gUpModeBox").classList.toggle("hidden", !upscaling || !upModes.length);
-  $("gQualBox").classList.toggle("hidden", !L.qualities.length);
-  $("gResBox").classList.toggle("hidden", !L.resolutions.length);
-  $("gRtBox").classList.toggle("hidden", !L.ray_tracing.length);
-  $("gFgBox").classList.toggle("hidden", mode !== "upscaling_fg");
-  presetSummary();
-}
-function shown(id, box) {
-  return !(box && $(box).classList.contains("hidden")) && $(id).selectedIndex >= 0
-    ? $(id).options[$(id).selectedIndex].text.replace(" (recommended)", "") : "";
-}
-function shortText() {          // "1920x1080 · Ultra · DLSS Quality", as the PC names them in the line
-  const rt = shown("gRt", "gRtBox"), fg = shown("gFg", "gFgBox");
-  const up = [shown("gUp", "gUpBox"), shown("gUpMode", "gUpModeBox")].filter((b) => b).join(" ");
-  return [shown("gRes", "gResBox"), shown("gQual", "gQualBox"), up,
-          !rt || $("gRt").value === "off" ? "" : $("gRt").value === "on" ? "ray tracing" : "ray tracing " + rt, fg ? "frame generation " + fg.replace("On, ", "") : ""].filter((b) => b).join(" · ");
-}
-function presetText() {
-  // the picked settings in one line, read from the visible lists (what Start sends)
-  const rt = shown("gRt", "gRtBox");
-  const bits = [shown("gMode"), shown("gUp", "gUpBox"), shown("gUpMode", "gUpModeBox"), shown("gFg", "gFgBox"),
-                shown("gQual", "gQualBox"), shown("gRes", "gResBox"), rt ? "Ray tracing: " + rt : ""];
-  return bits.filter((b) => b).join(" · ");
-}
-function presetSummary() {
-  const each = !$("gSame").checked && pickedGames().length > 1 ? "Each game its own · " : "";
-  $("gSummary").textContent = each + presetText();
-  const id = setsGame();
-  $("gSetsBox").classList.toggle("hidden", !id);
-  $("gAdd").disabled = (gSets[id] || []).some((s) => s.full === presetText()) || (gSets[id] || []).length >= MAX_SETS;
-}
-// ---- several settings of one game, one after another (owner 2026-12-25), as on the PC's game card ----------
+// ---- each game's own settings in its card, as on the PC's Games screen (owner 2026-12-26) --------------------
+// gNow: what a game's lists show, once changed here; gSets: its settings to run one after another; gOpen: the one
+// card whose lists are open (the phone's screen holds one)
 const MAX_SETS = 10;
-function setsGame() {           // the one game the lists above are for; "" when they are for several
-  const games = pickedGames();
-  return games.length === 1 ? games[0][0] : games.length && !$("gSame").checked ? $("gWhich").value : "";
+let gNow = {}, gSets = {}, gOpen = "";
+// a preset made to fit one game: { p: what is sent, rows: [key, name, its choices] of the lists it has }. The common
+// lists when the PC sent none (a run was going)
+function fitted(id, p) {
+  const l = (G.per_game || {})[id], has = (key, v) => !l || (l[key] || []).includes(v);
+  const pick = (pairs, v, other) => pairs.some((x) => x[0] === v) ? v : other || (pairs[0] || [""])[0];
+  const gens = (u) => (G.frame_gens[u] || []).filter((f) => has("frame_gens", f[0]));
+  const all = G.upscalers.filter((u) => has("upscalers", u[0])), withFg = all.filter((u) => gens(u[0]).length);
+  const modes = l && !(l.upscalers || []).length ? [] :
+    G.modes.filter((m) => m[0] === "raw" || (m[0] === "upscaling" ? all : withFg).length);
+  const mode = pick(modes, nearest(modes, p.mode, "mode")), fg = mode === "upscaling_fg", up = fg || mode === "upscaling";
+  const ups = fg ? withFg : all;
+  const upscaler = pick(ups, p.upscaler, (ups.find((u) => u[1].endsWith("(recommended)")) || [""])[0]);
+  // each upscaler has its own modes (2026-12-26: Cyberpunk's FSR has no Ultra Performance)
+  const upModes = l ? l.upscaler_modes.filter((m) => ((l.modes_of || {})[upscaler] || []).includes(m[0])) : [];
+  const from = l || G, near = (key, list) => pick(from[list], nearest(from[list], p[key], key));
+  const out = { mode, upscaler, upscaler_mode: pick(upModes, p.upscaler_mode) || "keep",
+                frame_gen: pick(gens(upscaler), p.frame_gen), quality: near("quality", "qualities"),
+                resolution: near("resolution", "resolutions"), ray_tracing: near("ray_tracing", "ray_tracing") };
+  const rows = [["resolution", "Resolution", from.resolutions], ["quality", "Quality", from.qualities],
+                ["mode", "Upscaling", modes], ["upscaler", "Upscaler", up ? ups : []],
+                ["upscaler_mode", "Upscaler mode", up ? upModes : []],
+                ["frame_gen", "Frame generation", fg ? gens(upscaler) : []],
+                ["ray_tracing", "Ray tracing", from.ray_tracing]].filter((r) => r[2].length);
+  return { p: out, rows };
 }
-// a game with settings in the line plays, ticked or not: the settings are added with one game ticked at a time, and
-// the first game was dropped without a word once its tick was gone. Remove takes them out
-function pickedSets() {
-  if (section !== "games") return [];
-  return [...document.querySelectorAll('#tests [data-section="games"] input')]
-    .filter((c) => c.dataset.off !== "1" && (gSets[c.value] || []).length)
-    .map((c) => [c.value, c.dataset.name, gSets[c.value]]);
+function gameNow(id) { return fitted(id, gNow[id] || (G.last_of || {})[id] || G.last); }
+function shortText(f) {         // "1080p · Ultra · DLSS Quality", as the PC names them in the line
+  const t = {};
+  for (const [key, , pairs] of f.rows) t[key] = pairs.find((x) => x[0] === f.p[key])[1].replace(" (recommended)", "");
+  const rt = f.p.ray_tracing;
+  return [(t.resolution || "").split(" (")[0], t.quality, [t.upscaler, t.upscaler_mode].filter((b) => b).join(" "),
+          !t.ray_tracing || rt === "off" ? "" : rt === "on" ? "ray tracing" : "ray tracing " + t.ray_tracing,
+          t.frame_gen ? "frame generation " + t.frame_gen.replace("On, ", "").split(" (")[0] : ""].filter((b) => b).join(" · ");
 }
-function startIds() {           // what Start sends, in the page's order
-  const sets = new Set(pickedSets().map((g) => g[0]));
-  return [...document.querySelectorAll("#tests input")].filter((c) => c.checked || sets.has(c.value)).map((c) => c.value);
-}
-function showSets() {
-  const box = $("gSets"), several = pickedSets();
-  box.replaceChildren();
-  for (const [id, name, sets] of several) {
-    box.append(el("p", name + ", one after another:", "muted"));
-    sets.forEach((s, i) => {
-      const row = el("div", undefined, "gset"), drop = el("button", "Remove", "act");
-      drop.onclick = () => { gSets[id] = gSets[id].filter((x) => x !== s); countPicked(); };
-      row.append(el("span", (i + 1) + ". " + s.text), drop);
-      box.append(row);
-    });
+function drawGame(id) {
+  const box = document.querySelector('#tests .gbox[data-game="' + id + '"]');
+  if (!box || !G) return;
+  const f = gameNow(id), sets = gSets[id] || [], text = shortText(f);
+  const card = el("details", undefined, "preset"), top = el("summary"), grid = el("div", undefined, "grid");
+  card.open = gOpen === id;
+  top.addEventListener("click", (e) => {
+    e.preventDefault();
+    gOpen = gOpen === id ? "" : id;
+    document.querySelectorAll("#tests .gbox").forEach((b) => { b.firstChild.open = b.dataset.game === gOpen; });
+  });
+  top.append(el("span", sets.length ? "Add more settings" : text, "psum"), el("span", sets.length ? "" : "Change", "pchange"));
+  for (const [key, name, pairs] of f.rows) {
+    const cell = el("div"), label = el("label", name), sel = el("select");
+    sel.id = "g_" + key + "_" + id; label.htmlFor = sel.id;
+    fillSelect(sel, pairs, f.p[key]);
+    sel.addEventListener("change", () => { gNow[id] = fitted(id, Object.assign({}, f.p, { [key]: sel.value })).p; drawGame(id); });
+    cell.append(label, sel);
+    grid.append(cell);
   }
-  if (several.length) box.append(el("p", "Start plays every setting in this list, of a game that is not ticked too. Change the settings and add again.", "muted"));
+  card.append(top, grid);
+  const lacks = [["mode", "upscaling"], ["ray_tracing", "ray tracing"]].filter((k) => !f.rows.some((r) => r[0] === k[0]));
+  if (lacks.length) card.append(el("div", "No " + lacks.map((k) => k[1]).join(" or ") + " in this game", "muted"));
+  const there = sets.some((s) => s.text === text), add = el("button", there ? "Added: change the settings to add more"
+    : sets.length >= MAX_SETS ? MAX_SETS + " settings at most" : "+ Add these settings to the line", "gadd");
+  add.dataset.off = there || sets.length >= MAX_SETS ? "1" : "";
+  add.addEventListener("click", () => {          // added settings are meant to run: the game is ticked with them
+    gSets[id] = sets.concat([{ text, preset: f.p }]);
+    ticks().forEach((c) => { if (c.value === id) c.checked = true; });
+    drawGame(id); countPicked();
+  });
+  card.append(add);
+  box.replaceChildren(card);
+  sets.forEach((s, i) => {
+    const row = el("div", undefined, "gset"), drop = el("button", "Remove", "gdrop");
+    drop.addEventListener("click", () => { gSets[id] = sets.filter((x) => x !== s); drawGame(id); countPicked(); });
+    row.append(el("span", (i + 1) + ". " + s.text), drop);
+    box.append(row);
+  });
+  if (sets.length) box.append(el("div", sets.length > 1 ? "Start plays only the settings in this list, one after another."
+    : "Start plays only these. Change the settings above to add others.", "muted"));
+  freezeGames();
 }
-function readPreset() {
-  return { mode: $("gMode").value, upscaler: $("gUp").value, frame_gen: $("gFg").value, quality: $("gQual").value,
-           resolution: $("gRes").value, ray_tracing: $("gRt").value, upscaler_mode: $("gUpMode").value || "keep" };
-}
-function pickedGames() {
-  return [...document.querySelectorAll('#tests [data-section="games"] input:checked')]
-    .map((c) => [c.value, c.dataset.name]);
-}
-function gameTargets() {
-  if (!G) return;
-  const games = pickedGames(), sel = $("gWhich"), was = sel.value;
-  fillSelect(sel, games, was);
-  $("gWhichBox").classList.toggle("hidden", $("gSame").checked || games.length < 2);
-  $("gSame").parentElement.classList.toggle("hidden", games.length < 2);
-  // the lists follow the games picked
-  if (gAll) showPreset(($("gSame").checked || games.length < 2) ? gAll : (gEach[sel.value] || gAll));
-  showSets();
-}
-function presetChanged() {
-  const p = readPreset();
-  showPreset(p);                                    // the upscaler / frame generation lists follow the mode
-  const now = readPreset();
-  if ($("gSame").checked || pickedGames().length < 2) gAll = now; else if ($("gWhich").value) gEach[$("gWhich").value] = now;
-}
-function gamePresets(ids) {
-  const out = {};
-  for (const id of ids) out[id] = (!$("gSame").checked && gEach[id]) || gAll;
-  return out;
+function freezeGames() {
+  document.querySelectorAll("#tests .gbox select, #tests .gbox button").forEach((b) => { b.disabled = frozen || b.dataset.off === "1"; });
 }
 
 let installable = [], unfitNames = {};
@@ -624,16 +559,16 @@ function showInfo(info) {
       b.addEventListener("click", (e) => { e.preventDefault(); askSettings(t); });
       item.append(line, b);
     }
+    if (sec === "games" && t.can_start) { const g = el("div", undefined, "gbox"); g.dataset.game = t.id; item.append(g); }
     box.append(item);
   }
   if (!info.tests.length) box.append(el("p", "No test for this PC was found.", "muted"));
   freeze(frozen);
   if (info.games) {
-    const first = !G;
+    // during a run the PC sends no game's own lists: the ones already here stay
+    if (G && !Object.keys(info.games.per_game || {}).length) info.games.per_game = G.per_game;
     G = info.games;
-    if (first) { gAll = G.last; showPreset(gAll); }
-    $("gCard").textContent = G.gpu ? "Graphics card: " + G.gpu + ". Only what it can run is offered; "
-      + "\"(recommended)\" marks the best choice." : "";
+    document.querySelectorAll("#tests .gbox").forEach((g) => drawGame(g.dataset.game));
   }
   showSection(section);
   $("rep").value = info.defaults.repetitions;
@@ -643,6 +578,7 @@ function showInfo(info) {
   $("off").title = info.shutdown || "";
   if (info.shutdown) $("off").checked = false;
   $("note").textContent = info.note || "";
+  runsText();
   countPicked();
 }
 
@@ -654,6 +590,7 @@ function freeze(busy) {
   frozen = busy;
   document.querySelectorAll("#tests button.act:not(.qn), #installMany, #all, #none").forEach((b) => b.disabled = busy);
   document.querySelectorAll("#tests input").forEach((c) => c.disabled = busy || c.dataset.off === "1");
+  freezeGames();
   document.querySelectorAll("#tests button[data-queue]").forEach((b) => {
     const n = queued.indexOf(b.dataset.queue);
     b.textContent = n >= 0 ? "Skip (in line " + (n + 1) + ")" : "Install";   // a click takes it out (2026-11-19)
@@ -779,12 +716,12 @@ async function reloadInfo() {
   try {
     const info = await (await call("/api/info")).json();       // first: a tick made while it loads was lost
     const picked = new Set([...document.querySelectorAll("#tests input:checked")].map((c) => c.value));
-    const keep = { rep: $("rep").value, warm: $("warm").value, cool: $("cool").value }, which = $("gWhich").value;
+    const keep = { rep: $("rep").value, warm: $("warm").value, cool: $("cool").value };
     showInfo(info);
-    document.querySelectorAll("#tests input").forEach((c) => { if (picked.has(c.value) && !c.disabled) c.checked = true; });
+    document.querySelectorAll("#tests input").forEach((c) => { if (picked.has(c.value) && c.dataset.off !== "1") c.checked = true; });
     $("rep").value = keep.rep; $("warm").value = keep.warm; $("cool").value = keep.cool;
+    runsText();
     countPicked();
-    if (which && which !== $("gWhich").value) { $("gWhich").value = which; gameTargets(); }     // "Preset of" stays
   } catch (e) {}
 }
 
@@ -989,7 +926,8 @@ function showState(s) {
   $("skip").classList.toggle("hidden", !s.can_skip);
   skipWhat = s.skip_what || "test";                    // "download" during installs (owner, 2026-10-22)
   $("skip").textContent = "Skip this " + skipWhat;
-  $("start").disabled = s.running || !!s.scanning;   // nothing starts while the PC scans for tests
+  noStart = s.running || !!s.scanning;               // nothing starts while the PC scans for tests
+  countPicked();
   queueOpen = !!s.queue_open && !s.scanning;
   queued = s.queued || [];
   installedNow = s.installed || [];
@@ -1061,9 +999,9 @@ async function connect() {
 
 $("enter").onclick = connect;
 $("code").addEventListener("keydown", (e) => { if (e.key === "Enter") connect(); });
-$("all").onclick = () => { document.querySelectorAll("#tests input:not(:disabled)").forEach((c) => c.checked = true);
+$("all").onclick = () => { ticks().forEach((c) => { if (!c.disabled) c.checked = true; });
                            countPicked(); };
-$("none").onclick = () => { document.querySelectorAll("#tests input").forEach((c) => c.checked = false);
+$("none").onclick = () => { ticks().forEach((c) => { c.checked = false; });
                             countPicked(); };
 $("installMany").onclick = pickInstalls;
 $("askYes").onclick = () => answer(true);
@@ -1074,24 +1012,16 @@ showReportBody(reportShown());
 $("reportReload").onclick = () => { picked = false; showReports(knownReport || ""); };
 $("secTests").onclick = () => showSection("tests");
 $("secGames").onclick = () => showSection("games");
-for (const id of ["gMode", "gUp", "gUpMode", "gFg", "gQual", "gRes", "gRt"]) $(id).addEventListener("change", presetChanged);
-$("gSame").addEventListener("change", () => { gameTargets(); showPreset(gAll); });
-$("gAdd").onclick = () => {
-  const id = setsGame();
-  if (!id) return;
-  gSets[id] = (gSets[id] || []).concat([{ text: shortText(), full: presetText(), preset: readPreset() }]);
-  countPicked();
-};
-$("gWhich").addEventListener("change", () => showPreset(gEach[$("gWhich").value] || gAll));
+for (const id of ["rep", "warm", "cool", "stressMin"]) $(id).addEventListener("input", runsText);
 $("start").onclick = async () => {
   const ids = startIds();
   if (!ids.length) { $("message").textContent = section === "games" ? "Tick at least one game." : "Tick at least one test."; return; }
   const body = { ids, repetitions: parseInt($("rep").value, 10), warmup_runs: parseInt($("warm").value, 10),
                  cooldown_seconds: parseInt($("cool").value, 10), shutdown_after: $("off").checked };
   if (section === "games") {
-    body.game_presets = gamePresets(ids);
-    const several = pickedSets();
-    if (several.length) body.game_sets = Object.fromEntries(several.map((g) => [g[0], g[2].map((s) => s.preset)]));
+    body.game_presets = Object.fromEntries(ids.map((id) => [id, gameNow(id).p]));
+    const several = ids.filter((id) => (gSets[id] || []).length);
+    if (several.length) body.game_sets = Object.fromEntries(several.map((id) => [id, gSets[id].map((s) => s.preset)]));
   }
   else body.stress_minutes = parseInt($("stressMin").value, 10);
   const asks = ids.filter((id) => asksSettings[id]), unset = asks.find((id) => !testSettings[id]);

@@ -215,10 +215,22 @@ def game_lists(w) -> dict:
         return {}
     entries = [e for e in w.tests_page.entries if e.group == "game" and run_tests.game_of(e)]
     offered = run_tests.read_offered([run_tests.game_of(e) for e in entries], w.frame_panel.data_dir)
-    screens = screen_modes.resolutions()
-    return {e.id: presets.page_game_lists(run_tests.game_of(e)[0], (offered.get(run_tests.game_of(e)[0])
-                                                                   or (None, None))[0], screens)
-            for e in entries}
+    screens, main = screen_modes.resolutions(), screen_modes.main_screen()
+    out = {}
+    for e in entries:
+        app_id = run_tests.game_of(e)[0]
+        lists = presets.page_game_lists(app_id, (offered.get(app_id) or (None, None))[0], screens)
+        # the sizes the game's card on the PC offers: not beyond the screen's own, the well-known ones, short names
+        sizes = [r for r in lists["resolutions"] if not screen_modes.beyond_screen(r[0], main)]
+        lists["resolutions"] = short_words("resolution", [r for r in sizes if r[0] in run_tests.PresetBox.COMMON] or sizes)
+        out[e.id] = lists
+    return out
+
+
+def short_words(key: str, pairs: list) -> list:
+    """[value, text] pairs in the words of the PC's game cards ("1080p", "Off")."""
+    from app.ui.run_tests import PresetBox
+    return [[v, PresetBox.SHORT.get((key, v), text)] for v, text in pairs]
 
 
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,
@@ -482,9 +494,14 @@ class RemoteApi:
         profile = w.selected_profile()
         from app.games import presets
         from app.ui import shutdown_after
-        from app.ui.run_tests import last_preset
+        from app.ui.run_tests import game_of, game_presets, last_preset
         games = presets.page_choices(presets.main_gpu(str(si.get("gpu_name") or "").split(", ")))
-        last = last_preset(w.frame_panel.data_dir)
+        games["modes"], games["resolutions"] = (short_words("mode", games["modes"]),
+                                                short_words("resolution", games["resolutions"]))
+        data_dir = w.frame_panel.data_dir
+        last, mine = last_preset(data_dir), {e.id: game_of(e) for e in w.tests_page.entries if e.group == "game"}
+        own = game_presets(data_dir, [g for g in mine.values() if g])       # each game's own last settings, as its card
+        games["last_of"] = {i: presets.page_first(own[g[0]]) for i, g in mine.items() if g}
         games["per_game"] = game_lists(w)
         games["last"] = presets.page_first(last)
         return {"specs": specs, "tests": tests, "games": games,
@@ -492,7 +509,7 @@ class RemoteApi:
                              "cooldown_seconds": int(profile.cooldown_seconds)},
                 "shutdown": shutdown_after.why_not_offered() or "",      # "": the page offers the box
                 "note": "A failed run is stored as failed and run once more; uneven scores get up to a few extra "
-                        "runs. Game tests use the game settings chosen last on the PC."}
+                        "runs."}
 
     def _can_install(self, e: TestEntry) -> bool:
         from app.catalog import MISSING

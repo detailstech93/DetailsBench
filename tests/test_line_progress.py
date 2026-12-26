@@ -198,13 +198,18 @@ def test_a_line_from_its_start_to_its_end(qapp, tmp_path, monkeypatch):
         w.close()
 
 
-def test_a_game_with_settings_in_the_line_is_sent_without_its_tick():
-    """Settings added, the tick then taken off: the game was dropped without a word."""
+def test_each_game_has_its_own_card_on_the_phone_and_only_start_stays_at_the_bottom():
+    """Owner 2026-12-26: no one preset for every game, a second game's settings can be added, the bottom holds only
+    Start (it covered the whole list)."""
     from app.remote.page import PAGE
-    sets = PAGE.split("function pickedSets() {")[1].split("\n}")[0]
-    assert "gSets[c.value]" in sets and "pickedGames" not in sets and ":checked" not in sets
-    assert "c.checked || sets.has(c.value)" in PAGE
-    assert "const ids = startIds();" in PAGE.split('$("start").onclick')[1][:200]
+    assert "One preset for every game" not in PAGE and "Preset of" not in PAGE
+    bottom = PAGE.split('<div class="sticky">')[1].split("</section>")[0]
+    assert 'id="start"' in bottom and "<input" not in bottom and "<select" not in bottom and "<p" not in bottom
+    draw = PAGE.split("function drawGame(id) {")[1].split("\n}")[0]
+    assert "+ Add these settings to the line" in draw and "gSets[id]" in draw
+    assert "c.checked = true" in draw.split('add.addEventListener("click"')[1].split("});")[0]     # added = it plays
+    start = PAGE.split('$("start").onclick')[1]
+    assert "[id, gameNow(id).p]" in start and "gSets[id].map((s) => s.preset)" in start
     reload = PAGE.split("async function reloadInfo() {")[1].split("\n}")[0]
     assert reload.index("/api/info") < reload.index("input:checked")      # a tick made while it loads stays
 

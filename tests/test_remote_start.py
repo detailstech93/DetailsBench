@@ -607,7 +607,7 @@ def test_the_games_section_sends_a_preset_per_game():
     choices = presets.page_choices("AMD Radeon RX 7900 XTX")
     assert [u[0] for u in choices["upscalers"]] == ["fsr", "xess"] and choices["frame_gens"]["xess"] == []
     from app.remote.page import PAGE
-    assert 'id="secGames"' in PAGE and "game_presets" in PAGE and 'id="gMode"' in PAGE
+    assert 'id="secGames"' in PAGE and "game_presets" in PAGE and "Upscaling" in PAGE
 
 
 def test_games_and_tests_are_not_started_together(monkeypatch):
@@ -859,6 +859,35 @@ def test_the_page_gets_each_games_own_lists_and_none_while_a_run_goes(monkeypatc
     assert list(lists) == ["steam_750920"] and lists["steam_750920"]["qualities"][0] == ["lowest", "Lowest"]
     monkeypatch.setattr(run_tests, "running", lambda window: True)
     assert rc.game_lists(w) == {}
+
+
+def test_each_game_reaches_the_phone_with_its_own_last_settings_and_the_words_of_its_card(tmp_path, monkeypatch):
+    """Owner 2026-12-26: the phone's games as the PC's cards: each game's own settings, 1080p, Upscaling Off / On, and
+    no size beyond the screen's own."""
+    from app.games import screen_modes
+    from app.ui import remote_control as rc, run_tests
+    (tmp_path / "settings.json").write_text(json.dumps({"game_presets": {
+        "2369390": {"resolution": "1920x1080", "upscaler": "fsr", "ray_tracing": "on", "quality": "ultra",
+                    "frame_gen": "off", "upscaler_mode": "performance"}}}), encoding="utf-8")
+    games = [_entry(f"steam_{a}", source="steam", ref={"app_id": a, "name": n}, group="game")
+             for a, n in ((2369390, "Far Cry 6"), (397540, "Borderlands 3"))]
+    w = SimpleNamespace(tests_page=SimpleNamespace(entries=games, host=None), system_info={},
+                        frame_panel=SimpleNamespace(data_dir=tmp_path),
+                        selected_profile=lambda: SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0))
+    monkeypatch.setattr(run_tests, "read_offered", lambda games, d: {})
+    monkeypatch.setattr(run_tests, "running", lambda window: False)
+    monkeypatch.setattr(screen_modes, "resolutions", lambda: None)
+    monkeypatch.setattr(screen_modes, "main_screen", lambda: None)
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
+    monkeypatch.setattr(screen_modes, "beyond_screen", lambda r, main: r == "3840x2160")
+    sent = rc.RemoteApi(w, SimpleNamespace(run=lambda fn: fn())).info()["games"]
+    fc6, bl3 = sent["last_of"]["steam_2369390"], sent["last_of"]["steam_397540"]
+    assert (fc6["mode"], fc6["upscaler"], fc6["quality"], fc6["ray_tracing"]) == ("upscaling", "fsr", "ultra", "on")
+    assert (bl3["mode"], bl3["quality"], bl3["resolution"]) == ("raw", "high", "1920x1080")
+    sizes = sent["per_game"]["steam_2369390"]["resolutions"]
+    assert ["1920x1080", "1080p"] in sizes and "3840x2160" not in dict(sizes)
+    assert set(dict(sizes)) <= set(run_tests.PresetBox.COMMON)
+    assert ["raw", "Off"] in sent["modes"] and ["upscaling", "On"] in sent["modes"]
 
 
 def test_steam_built_in_benchmarks_show_on_the_phone_and_start_in_line(tmp_path, monkeypatch):
