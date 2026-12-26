@@ -745,6 +745,8 @@ class MainWindow(QMainWindow):
         except Exception:
             logger.exception("Could not build the test list")
             entries = []
+        from app.library.failures import not_supported
+        self.tests_page.not_supported = lambda: not_supported(self.db)
         self.tests_page.set_entries(entries)
         self.refresh_game_box(entries)
 

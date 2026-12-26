@@ -4,7 +4,7 @@ a program that is not installed or allowed, or a slip of the app's own. Vault "P
 library (2026-12-25)"."""
 
 import re
-from typing import List, Mapping, Optional
+from typing import Dict, List, Mapping, Optional
 
 FROM = "2026-12-25"             # earlier sessions' failures are mostly the app's own of those days, fixed since
 KIND = "failed"
@@ -12,6 +12,9 @@ TOO_LONG = ("Skipped after one counted run: ", "Skipped: ")     # app/automation
 FAILED = ("failed", "timed_out", "invalid", "crashed")
 # a test that was not run because this device cannot run it (any other "skipped": not installed, not accepted...)
 CANNOT_RUN = ("not enough memory", "found no GPU it can render on", "found no NVIDIA GPU")
+# its graphics (or their driver) cannot do what the test asks: the same in every run, until one of them changes
+NOT_SUPPORTED = ("found no GPU it can render on", "found no NVIDIA GPU", "graphics driver refused a step of Geekbench",
+                 "suitable memory type", "GPU workloads failed in the driver")
 NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the screen was locked", "not answered", "declined",
                   "stopped answering in",                   # not run: another test hung the card
                   "did not happen within", "brought to the front", "happened (closed or crashed)",      # app/simulation
@@ -51,6 +54,20 @@ def did_not_work(runs: List[Mapping], created_at) -> Optional[dict]:
     if not found:
         return None
     return {"why": reason(found[-1]), "tried": sum(r.get("status") in FAILED for r in found)}
+
+
+def not_supported(db) -> Dict[str, str]:
+    """{test id: why} of the tests this PC tried and its graphics cannot run; one that gave a score since is not among
+    them. They stay listed with it and are not run any more (owner 2026-12-26: a test that disappears after a run is strange)."""
+    try:
+        cur = db._get_connection().cursor()
+        cur.execute("SELECT benchmark_name, note, timestamp FROM results r WHERE COALESCE(is_test, 0) = 0 AND ("
+                    + " OR ".join(["note LIKE ?"] * len(NOT_SUPPORTED)) + ") AND NOT EXISTS (SELECT 1 FROM results n "
+                    "WHERE n.benchmark_name = r.benchmark_name AND n.session_id >= r.session_id AND n.passed = 1 "
+                    "AND n.score IS NOT NULL) ORDER BY id", [f"%{x}%" for x in NOT_SUPPORTED])
+        return {name: f"{reason({'note': note})} (tried on {str(when)[:10]})" for name, note, when in cur.fetchall()}
+    except Exception:                       # no database (or an older one): nothing is said
+        return {}
 
 
 def left_out(runs: List[Mapping]) -> List[str]:

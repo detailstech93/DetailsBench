@@ -140,7 +140,9 @@ def remote_listing(entries: List[TestEntry], platform: str = sys.platform,
         if e.waits_for_typed_score() or (e.source != "workload" and not steam_auto):
             continue                            # run by hand at the PC: not shown on the phone (owner, 2026-10-21)
         ref, why, warning = e.ref, "", ""
-        if not e.can_run():
+        if e.refused:
+            why = f"Not supported on this PC: {e.refused}"
+        elif not e.can_run():
             why = f"Not ready on the PC: {e.state_reason or e.state}"[:160]
         elif getattr(ref, "license", None) and not ref.license_ok():
             why = "Its license agreement is not accepted yet: read it with Accept license."

@@ -158,3 +158,27 @@ def test_no_readings_are_kept_of_it(tmp_path, monkeypatch):
     failed = packages(tried("vray_benchmark", "cpu", ("failed", None, "exit code 5")))
     assert readings.to_outbox(tmp_path / "a", worked, tmp_path) == 1
     assert readings.to_outbox(tmp_path / "b", failed, tmp_path) == 0
+
+
+def test_a_test_the_graphics_cannot_run_says_so_until_it_gives_a_score():
+    """Owner, 2026-12-26: it stays listed and says it is not supported; a new driver can change that."""
+    import sqlite3
+    from types import SimpleNamespace
+    con = sqlite3.connect(":memory:")
+    con.execute("CREATE TABLE results (id INTEGER PRIMARY KEY, session_id, benchmark_name, score, passed, is_test, "
+                "timestamp, note)")
+
+    def add(sid, name, score, note):
+        con.execute("INSERT INTO results (session_id, benchmark_name, score, passed, is_test, timestamp, note) "
+                    "VALUES (?, ?, ?, ?, 0, '2026-12-25 11:32:00', ?)", (sid, name, score, int(score is not None), note))
+    db = SimpleNamespace(_get_connection=lambda: con)
+    add(4, "blender_benchmark_gpu", None, "Blender found no GPU it can render on (Intel N150 CPU)")
+    add(4, "geekbench7_gpu_opencl", None, DRIVER)
+    add(4, "vray_benchmark", None, "exit code 5")                       # says nothing of what the graphics can do
+    add(4, "llama", None, "not enough memory: the model needs 14 GB")
+    assert failures.not_supported(db)["blender_benchmark_gpu"] == \
+        "Blender found no GPU it can render on (Intel N150 CPU) (tried on 2026-12-25)"
+    assert set(failures.not_supported(db)) == {"blender_benchmark_gpu", "geekbench7_gpu_opencl"}
+    add(11, "geekbench7_gpu_opencl", 4301.0, None)                      # G2 Plus: Intel's own driver
+    assert set(failures.not_supported(db)) == {"blender_benchmark_gpu"}
+    assert failures.not_supported(None) == {}

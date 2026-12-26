@@ -1699,3 +1699,35 @@ def test_the_screen_stands_still_during_the_idle_power_test(qapp, monkeypatch):
     page.refresh_progress()
     assert page.timer.interval() == 300 and ticks() == 4
     page.timer.stop()
+
+
+def test_a_test_proven_not_to_run_here_stays_listed_and_says_so(qapp):
+    """Owner, 2026-12-26: "it is strange for the user to find that a test disappeared"."""
+    why = {}
+    page = TestsPage()
+    page.not_supported = lambda: why
+    page.set_entries([entry("blender_gpu"), entry("b"), entry("gone", state=MISSING)])
+    assert page.items["blender_gpu"].text(1) == "✔ installed"
+    why.update(blender_gpu="Blender found no GPU it can render on", gone="x")
+    page.set_busy(False)                                         # the run that showed it is over
+    row = page.items["blender_gpu"]
+    assert row.text(1) == "⚠ not supported here" and "found no GPU" in row.toolTip(1) and "new graphics" in row.toolTip(1)
+    assert not row.flags() & Qt.ItemIsUserCheckable              # the app does not run it any more...
+    assert page.run_btn.text() == "Run all 1 test..." and [e.id for e in page.section_entries() if e.can_run()] == ["b"]
+    from app.ui.remote_control import remote_listing
+    said = {e.id: w for e, w, _ in remote_listing(page.entries, "linux")}
+    assert said["blender_gpu"] == "Not supported on this PC: Blender found no GPU it can render on" and said["b"] == ""
+    runs = []
+    page.run_requested.connect(lambda es: runs.append([(e.id, e.can_run()) for e in es]))
+    button = page.tree.itemWidget(row, 5)
+    assert button.text() == "Try again..."
+    button.click()                                               # ...only when its user asks, after a new driver
+    assert runs == [[("blender_gpu", True)]]
+    page.set_busy(False)                                         # it failed the same way
+    assert page.items["blender_gpu"].text(1) == "⚠ not supported here"
+    assert page.items["b"].text(1) == "✔ installed" and "not installed" in page.items["gone"].text(1)
+    why.clear()
+    page.set_busy(False)
+    assert page.items["blender_gpu"].text(1) == "✔ installed" and page.entry("blender_gpu").can_run()
+    page.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)

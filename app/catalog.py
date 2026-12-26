@@ -54,9 +54,10 @@ class TestEntry:
     source: str = ""            # "workload" | "library" | "steam"
     ref: object = None          # the workload, BenchmarkInfo or game dict it came from
     emulated: bool = False      # its program is another processor's build, run emulated (app/emulation.py)
+    refused: str = ""           # why this PC's graphics cannot run it, as a run here showed (library/failures.py)
 
     def can_run(self) -> bool:
-        return self.compatible and self.state == INSTALLED
+        return self.compatible and self.state == INSTALLED and not self.refused
 
     def waits_for_typed_score(self) -> bool:
         """The owner runs it and types the score (library entries: PugetBench, Geekbench, web tests...). Such a

@@ -21,6 +21,8 @@ SCANNING_TEXT = "Scanning this PC for tests and programs... Tests can start when
 COLUMNS = ["Test", "Installed", "How it runs", "Verified", "Time", ""]
 MODE_TEXT = {AUTOMATIC: "Automatic", ASSISTED: "Assisted (you start it)", "manual": "Manual (you type the score)"}
 STATE_TEXT = {INSTALLED: "✔ installed", MISSING: "⬇ not installed", "unusable": "⚠ cannot run"}
+NOT_SUPPORTED = "⚠ not supported here"
+TRY_AGAIN = "Not run any more. Try again after a new graphics driver."
 STATE_COLOR = {INSTALLED: "#15803d", MISSING: "#757575", "unusable": "#B26A00"}
 EMULATED_COLOR = "#8E24AA"      # the name of a test that runs emulated (owner, 2026-10-23)
 EMULATED_TIP = "Runs emulated: there is no build of it for this computer's processor, Windows runs another one"
@@ -176,6 +178,8 @@ def installable(entry: TestEntry, host=None, lms=None) -> bool:
 def state_text(entry: TestEntry) -> str:
     if not entry.compatible:
         return "✖ " + (entry.compatibility_reason or "not for this PC")
+    if entry.refused:
+        return NOT_SUPPORTED
     lacks = getattr(entry.ref, "lacks", None) if entry.state == "unusable" else None
     return f"⚠ {lacks}" if lacks else STATE_TEXT.get(entry.state, entry.state)
 
@@ -523,6 +527,7 @@ class TestsPage(QWidget):
         # sets this: can_queue(None) = an install is going on that takes more, can_queue(entry) = this one can wait
         self.can_queue: Callable[..., bool] = lambda entry=None: False
         self.last_result: Callable[..., Optional[tuple]] = lambda test_id, *a: None   # the window: last_result()
+        self.not_supported: Callable[[], Dict[str, str]] = dict     # the window: library/failures.py not_supported()
         self.can_add: Callable[[], bool] = lambda: False        # the window: a run that takes queued tests
         self.waiting: Callable[[], Dict[str, str]] = dict        # the window: tests in line after it (their dots)
         self.line: Callable[[], Optional[dict]] = lambda: None   # the window: line_progress.info
@@ -545,6 +550,7 @@ class TestsPage(QWidget):
     def set_entries(self, entries: List[TestEntry]):
         keep = set(self.selected_ids())
         self.entries = list(entries)
+        self.mark_refused()
         groups: Dict[tuple, List[str]] = {}
         for e in self.entries:              # tests of one program show its line and its dot together (Fedora,
             plan = install_plan(e, self.host) if e.state == MISSING and e.source != "steam" else None
@@ -624,9 +630,10 @@ class TestsPage(QWidget):
                 if e.emulated:
                     item.setForeground(0, _brush(EMULATED_COLOR))
                     item.setToolTip(0, EMULATED_TIP + (f"\n{e.state_reason}" if e.state_reason else ""))
-                item.setToolTip(1, e.compatibility_reason or e.state_reason or "")
+                item.setToolTip(1, f"{e.refused}\n{TRY_AGAIN}" if e.refused else
+                                e.compatibility_reason or e.state_reason or "")
                 item.setForeground(1, self.palette().text() if not e.compatible else
-                                   _brush(STATE_COLOR.get(e.state, "#757575")))
+                                   _brush(STATE_COLOR.get("unusable" if e.refused else e.state, "#757575")))
                 # a typed-score test only runs alone, but can be ticked to install it with others (owner 2026-12-25)
                 if (e.can_run() and not e.waits_for_typed_score()) or self.can_install(e):
                     item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable | Qt.ItemIsSelectable)
@@ -642,6 +649,21 @@ class TestsPage(QWidget):
         self.tree.blockSignals(False)
         self.show_marks(self.marks)
         self._sync_run_buttons()            # new rows (the other section) say Queue next too while a run goes on
+
+    def mark_refused(self) -> bool:
+        """A test this PC tried and its graphics cannot run stays listed, says so and is not run any more (owner
+        2026-12-26). True when that changed for one."""
+        why, changed = self.not_supported(), False
+        for e in self.entries:
+            found = why.get(e.id, "") if e.state == INSTALLED else ""
+            changed, e.refused = changed or found != e.refused, found
+        return changed
+
+    def try_again(self, e: TestEntry) -> None:
+        """Only the user starts it again: a new graphics driver can change it, and Linux does not say it did."""
+        if not self.blocked():
+            e.refused = ""                          # until the run is over: its result says it again, or not
+            self.request_run([e])
 
     def _clear_cards(self):
         while self.cards_grid.count():
@@ -786,6 +808,13 @@ class TestsPage(QWidget):
         return item.button if isinstance(item, GameCard) else self.tree.itemWidget(item, 5)
 
     def _action_button(self, e: TestEntry) -> Optional[QPushButton]:
+        if e.refused:
+            b = QPushButton("Try again...")
+            b.setProperty("look", "small")
+            b.setProperty("run_text", b.text())
+            b.clicked.connect(lambda checked=False, x=e: self.try_again(x))
+            b.setEnabled(not self.blocked())
+            return b
         if e.can_run():
             b = QPushButton("Run alone..." if e.waits_for_typed_score() else "Run...")
             b.setProperty("look", "small")
@@ -1071,6 +1100,8 @@ class TestsPage(QWidget):
         self.tree.setEnabled(not busy or line or self.taking)      # its Queue next buttons must be clickable
         self.cards_box.setEnabled(not busy or line or self.taking)
         self._sync_run_buttons()
+        if not busy and self.mark_refused():        # the run showed that a test cannot run here, or can now
+            self.fill()
 
     def _sync_run_buttons(self):
         self.update_run_button()
