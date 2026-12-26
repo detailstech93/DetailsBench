@@ -1,7 +1,26 @@
 """Owner 2026-12-12: each start, a picked library or reports folder that cannot be reached is said, with the fix."""
 
+import pytest
+
 from app.paths import save_setting
 from app.ui import folder_check
+
+
+@pytest.fixture(autouse=True)
+def no_wait(monkeypatch):
+    monkeypatch.setattr(folder_check, "PAUSE", 0)
+
+
+def test_a_share_that_answers_a_little_later_is_not_said(tmp_path):
+    """Owner 2026-12-26 (Olares One, just started): "cannot be reached" though the library opened a moment later."""
+    save_setting(tmp_path, "library_folder", str(tmp_path / "lib"))
+    waited = []
+
+    def sleep(seconds):
+        waited.append(seconds)
+        if len(waited) == 2:
+            (tmp_path / "lib").mkdir()
+    assert folder_check.unreachable(tmp_path, sleep) == [] and len(waited) == 2
 
 
 def test_a_folder_that_cannot_be_reached_is_named_with_its_fix(tmp_path):

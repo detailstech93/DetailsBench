@@ -3,11 +3,13 @@
 
 import logging
 import threading
+import time
 from pathlib import Path
 from typing import Callable, Mapping
 
 from app.library import signing, sync
 from app.library.index import LibraryIndex, device_name
+from app.ui.folder_check import there
 
 logger = logging.getLogger(__name__)
 
@@ -18,10 +20,12 @@ def question(pc: Mapping, names: Mapping) -> str:
             "Is it the same code on that PC (Advanced, PCs that sign)?")
 
 
-def waiting(data_dir: Path) -> tuple:
+def waiting(data_dir: Path, sleep: Callable = time.sleep) -> tuple:
     """(the PCs that wait, the owner's names of the devices), the library's new files read first."""
     folder = sync.folder_setting(data_dir)
     if folder is None:
+        return [], {}
+    if not there(folder.is_dir, folder, sleep):         # folder_check says so
         return [], {}
     index = LibraryIndex(Path(data_dir) / sync.INDEX)
     index.refresh(folder)
@@ -61,6 +65,6 @@ def check_later(window, data_dir: Path, start: Callable = None) -> None:
     def work():
         try:
             post.found.emit(*waiting(data_dir))
-        except Exception as e:              # the NAS is off: folder_check says so
+        except Exception as e:              # the library is not right: its own page says so
             logger.info("Results library: new PCs not looked for: %s", e)
     (start or (lambda fn: threading.Thread(target=fn, name="new-pcs", daemon=True).start()))(work)
