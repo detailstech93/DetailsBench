@@ -10,6 +10,7 @@ test's own report. Nothing loads or runs (no scripts, no links out), as app/repo
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Dict, Optional
@@ -17,7 +18,7 @@ from typing import Dict, Optional
 from app.report import esc
 from app.stats import MIN_RUNS, REAL, difference, difference_text
 from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles,
-                             settings_used, typed_pill)
+                             settings_parts, settings_used, typed_pill)
 
 PARTS = [("cpu", "CPU"), ("gpu", "Graphics card"), ("ai", "AI"), ("storage", "Drive"), ("web", "Web browser"),
          ("game", "Games"), ("stress", "Stress tests"), ("idle", "Power")]
@@ -113,34 +114,127 @@ def _card(t: _Test, file: Optional[str]) -> str:
             f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")
 
 
-def several_settings(tests) -> str:
-    """One game run with several settings in the line (owner 2026-12-16): side by side, each against the first, with
-    the word of the difference (app/stats). "" when no game has two."""
-    from app.test_report import _metric_avg, number
+AXES = ("resolution", "preset", "upscaler", "ray_tracing", "frame_gen")
+SHORT_SIZE = {"1920×1080": "1080p", "2560×1440": "1440p", "3840×2160": "4K"}
+
+
+def _said(axis: str, value: str) -> str:
+    """A setting's value as it is written in the comparison ("" when off)."""
+    if not value:
+        return ""
+    if axis == "resolution":
+        return SHORT_SIZE.get(value, value)
+    if axis == "ray_tracing":
+        return f"RT {'on' if value == 'On' else value}"
+    if axis == "frame_gen":                 # "DLSS x4", as the games write it
+        return "Frame generation " + re.sub(r"\bx(\d)\b", r"\1x", value.replace("DLSS ", ""))
+    return value
+
+
+def _setting_changes(ts, shared: set, same_base: bool) -> str:
+    """What one setting changed, everything else the same: each value against the setting off, else against the first
+    one tested, with the word of the difference (app/stats). Results to run again are left out."""
+    from app.test_report import number
+    good = [t for t in ts if t.mean is not None and t.verdict["level"] != "again"]
     out = ""
-    for name in dict.fromkeys(t.name for t in tests):
-        ts = [t for t in tests if t.name == name]
-        if len({settings_used(t) for t in ts}) < 2:
+    for axis in ("resolution", "preset", "ray_tracing", "upscaler", "frame_gen"):
+        others = [x for x in AXES if x != axis]
+        groups: Dict[tuple, dict] = {}
+        for t in good:
+            groups.setdefault(tuple(t.parts[x] for x in others), {}).setdefault(t.parts[axis], t)
+        for by_value in groups.values():
+            base = by_value.get("") or next(iter(by_value.values()))
+            for value, t in by_value.items():
+                if t is base:
+                    continue
+                name = {"ray_tracing": "Ray tracing " + ("on" if value == "On" else value)}.get(axis, _said(axis, value))
+                if base.parts[axis]:
+                    name = (name if value else {"ray_tracing": "Ray tracing off"}.get(axis, "Off")) + \
+                        f" instead of {_said(axis, base.parts[axis])}"
+                found = difference([r["score"] for r in base.done], [r["score"] for r in t.done])
+                pct = (t.mean / base.mean - 1) * 100 if base.mean else 0
+                cls, word = "gsm", difference_text(found).capitalize()
+                if found["word"] == REAL:
+                    cls, word = "okt" if pct > 0 else "caret", f"{pct:+.{0 if abs(pct) >= 10 else 1}f}%"
+                # the settings around it, when this game's results do not all share them
+                around = [] if axis == "frame_gen" and same_base else \
+                    [_said(x, t.parts[x]) for x in others if x not in shared and t.parts[x]]
+                out += (f'<div class="gsf"><span>{esc(name)}</span><span class="gsm">{esc(number(base.mean))} to '
+                        f'{esc(number(t.mean))} FPS{esc(", with " + " and ".join(around)) if around else ""}</span>'
+                        f'<b class="{cls}">{word}</b></div>')
+    return f'<p class="grp">What each setting changed</p>{out}' if out else ""
+
+
+def several_settings(ts) -> str:
+    """One card for a game that ran with several settings in the line (owner 2026-12-16, this look 2026-12-26): each
+    setting's result beside the others, then what each setting changed. It stands instead of a card per setting: runs,
+    charts and why stay in each setting's own report."""
+    from app.report_set import busy_runs
+    from app.test_report import _metric_avg, number
+    for t in ts:
+        t.parts = settings_parts(t)
+    shared = {x for x in AXES if len({t.parts[x] for t in ts}) == 1}
+    # frame generation apart: most of its frames are not the game's own
+    plain, made = [t for t in ts if not t.parts["frame_gen"]], [t for t in ts if t.parts["frame_gen"]]
+    label = lambda t, axes=AXES[:4]: " · ".join(
+        x for x in (_said(a, t.parts[a]) for a in axes if a != "resolution" or a not in shared) if x) or "Not recorded"
+    same_base = len({label(t) for t in made}) == 1
+    name = {id(t): label(t) if not t.parts["frame_gen"] else label(t, ("frame_gen",)) if same_base else label(t, AXES)
+            for t in ts}
+    top = max((t.mean for t in ts if t.mean), default=0)
+    plays = {t.playable[0] for t in ts if t.playable}
+    one_word = len(plays) == 1 and all(t.playable for t in ts)
+
+    def row(t) -> str:
+        cls, word = _word(t)
+        low = _metric_avg(t, "low_1pct_fps")
+        bar = "gsno" if t.verdict["level"] in ("again", "none") else "gsmade" if t.parts["frame_gen"] else ""
+        text, mark = against_this_pc(t)
+        said = f'<span class="gsm {t.playable[1]}t">{t.playable[0]}</span>' if t.playable and not one_word else ""
+        return (f'<div class="gsr"><span>{esc(name[id(t)])}'
+                + (f' <span class="mark" title="{esc(text)} on this PC">{mark}</span>' if mark else "") + said + "</span>"
+                + (f'<span class="gsw"><span class="gsb {bar}" style="width:{100 * t.mean / top:.0f}%"></span></span>'
+                   if t.mean and top else '<span class="gsw"></span>')
+                + f'<b data-k="FPS">{"-" if t.mean is None else esc(number(t.mean))}</b>'
+                f'<span class="gsn" data-k="1% low">{"-" if low is None else esc(number(low))}</span>'
+                f'<span class="{cls}t">{word.replace("✓ ", "")}</span>'
+                + (f'<a class="okt" href="{esc(t.file)}">Report</a>' if t.file else "<span></span>") + "</div>")
+
+    head = ('<div class="gsr gsh"><span>Settings</span><span></span><span class="gsk">FPS</span>'
+            '<span class="gsk">1% low</span><span>Result</span><span></span></div>')
+    rows = "".join((f'<p class="grp">{title}</p>' if made else "") + head + "".join(map(row, some)) for some, title in (
+        (plain, "Without frame generation"),
+        (made, "With generated frames" + (f", on {esc(label(made[0]))}" if made and same_base else ""))) if some)
+    notes = ""
+    for t in ts:
+        level, (cls, word) = t.verdict["level"], _word(t)
+        if level == "trusted" and not _stopped(t):
             continue
-        first, rows = ts[0], ""
-        for t in ts:
-            low = _metric_avg(t, "low_1pct_fps")
-            if t is first:
-                word = "the first"
-            elif t.mean is None:
-                word = ""
-            elif first.mean is None or "again" in (t.verdict["level"], first.verdict["level"]):
-                word = "not compared"
-            else:
-                found = difference([r["score"] for r in first.done], [r["score"] for r in t.done])
-                word = f"{(t.mean / first.mean - 1) * 100:+.1f}%" + (
-                    "" if found["word"] == REAL else f" · {difference_text(found)}")
-            rows += (f"<tr><td>{esc(settings_used(t)) or 'not recorded'}</td>"
-                     f'<td class="n">{"No result" if t.mean is None else esc(number(t.mean))}</td>'
-                     f'<td class="n">{"" if low is None else esc(number(low))}</td><td class="n">{word}</td></tr>')
-        out += (f'<div class="card"><p class="tname">{esc(first.title)}: {len(ts)} settings</p><table class="sets">'
-                f'<tr><th>Settings</th><th class="n">FPS</th><th class="n">1% low</th>'
-                f'<th class="n">Against the first</th></tr>{rows}</table></div>')
+        full = esc(label(t, AXES))
+        busy = busy_runs(t.export, t.name)[:1] if level == "again" else []       # which program, in which run
+        why = esc("; ".join([_reason(t).rstrip(".")] + busy))
+        notes += (f'<p class="gsm gsnote"><b class="{cls}t">{full}</b> '
+                  + (f"is not compared: {why}. Run it again." if level == "again" and not _stopped(t) else
+                     f"{word[0].lower() + word[1:]}: {why}.") + "</p>")
+    good = sum(1 for t in ts if t.verdict["level"] == "trusted")
+    kinds = len({settings_used(t) for t in ts})
+    about = " · ".join(x for x in (_said("resolution", ts[0].parts["resolution"]) if "resolution" in shared else "",
+                                   f"{kinds} settings", f"{good} of {len(ts)} trusted",
+                                   f"all {next(iter(plays)).lower()}" if one_word else "") if x)
+    return (f'<div class="card gs"><p class="title">{esc(ts[0].title)}</p><p class="gsm">{esc(about)}</p>{rows}'
+            f"{_setting_changes(ts, shared, same_base)}{notes}</div>")
+
+
+def _game_cards(tests) -> str:
+    """A card per game; one that ran with several settings has one card for all of them."""
+    out, done = "", set()
+    for t in tests:
+        ts = [x for x in tests if x.name == t.name]
+        if len({settings_used(x) for x in ts}) < 2:
+            out += _card(t, t.file)
+        elif t.name not in done:
+            out += several_settings(ts)
+        done.add(t.name)
     return out
 
 
@@ -239,16 +333,17 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
         opened = " open" if kind == "game" and len(ts) == len(tests) else ""   # a line of games: few, open (owner)
         parts.append(f'<details class="part"{opened}><summary>{label}<span class="cnt">{len(ts)}</span>{_marks(m.count(UP), m.count(DOWN))}'
                      f'<span class="r">{state} · {esc(dur(sum(t.outcome.get("seconds") or 0 for t in ts)))}</span></summary>'
-                     f'<div class="in">{several_settings(ts) if kind == "game" else ""}'
-                     f'{"".join(_card(t, t.file) for t in ts)}</div></details>')
+                     f'<div class="in">{_game_cards(ts) if kind == "game" else "".join(_card(t, t.file) for t in ts)}'
+                     f'</div></details>')
 
     body = (head + check + pc + "<h2>Tests</h2>" + "".join(parts) + section(summary_rows(tests))
             + '<p class="foot">DetailsBench · open a test for its charts, why and details for experts</p>')
     environment = (export.get("manifest") or {}).get("environment")
     title = device_name.titled(environment, f"Summary - {len(levels)} tests - Session #{session.get('id')}")
+    settings_css = SETTINGS if 'class="card gs"' in body else ""
     page = ('<!doctype html><html lang="en"><head><meta charset="utf-8">'
             '<meta name="viewport" content="width=device-width, initial-scale=1">'
-            f"<title>{esc(title)}</title><style>{_fonts()}{STYLE}{device_name.CSS}{EXTRA}</style></head>"
+            f"<title>{esc(title)}</title><style>{_fonts()}{STYLE}{device_name.CSS}{EXTRA}{settings_css}</style></head>"
             f"<body><main>{device_name.header(environment)}{body}</main></body></html>")
     return page.replace("src=", "src&#61;")
 
@@ -270,4 +365,22 @@ details.part summary{display:flex;align-items:baseline;gap:10px}details.part sum
 a.tname:hover{text-decoration:underline}
 .tiles.runs{margin-top:10px}
 @media (max-width:560px){.tiles.four{grid-template-columns:repeat(2,1fr)}details.part summary{flex-wrap:wrap}}
+"""
+
+# a game with several settings: one row each; on a phone the bar goes under the name and the numbers under it
+SETTINGS = """
+main{max-width:900px}
+.gsm{color:var(--m);margin:2px 0 0;font-size:14px}.gsr .gsm{display:block}.gsm.okt{color:var(--s)}.gsm.caret{color:var(--a)}.gsm.badt{color:var(--r)}
+.gsnote{margin-top:12px}.gs .title{overflow-wrap:anywhere}
+.gs .grp{color:var(--m);font-weight:600;margin:12px 0 6px}
+.gsr{display:grid;grid-template-columns:225px 1fr 64px 64px 96px 52px;gap:12px;align-items:center;padding:8px 0;border-top:1px solid var(--l)}
+.gsh{border:0;color:var(--m);padding:8px 0 4px}.gsk{text-align:right}.gsr b,.gsn{text-align:right;font-family:"IBM Plex Mono",Consolas,monospace}
+.gsb{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--s)}.gsb.gsno{background:var(--m);opacity:.4}
+.gsb.gsmade{background:repeating-linear-gradient(45deg,var(--s) 0 5px,transparent 5px 8px);border:1px solid var(--s)}
+.gsf{display:grid;grid-template-columns:225px 1fr auto;gap:12px;padding:8px 0;border-top:1px solid var(--l)}.gsf .gsm{margin:0}
+.gsf b{text-align:right;font-size:14px}
+@media (max-width:640px){.gsh{display:none}.gsr{grid-template-columns:repeat(4,auto);justify-content:space-between;gap:6px 10px}
+.gsr>span:first-child,.gsw{grid-column:1/-1}.gsr b,.gsn{text-align:left}
+.gsr [data-k]::before{content:attr(data-k) " ";color:var(--m);font:14px "IBM Plex Sans","Segoe UI",sans-serif}
+.gsf{grid-template-columns:1fr auto;gap:0 12px}.gsf span.gsm{grid-row:2;grid-column:1/-1}}
 """

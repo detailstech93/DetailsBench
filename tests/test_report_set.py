@@ -361,7 +361,51 @@ def test_a_game_run_with_several_settings_is_compared_and_keeps_a_report_of_each
     text = rs.write_line_summary(exports, tmp_path / "reports", []).read_text(encoding="utf-8")
     for n in range(3):
         assert text.count(f'href="cyberpunk2077_builtin_benchmark_2026-11-04_15-3{n}-00.html"') >= 1
-    assert ": 3 settings</p>" in text and "1920×1080 · Ultra · no upscaling" in text and text.count("1920×1080 · Low") == 2
-    assert "+21.8%" in text and "the first" in text and "+0.0% · " in text
+    assert "1080p · 3 settings · " in text and text.count('class="card gs"') == 1 and "instead of Ultra" in text
+    assert text.count(">Report</a>") == 3 and "98.73 to 120.3 FPS" in text and ">+22%</b>" in text
+    assert ">Too close to call</b>" in text                 # Low against Ultra: 98.77 and 98.73
     one = rs.write_line_summary(exports[:1], tmp_path / "one", []).read_text(encoding="utf-8")
-    assert "settings</p>" not in one
+    assert 'class="card gs"' not in one
+
+
+def _line_of(tmp_path, runs, busy_first=False):
+    db, exports = Database(str(tmp_path / "r.db")), []
+    for n, (forced, scores) in enumerate(runs):
+        sid = db.create_session("line")
+        for k, score in enumerate(scores, 1):
+            rid = db.create_result(sid, "cyberpunk2077_builtin_benchmark", "game", score, unit="fps", run_index=k,
+                                   status="completed", duration_seconds=90, note="Settings used: Resolution: 1920x1080, "
+                                   "Preset: Custom, Upscaler: Off, Ray tracing: Off, Frame generation: Off; Forced: " + forced)
+            db.save_result_metrics(rid, {"low_1pct_fps": (round(score * 0.7, 2), "FPS"),
+                                         "tel_cpu_other_avg": (13.0 if busy_first and n == 0 and k == 1 else 1.0, "%")})
+        export = build_session_export(db, sid)
+        export["session"]["created_at"] = f"2026-12-26T16:{10 + n}:00"
+        exports.append(export)
+    return rs.write_line_summary(exports, tmp_path / "reports", []).read_text(encoding="utf-8")
+
+
+def test_the_settings_card_says_what_each_setting_changed(tmp_path):
+    """Owner 2026-12-26: the old table was not understood, and the same results stood again under it."""
+    near = lambda x: (x - 0.2, x, x + 0.2)
+    text = _line_of(tmp_path, (
+        ("preset Ultra, ray_tracing Off, upscaler Off", near(142.8)),
+        ("preset Ultra, ray_tracing Ultra, upscaler Off", near(80.4)),
+        ("preset Ultra, ray_tracing Off, upscaler DLSS Quality", near(141.3)),
+        ("preset Ultra, ray_tracing Ultra, upscaler DLSS Quality", near(108.7)),
+        ("preset Ultra, ray_tracing Ultra, upscaler DLSS Quality, frame_gen DLSS x2", near(201.8)),
+        ("preset Ultra, ray_tracing Ultra, upscaler DLSS Quality, frame_gen DLSS x4", near(366.7))))
+    assert "With generated frames, on Ultra · DLSS Quality · RT Ultra" in text and "Frame generation 4x" in text
+    changed = text[text.index("What each setting changed"):]
+    assert "141.3 to 108.7 FPS, with DLSS Quality" in changed and ">-23%</b>" in changed
+    assert "80.40 to 108.7 FPS, with RT Ultra" in changed and ">+35%</b>" in changed
+    assert "108.7 to 366.7 FPS</span>" in changed and ">+237%</b>" in changed
+    assert text.count('class="gsb gsmade"') == 2 and 'class="tiles runs"' not in text      # no card per setting under it
+
+
+def test_a_setting_to_run_again_is_shown_and_not_compared(tmp_path):
+    text = _line_of(tmp_path, (("preset Ultra, upscaler Off", (129.8, 130.0, 130.2)),
+                               ("preset Ultra, upscaler DLSS Quality", (150.0, 150.2, 150.4)),
+                               ("preset Ultra, upscaler DLSS Performance", (190.0, 190.2, 190.4))), busy_first=True)
+    card = text[text.index('class="card gs"'):]
+    assert "is not compared: " in card and "Run it again." in card and "gsb gsno" in card
+    assert "DLSS Performance instead of DLSS Quality" in card and "130.0 to" not in card

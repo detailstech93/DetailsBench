@@ -246,19 +246,27 @@ for _id in ("geekbench7_cpu", "geekbench7_gpu_opencl", "geekbench7_gpu_vulkan", 
 INSTALLERS["geekbench7_gpu_opencl"] = {**INSTALLERS["geekbench_7"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
     "x64": {**_GEEKBENCH_LINUX[7], "then": "opencl"}, "arm64": {**_GEEKBENCH_LINUX_ARM[7], "then": "opencl"}}}}
 # Geekbench AI 1.8.0 for Linux x64 (linked on geekbench.com/ai/download, 2026-12-24). No checksum is published: size and
-# SHA-256 pinned from the download here (owner said yes); 1,225,556,375 bytes unpacked. Windows: Primate Labs has only an
-# .exe installer and winget only an older version (1.5.0), so it keeps the official page's button
-_GEEKBENCH_AI = {"linux": {"arch": ["x64"], "zip_by_arch": {"x64": {
+# SHA-256 pinned from the download here (owner said yes); 1,225,556,375 bytes unpacked. Windows: winget has only 1.5.0
+# (2026-12-26), so the app downloads Primate Labs' own installer (its page's link, x64 and ARM; its signature was valid on
+# 2026-12-26) and runs it silently behind Windows' administrator question ("then": app/pro/geekbench_ai.py)
+_GEEKBENCH_AI = {"windows": {"arch": ["x64", "arm64"], "zip": {
+    "product": "Geekbench AI for Windows", "version": "1.8.0",
+    "url": "https://cdn.geekbench.com/GeekbenchAI-1.8.0-WindowsSetup.exe",
+    "hosts": ["cdn.geekbench.com"], "size": 664814856,
+    "sha256": "ce00c86503bc9321de333d3abdab3dc4611f4fbce8be2c21978c038e1e81de13",
+    "folder": "geekbench-ai-1.8.0-windows-setup", "exe": "GeekbenchAI-1.8.0-WindowsSetup.exe",
+    "single": True, "admin": True, "then": "geekbench_ai_setup"}}, "linux": {"arch": ["x64"], "zip_by_arch": {"x64": {
     "product": "Geekbench AI for Linux (x86-64)", "version": "1.8.0",
     "url": "https://cdn.geekbench.com/GeekbenchAI-1.8.0-Linux.tar.gz",
     "hosts": ["cdn.geekbench.com"], "size": 1001500472,
     "sha256": "9777c9b5b82ce2568cdbd6287b87de986f49ffb4cdde121697e493ec238911d4",
     "folder": "geekbench-ai-1.8.0-linux", "exe": "GeekbenchAI-1.8.0-Linux/banff",
     "max_unpacked": 1400 * 1024 ** 2}}}}
-for _id in ("geekbench_ai_cpu_onnx", "geekbench_ai_cpu_openvino", "geekbench_ai_gpu_openvino", "geekbench_ai_cpu_tflite"):
+for _id in ("geekbench_ai_cpu_onnx", "geekbench_ai_gpu_directml", "geekbench_ai_cpu_openvino", "geekbench_ai_npu_openvino",
+            "geekbench_ai_cpu_tflite"):
     INSTALLERS[_id] = _GEEKBENCH_AI
 # its Intel GPU test runs through Intel's own OpenCL driver: the same Install puts it in (owner, 2026-12-25)
-INSTALLERS["geekbench_ai_gpu_openvino"] = {"linux": {"arch": ["x64"], "zip_by_arch": {
+INSTALLERS["geekbench_ai_gpu_openvino"] = {"windows": _GEEKBENCH_AI["windows"], "linux": {"arch": ["x64"], "zip_by_arch": {
     "x64": {**_GEEKBENCH_AI["linux"]["zip_by_arch"]["x64"], "then": "opencl"}}}}
 # GravityMark 1.89 (Tellusim), x64, from tellusim.com/download as linked on gravitymark.tellusim.com, read on
 # 2026-10-20. No checksum is published: size and SHA-256 pinned from the downloads here (owner asked for it). Its

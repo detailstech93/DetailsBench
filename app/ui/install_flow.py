@@ -85,13 +85,24 @@ def _opencl_install(exe, progress):
     return geekbench.install_opencl(progress)
 
 
+def _geekbench_ai_text() -> str:
+    from app.pro import geekbench_ai
+    return geekbench_ai.setup_text()
+
+
+def _geekbench_ai_install(exe, progress):
+    from app.pro import geekbench_ai
+    return geekbench_ai.run_setup(exe, progress)
+
+
 # what the same Install button downloads after a "zip" tool ("then" in data/installers.py): (text for the
 # question, download(exe, progress) -> winget.Outcome)
 THEN = {"blender_content": (_blender_text, _blender_download),
         "ncurses5": (_ncurses_text, _ncurses_install),
         "handbrake_cli": (_handbrake_text, _handbrake_install),
         "vcredist": (_vcredist_text, _vcredist_install),
-        "opencl": (_opencl_text, _opencl_install)}
+        "opencl": (_opencl_text, _opencl_install),
+        "geekbench_ai_setup": (_geekbench_ai_text, _geekbench_ai_install)}
 
 
 REMOTE_KINDS = ("zip", "lmstudio", "winget", "linux")

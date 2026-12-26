@@ -66,8 +66,8 @@ def runtime_version(read=None) -> Optional[str]:
     return (read or get_pe_version)(str(RUNTIME_DLL))
 
 
-def runtime_old(read=None) -> Optional[str]:
-    """Why Microsoft's Visual C++ runtime here is too old for y-cruncher, or None (always None off Windows)."""
+def runtime_old(read=None, program: str = "y-cruncher") -> Optional[str]:
+    """Why Microsoft's Visual C++ runtime here is too old for the program, or None (always None off Windows)."""
     if _os_key() != "windows":
         return None
     version = runtime_version(read)
@@ -75,13 +75,13 @@ def runtime_old(read=None) -> Optional[str]:
     if parts >= RUNTIME_MIN:
         return None
     # "not installed": only that state gets the Install button (app/catalog.py _workload_state)
-    return (f"Microsoft's Visual C++ runtime {RUNTIME_MIN[0]}.{RUNTIME_MIN[1]} or newer, which y-cruncher needs, is not "
+    return (f"Microsoft's Visual C++ runtime {RUNTIME_MIN[0]}.{RUNTIME_MIN[1]} or newer, which {program} needs, is not "
             f"installed (this PC has {version or 'none'}): press Install")
 
 
-def runtime_install_text(read=None) -> str:
-    """What the Install button does after y-cruncher (shown before the owner says Yes)."""
-    why = runtime_old(read)
+def runtime_install_text(read=None, program: str = "y-cruncher") -> str:
+    """What the Install button does after the program (shown before the owner says Yes)."""
+    why = runtime_old(read, program)
     if not why:
         return "Microsoft's Visual C++ runtime here is new enough for it."
     return (why.split(": press Install")[0] + ". So then Microsoft's Visual C++ Redistributable (x64), with Windows "
@@ -89,20 +89,21 @@ def runtime_install_text(read=None) -> str:
             "an administrator prompt on the PC, someone must press Yes there.")
 
 
-def install_runtime(exe=None, progress=lambda text: None, read=None, describe=None, install=None):
-    """After y-cruncher: Microsoft's Visual C++ runtime when it is too old (winget.Outcome)."""
+def install_runtime(exe=None, progress=lambda text: None, read=None, describe=None, install=None,
+                    program: str = "y-cruncher"):
+    """After the program: Microsoft's Visual C++ runtime when it is too old (winget.Outcome)."""
     from app.install import winget
     if not runtime_old(read):
-        return winget.Outcome(True, "y-cruncher is ready.")
+        return winget.Outcome(True, f"{program} is ready.")
     progress("Installing Microsoft's Visual C++ runtime (Windows may ask for administrator rights)...")
     pkg = (describe or winget.describe)("vcredist_x64")
     outcome = (install or winget.install)(pkg)
     if outcome.ok and runtime_old(read):
-        return winget.Outcome(False, "y-cruncher was installed; the Visual C++ runtime installer ended, but "
+        return winget.Outcome(False, f"{program} was installed; the Visual C++ runtime installer ended, but "
                                      f"{RUNTIME_DLL.name} is still older than "
                                      f"{RUNTIME_MIN[0]}.{RUNTIME_MIN[1]}: restart Windows, then Rescan.")
-    return winget.Outcome(outcome.ok, "y-cruncher and Microsoft's Visual C++ runtime are ready." if outcome.ok
-                          else "y-cruncher was installed; " + outcome.message)
+    return winget.Outcome(outcome.ok, f"{program} and Microsoft's Visual C++ runtime are ready." if outcome.ok
+                          else f"{program} was installed; " + outcome.message)
 
 
 def _os_key() -> str:

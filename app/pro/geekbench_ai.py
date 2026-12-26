@@ -15,6 +15,7 @@ Quantized one; the other two are the run's metrics, shown next to it, and the re
 by itself (app/library/package.py).
 """
 
+import hashlib
 import ntpath
 import os
 import re
@@ -96,6 +97,78 @@ def program_path(platform: Optional[str] = None, env=None, isfile=os.path.isfile
     return None
 
 
+def setup_text() -> str:
+    """What the Install button does after the download on Windows (shown before the owner says Yes)."""
+    from app.pro import ycruncher
+    text = ("Then Primate Labs' own installer runs without its windows: Windows shows an administrator prompt on the PC, "
+            "someone must press Yes there.")
+    return text + (" " + ycruncher.runtime_install_text(program="Geekbench AI") if ycruncher.runtime_old() else "")
+
+
+def run_setup(setup, progress=lambda text: None, elevate=None, find=program_path, runtime=None, sha256: str = ""):
+    """Windows: the downloaded installer (NSIS: /S is silent), behind Windows' own administrator prompt, then Microsoft's
+    Visual C++ runtime when it is too old (its onnxruntime.dll and openvino.dll load it). winget.Outcome."""
+    from app.frames.elevated import run_elevated
+    from app.install.winget import Outcome
+    from app.pro import ycruncher
+    from data.installers import INSTALLERS
+    setup = Path(setup)
+    wanted = sha256 or INSTALLERS["geekbench_ai_cpu_onnx"]["windows"]["zip"]["sha256"]
+    # read again right before it gets administrator rights: it may lie here since an earlier try
+    digest = hashlib.sha256()
+    with open(setup, "rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    if digest.hexdigest() != wanted:
+        shutil.rmtree(setup.parent, ignore_errors=True)
+        return Outcome(False, "Geekbench AI was not installed: its installer is not the checked file any more and was "
+                              "deleted. Press Install again.")
+    progress("Installing Geekbench AI (press Yes in Windows' administrator prompt)...")
+    done = (elevate or run_elevated)(str(setup), ["/S"], None, 900)
+    if done.status == "uac_declined":
+        return Outcome(False, "Geekbench AI was not installed: Windows' administrator prompt was not accepted. The "
+                              "download is kept for the next try.")
+    if not find():
+        return Outcome(False, f"Geekbench AI was not installed: its installer ended ({done.error or done.exit_code}) but "
+                              "the program is not there.")
+    shutil.rmtree(setup.parent, ignore_errors=True)
+    return (runtime or ycruncher.install_runtime)(setup, progress, program="Geekbench AI")
+
+
+INTEL_NPUS = {"7D1D", "AD1D", "643E", "B03E", "FD3E", "D71D"}     # Linux's ivpu driver: ivpu_drv.h, read 2026-12-26
+COMPUTE_CLASS = "{f01a9d53-3ff6-48d2-9f97-c8a7004be10c}"          # Windows' device class of NPUs
+
+
+def intel_npu(pci: Optional[List[Tuple[str, str]]] = None) -> Optional[bool]:
+    """Has this Windows PC an Intel NPU? From its PCI devices, so one whose driver is missing counts too; a newer one
+    by its device class. None: could not be read."""
+    if pci is None:
+        try:
+            pci = _pci_devices()
+        except (ImportError, OSError):
+            return None
+    return any(m and (m.group(1) in INTEL_NPUS or cls.lower() == COMPUTE_CLASS) for name, cls in pci
+               for m in [re.match(r"VEN_8086&DEV_([0-9A-F]{4})", name.upper())])
+
+
+def _pci_devices() -> List[Tuple[str, str]]:
+    """(hardware id, device class) of every PCI device Windows knows."""
+    import winreg
+    out = []
+    with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE, r"SYSTEM\CurrentControlSet\Enum\PCI") as root:
+        for i in range(winreg.QueryInfoKey(root)[0]):
+            name = winreg.EnumKey(root, i)
+            with winreg.OpenKey(root, name) as device:
+                for k in range(winreg.QueryInfoKey(device)[0]):
+                    with winreg.OpenKey(device, winreg.EnumKey(device, k)) as one:
+                        try:
+                            cls = str(winreg.QueryValueEx(one, "ClassGUID")[0])
+                        except OSError:
+                            cls = ""
+                    out.append((name, cls))
+    return out
+
+
 def parse_list(text: str) -> List[Row]:
     rows = []
     for line in text.splitlines():
@@ -159,6 +232,18 @@ class GeekbenchAIWorkload(Workload):
             return None
         gone = time.monotonic() - self._started
         return min(0.97, gone / EXPECTED_SECONDS), max(0.0, EXPECTED_SECONDS - gone)
+
+    def system_blocks(self, gpus: Optional[Callable] = None, npu: Callable = intel_npu) -> Optional[str]:
+        """OpenVINO's graphics part runs on Intel graphics only and its NPU part on Intel's NPU: hidden from the start on a
+        PC without them (owner, 2026-12-26). What could not be read hides nothing."""
+        if (self.framework, self.backend) == ("OpenVINO", "GPU"):
+            from app.ai.mlperf_client import gpu_names
+            names = [n for n in (gpus or gpu_names)() if n]
+            if names and not any("intel" in n.lower() for n in names):
+                return "OpenVINO runs on Intel graphics only; this PC has " + ", ".join(names)
+        if self.backend == "NPU" and npu() is False:
+            return "it needs an Intel NPU; this PC has none"
+        return None
 
     def availability(self) -> Tuple[bool, str]:
         if not self.exe:

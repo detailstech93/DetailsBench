@@ -189,3 +189,13 @@ def test_directml_out_of_memory_is_named_and_the_test_is_not_run_again(tmp_path)
     db = Database(str(tmp_path / "r.db"))
     AutomationRunner(db, db.create_session("auto"), [PlanItem(Once(), 3, 1, retries=1)], tmp_path / "o").run()
     assert Once.runs == 1                       # the warm-up only
+
+
+def test_phi4_reasoning_is_not_listed_on_an_amd_pc_even_before_the_install():
+    from app.install.plans import Host
+    host = Host("windows", "x64")
+    wl = mlperf_client.MlperfClientWorkload(test_id="mlperf_client_phi4reason", gpus=lambda: ["AMD Radeon 780M"])
+    wl.exe = None
+    assert "no GPU config for AMD" in wl.system_blocks(host=host)
+    wl.id = "mlperf_client_qwen3"
+    assert wl.system_blocks(host=host) is None

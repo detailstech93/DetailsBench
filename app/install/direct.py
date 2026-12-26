@@ -71,12 +71,15 @@ def problem(plan: dict) -> Optional[str]:
 def confirm_text(name: str, plan: dict, data_dir: Optional[Path] = None) -> str:
     return with_details(
             f"Download and install {name}?\n\n"
-            f"{size_text(plan['size'])} from {urlparse(plan['url']).hostname}. No administrator rights are needed.",
+            f"{size_text(plan['size'])} from {urlparse(plan['url']).hostname}. "
+            + ("Windows asks for administrator rights to install it." if plan.get("admin") else
+               "No administrator rights are needed."),
             f"{plan['product']} {plan['version']} from its official server:\n{plan['url']}\n"
             f"Size {size_text(plan['size'])}, {checksum_text(plan)}\n"
             f"Kept only if the size and checksum match the ones checked when it was added to the app.\n\n"
             f"It is {'saved' if plan.get('single') else 'extracted'} to {target_folder(plan, data_dir)}; "
-            f"{'' if plan.get('then') else 'nothing is run and '}no administrator rights are needed. {plan.get('note', '')}").strip()
+            + ("its installer then runs, and the downloaded file is deleted." if plan.get("admin") else
+               f"{'' if plan.get('then') else 'nothing is run and '}no administrator rights are needed. {plan.get('note', '')}")).strip()
 
 
 def checksum_text(plan: dict) -> str:

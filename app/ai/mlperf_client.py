@@ -219,7 +219,10 @@ class MlperfClientWorkload(Workload):
         if host.os == "windows" and host.arch == "arm64":
             return "MLPerf Client on Windows ARM has Qualcomm NPU configs only, which the app does not run"
         # a scenario with no config for this PC's graphics card is hidden like another OS's test (owner's GEEKOM,
-        # 2026-11-17: Phi-4 reasoning ships Intel and NVIDIA configs only); known once the tool is installed
+        # 2026-11-17: Phi-4 reasoning ships Intel and NVIDIA configs only); from the start (owner, 2026-12-26), since the
+        # pinned 2.0.1 has a graphics config of every maker for the other three
+        if not self.exe and self.id == "mlperf_client_phi4reason" and vendors(self._gpus()) == ["amd"]:
+            return "MLPerf Client has no GPU config for AMD in " + self.folder
         if self.exe and not self.config:
             return pick_config(self.exe.parent, self.folder, self._gpus())[1]
         return None

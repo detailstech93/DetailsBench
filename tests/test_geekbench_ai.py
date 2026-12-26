@@ -286,3 +286,54 @@ def test_the_library_files_each_score_by_itself_under_the_part_it_ran_on(tmp_pat
 def test_efficiency_of_a_gpu_test_that_left_the_card_idle_is_the_processors():
     from app.efficiency import parts
     assert parts("gpu", gpu_idle=True)[0][1] == "CPU" and parts("gpu")[0][1] == "graphics card"
+
+
+def test_windows_installs_the_vendors_own_checked_installer(tmp_path):
+    """Owner 2026-12-26: "why does the tool not download them by itself?" (Windows had only the page's button)."""
+    import hashlib
+    from types import SimpleNamespace
+    from app.install import direct
+    from app.install.plans import Host, plan_for
+    from app.install.winget import Outcome
+    from app.ui.install_flow import THEN
+    from data.test_catalog import TEST_INFO
+    for test_id in ga.MODES:
+        plan = plan_for(test_id, host=Host("windows", "x64"))
+        if "windows" in TEST_INFO[test_id]["supported_os"]:
+            assert plan["kind"] == "zip" and plan["then"] in THEN and direct.problem(plan) is None
+            text = direct.confirm_text("Geekbench AI", plan)
+            assert "asks for administrator rights" in text and "No administrator" not in text
+    setup = tmp_path / "setup" / "s.exe"
+    good, asked = hashlib.sha256(b"MZ").hexdigest(), []
+
+    def go(status, there, sha=good):
+        setup.parent.mkdir(exist_ok=True)
+        setup.write_bytes(b"MZ")
+        return ga.run_setup(setup, elevate=lambda exe, args, cwd, limit: asked.append(args) or SimpleNamespace(
+            status=status, exit_code=0, error=None), find=lambda: there, sha256=sha,
+            runtime=lambda exe, progress, program: Outcome(True, f"{program} is ready."))
+    changed = go("exited", "banff", sha="0" * 64)          # not the checked file: never gets administrator rights
+    assert not changed.ok and not asked and not setup.exists()
+    declined = go("uac_declined", None)
+    assert not declined.ok and "not accepted" in declined.message and setup.exists()
+    assert not go("exited", None).ok
+    done = go("exited", "banff")
+    assert done.ok and asked[-1] == ["/S"] and not setup.parent.exists()
+
+
+def test_a_pc_without_intel_graphics_or_npu_does_not_list_those_tests(monkeypatch):
+    """Owner 2026-12-26: a device that does not support a test must not show it at all."""
+    from app.catalog import workload_entries
+    wl = {t: ga.GeekbenchAIWorkload(t, exe="") for t in ga.MODES}
+    gpu, npu = wl["geekbench_ai_gpu_openvino"], wl["geekbench_ai_npu_openvino"]
+    assert "Intel graphics only" in gpu.system_blocks(gpus=lambda: ["AMD Radeon 780M"])
+    assert gpu.system_blocks(gpus=lambda: [CARD, "Intel(R) Graphics"]) is None
+    assert gpu.system_blocks(gpus=lambda: []) is None                       # not read: hides nothing
+    assert npu.system_blocks(npu=lambda: False) and npu.system_blocks(npu=lambda: None) is None
+    assert ga.intel_npu([("VEN_8086&DEV_AD1D&SUBSYS_1", "")]) is True       # no driver yet: it still has one
+    assert ga.intel_npu([("VEN_8086&DEV_FFFF", ga.COMPUTE_CLASS)]) is True
+    assert ga.intel_npu([("VEN_1022&DEV_1502", ga.COMPUTE_CLASS), ("VEN_8086&DEV_7D55", "{x}")]) is False
+    monkeypatch.setattr("app.ai.mlperf_client.gpu_names", lambda: ["AMD Radeon 780M"])
+    env = {"os_family": "windows", "native_arch": "x64"}
+    shown = {e.id: e.compatible for e in workload_entries(list(wl.values()), env)}
+    assert shown["geekbench_ai_gpu_openvino"] is False and shown["geekbench_ai_gpu_directml"] is True

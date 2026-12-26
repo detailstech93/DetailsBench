@@ -1087,25 +1087,34 @@ def _metric_avg(t: _Test, key: str):
     return sum(vals) / len(vals) if vals else None
 
 
-def settings_used(t: _Test) -> str:
-    """What the game ran with, in a line, to tell its runs with several settings apart ("" when not recorded)."""
+def settings_parts(t: _Test) -> dict:
+    """What the game ran with: resolution, preset, upscaler, ray_tracing, frame_gen ("" when off or not recorded);
+    known: the library knows this game's options."""
     from app.library.games import NOT_READ, _forced, _off, game_settings
     note = _game_notes(t)
     g = game_settings(t.name, t.done[-1].get("note") if t.done else "", True)
     if g is None:                   # a game the library does not know: the size and quality its file says
         s = {k: v for k, v in _game_settings_list(t) if not v.startswith(NOT_READ)}
-        return " · ".join(x for x in (s.get("Resolution", "").replace("x", "×"),
-                                      s.get("Quality preset") or s.get("Preset")) if x)
+        return {"resolution": s.get("Resolution", "").replace("x", "×"),
+                "preset": s.get("Quality preset") or s.get("Preset") or "", "upscaler": "", "ray_tracing": "",
+                "frame_gen": "", "known": False}
     on = lambda key: "" if g[key] in (None, "Off") else g[key]
     rt = _forced(note.get("Forced", ""), "ray_tracing")
     rt = on("ray_tracing") if rt is None or _off(rt) else rt
     up = on("upscaler")
     if up in ("Quality", "Balanced", "Performance", "Ultra Performance", "DLAA"):      # SOTTR says "DLSS: Quality"
         up = f"DLSS {up}"
+    return {"resolution": g["resolution"].replace("x", "×"), "preset": g["preset"], "upscaler": up,
+            "ray_tracing": rt if on("ray_tracing") else "", "frame_gen": on("frame_gen"), "known": True}
+
+
+def settings_used(t: _Test) -> str:
+    """The same in a line, to tell its runs with several settings apart ("" when not recorded)."""
+    s = settings_parts(t)
     return " · ".join(x for x in (
-        g["resolution"].replace("x", "×"), g["preset"], up or "no upscaling",
-        f"ray tracing {rt}" if on("ray_tracing") else "",
-        f"frame generation {on('frame_gen')}" if on("frame_gen") else "") if x)
+        s["resolution"], s["preset"], s["upscaler"] or ("no upscaling" if s["known"] else ""),
+        s["ray_tracing"] and f"ray tracing {s['ray_tracing']}",
+        s["frame_gen"] and f"frame generation {s['frame_gen']}") if x)
 
 
 def _game_header(t: _Test) -> str:
