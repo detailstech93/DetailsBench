@@ -879,9 +879,9 @@ def test_a_plan_with_steam_games_runs_the_plan_then_each_game_and_a_general_repo
         w.frame_panel.data_dir = tmp_path / "data"
         monkeypatch.setattr(rt, "read_offered", lambda games, data_dir: dict(OFFERED))
         launched, shown, benched = [], [], []
-        monkeypatch.setattr(rt, "launch", lambda window, automatic, choice, opener, after=None, settings=None,
+        monkeypatch.setattr(rt, "launch", lambda window, automatic, choice, opener, after=None, settings=None, shown="",
                             confirm=None, tools_ready=False: launched.append(([e.id for e in automatic], confirm and confirm("x"))) or True)
-        monkeypatch.setattr(rt, "start_other", lambda window, e, choice, after=None, confirmed=False:
+        monkeypatch.setattr(rt, "start_other", lambda window, e, choice, after=None, confirmed=False, shown="":
                             benched.append((e.id, confirmed)) or True)
 
         def ask(window, entries, profile, others, games, offered, initial):

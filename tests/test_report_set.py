@@ -88,7 +88,7 @@ class _Label:
 
 
 class _Page:
-    def watch(self, *a, skip=None):
+    def watch(self, *a, skip=None, line=False):
         self.skip = skip
 
     def offer_report(self, fn):
@@ -152,11 +152,11 @@ def test_a_run_is_marked_until_it_ends_and_nothing_is_packaged_mid_run(tmp_path,
     monkeypatch.setattr(run_tests, "plan_profile", lambda profile, choice: None)
     sent = []
     monkeypatch.setattr(sync, "after_run", lambda w, s: sent.append(s))
-    assert run_tests.launch(window, [SimpleNamespace(ref="a", waits_for_typed_score=lambda: False)],
+    assert run_tests.launch(window, [SimpleNamespace(id="a", name="A", ref="a", waits_for_typed_score=lambda: False)],
                             SimpleNamespace(extra_runs=0), opener=lambda p: None, after=lambda s: None)
     assert window.tests_page.skip is None                       # one test, nothing in line: Stop only
     window.run_line = ["game"]
-    assert run_tests.launch(window, [SimpleNamespace(ref="a", waits_for_typed_score=lambda: False)],
+    assert run_tests.launch(window, [SimpleNamespace(id="a", name="A", ref="a", waits_for_typed_score=lambda: False)],
                             SimpleNamespace(extra_runs=0), opener=lambda p: None, after=lambda s: None)
     assert window.tests_page.skip == panel.skip_test            # games in line after it: Skip (owner, 2026-11-19)
     window.run_line = []
@@ -334,7 +334,7 @@ def test_a_test_whose_score_is_typed_opens_its_report_only_after_the_scores(tmp_
     followed = []
     monkeypatch.setattr(run_tests, "typed_followup", lambda *a, **k: followed.append(a[2]) or ["page"])
     opened = []
-    entry = SimpleNamespace(ref="geekbench6_cpu", waits_for_typed_score=lambda: True)
+    entry = SimpleNamespace(id="geekbench6_cpu", name="Geekbench 6", ref="geekbench6_cpu", waits_for_typed_score=lambda: True)
     assert run_tests.launch(window, [entry], SimpleNamespace(extra_runs=0), opener=opened.append,
                             after=lambda s: None)
     db.create_result(sid, "geekbench6_cpu", "cpu", None, unit="pts", status="invalid", run_index=1,

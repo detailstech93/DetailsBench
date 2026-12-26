@@ -350,6 +350,13 @@ def _playable(db, test_id: str, good: List[dict]) -> Optional[List[str]]:
     return list(found[:2]) if found else None
 
 
+def line_tests(rows: List[dict]) -> List[dict]:
+    """The runs of a line for the page: each game once, with its settings under it (picture approved 2026-12-26)."""
+    return [{"id": f"{r['id']}|{r['settings']}" if r["settings"] else r["id"], "name": r["name"],
+             "settings": r["settings"], "state": r["state"], "text": r["text"], "can_unqueue": r["state"] == "queued"}
+            for r in rows]
+
+
 def plan_tests(panel, db, running: bool, line=()) -> List[dict]:
     """Each test of the plan going on now (or the last one): its state, runs and scores so far; then the tests
     queued but not taken in yet, and the ones waiting in line after the run (line: [Waiting])."""
@@ -643,6 +650,9 @@ class RemoteApi:
                 what = {"game": "Game", "download": "Install"}.get(out["skip_what"], "Run")
                 out["step"] = (f"{what} {min(s.done + 1, s.total)} of {s.total}" if s.counts else
                                test_place(s).capitalize())
+        line = page.line_view(page.get_state() if page.busy else None) if hasattr(page, "line_view") else None
+        if line and running:                # where the line is, as on the Tests screen (owner 2026-12-26)
+            out.update(text=line["head"], step=line["under"], percent=line["percent"])
         try:                                # battery or charger, plan, mode: always (owner 2026-12-14)
             from app.telemetry.sources import power_now, power_parts
             out["power"] = power_parts(power_now())
@@ -656,7 +666,12 @@ class RemoteApi:
             p = out["percent"]
             if running and p and 0 < p < 100 and gone > 5:
                 out["left"] = "about " + elapsed_text(gone * (100 - p) / p)
-        out["tests"] = plan_tests(panel, w.db, running, getattr(w, "run_line", []) if running else [])
+        if line and running:
+            out.update(elapsed=line["gone"], left=line["left"])
+        if line and all(r["id"] for r in line["rows"]):
+            out["tests"] = line_tests(line["rows"])
+        else:
+            out["tests"] = plan_tests(panel, w.db, running, getattr(w, "run_line", []) if running else [])
         out["can_queue"] = self._phone_queueable()
         box = getattr(page, "shutdown_box", None)
         if box is not None:                     # the box on the Tests screen, changed here too (owner, 2026-10-24)
@@ -736,13 +751,14 @@ class RemoteApi:
 
     def unqueue(self, test_id: str) -> Tuple[bool, str]:
         def run():
-            entry = self._entry(test_id)[0]
+            wid, one, settings = test_id.partition("|")         # one of a game's runs in line (line_tests)
+            entry = self._entry(wid)[0]
             if entry is None:
                 return False, "No such test on this PC."
             if not self.window.tests_page.busy:
                 return False, "Nothing is running."
             from app.ui.run_tests import unqueue
-            why = unqueue(self.window, entry)
+            why = unqueue(self.window, entry, settings if one else None)
             if why is None:
                 logger.info("%s taken out of the line from the remote page", test_id)
             return why is None, self.window.status_label.text()

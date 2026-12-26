@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
 from app import notify
 from app.catalog import TestEntry
 from app.games import presets
+from app.ui import line_progress
 from app.ui.look import mark
 from app.ui.tests_page import RunState, elapsed_text
 
@@ -1125,6 +1126,16 @@ def by_settings(p: Prepared, entry: TestEntry) -> List[Prepared]:
             for s in sets]
 
 
+def settings_of(p: Prepared, entry: TestEntry) -> str:
+    """The settings a game of the line runs with, in the game's own words; "" for any other test."""
+    named, choice = getattr(p, "settings_name", ""), getattr(p, "choice", None)
+    game = game_of(entry) if choice is not None else None
+    if named or not game:
+        return named
+    mine = (getattr(choice, "game_presets", None) or {}).get(game[0], getattr(choice, "preset", None))
+    return settings_name(game[0], mine, (p.offered.get(game[0]) or (None, None))[0]) if mine is not None else ""
+
+
 def lacking_asked(p: Prepared) -> Dict[str, str]:
     """{app id: why} for the games whose preset asks an upscaler or ray tracing the game cannot be set to (owner,
     2026-11-14: such a game is left out of the run, not run without it)."""
@@ -1242,20 +1253,22 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
                                     + ", ".join(w.name for w in rest) + ". Stopping one stops the rest."
                                     + (f" {helper}" if helper else ""))
         return True
+    one = automatic + others
+    shown = {"shown": settings_of(p, one[0])} if len(one) == 1 and settings_of(p, one[0]) else {}
     if not automatic:
         if any(w.entry.source == "steam" for w in getattr(window, "run_line", [])):
             _one_prompt_for_games(window)       # the games after a plan: one prompt for all of them
         if steps[0].prepared.choice is not choice:      # one settings kept on its card: those, not the card's
             return begin(window, steps[0].prepared, opener, after)
         return start_other(window, others[0], choice, after, confirmed=p.confirmed,
-                           **({"settings": p.settings_name} if p.settings_name else {}))
+                           **({"settings": p.settings_name} if p.settings_name else {}), **shown)
     if p.confirmed:         # a plan test in a line: the run dialog was the owner's OK (owner, 2026-11-04)
         def confirm(text: str) -> bool:
             logger.info("In line, started without asking again: %s", text.splitlines()[0] if text else "")
             return True
         return launch(window, automatic, choice, opener, after=after, settings=p.settings, confirm=confirm,
-                      tools_ready=p.tools_ready)
-    return launch(window, automatic, choice, opener, after=after, settings=p.settings)
+                      tools_ready=p.tools_ready, **shown)
+    return launch(window, automatic, choice, opener, after=after, settings=p.settings, **shown)
 
 
 def running(window) -> bool:
@@ -1281,8 +1294,8 @@ def line_of(window) -> List[Waiting]:
 
 
 def line_marks(window) -> Dict[str, str]:
-    """The amber "In line" dot of each test waiting in the line."""
-    return {w.entry.id: "queued" for w in getattr(window, "run_line", [])}
+    """The dot of each test of the line: in line, running, or what it gave (kept until the next line)."""
+    return {**{w.entry.id: "queued" for w in getattr(window, "run_line", [])}, **line_progress.marks(window)}
 
 
 def prepare_one(window, entry: TestEntry, ask=ask_choice) -> Optional[Prepared]:
@@ -1363,16 +1376,21 @@ def queue_tests(window, entries: List[TestEntry], licenses=check_licenses, ask=a
     return queued + later
 
 
-def unqueue(window, entry: TestEntry) -> Optional[str]:
-    """Skip on a test in line (owner, 2026-10-24): out of the line before it starts. None when done, else why."""
+def unqueue(window, entry: TestEntry, settings: Optional[str] = None) -> Optional[str]:
+    """Skip on a test in line (owner, 2026-10-24): out of the line before it starts. None when done, else why.
+    settings: only the run of a game with these settings (owner 2026-12-26), else all of its runs in line."""
     line = getattr(window, "run_line", [])
-    if any(w.entry.id == entry.id for w in line):
-        line[:] = [w for w in line if w.entry.id != entry.id]
+    out = [w for w in line if w.entry.id == entry.id and (settings is None or settings_of(w.prepared, w.entry) == settings)]
+    if out:
+        line[:] = [w for w in line if w not in out]
         why = None
+    elif settings is not None:
+        why = "it is not in line"
     else:
         why = window.automation_panel.drop_queued(entry.id)
-    window.status_label.setText(f"{entry.name} was taken out of the line." if why is None
-                                else f"{entry.name} was not taken out: {why}.")
+    name = entry.name + (f" ({settings})" if settings else "")
+    window.status_label.setText(f"{name} was taken out of the line." if why is None
+                                else f"{name} was not taken out: {why}.")
     window.tests_page.refresh_progress()
     return why
 
@@ -1533,6 +1551,7 @@ def start_waiting(window, opener=open_report) -> bool:
         if getattr(getattr(window, "frame_panel", None), "user_stopped", False):
             line_next(window, stopped=True)     # owner 2026-12-15: Stop in its rest check ends the line, not one game
             return False
+        line_progress.over(window, None)
         window.status_label.setText(f"{w.name} (in line) did not start.")
         notify.failed(w.name, "it did not start")
     if not line and not running(window):
@@ -1543,8 +1562,10 @@ def start_waiting(window, opener=open_report) -> bool:
 
 
 def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_report,
-           confirm=None, tools_ready: bool = False, after=None, settings: Optional[Dict[str, dict]] = None) -> bool:
-    """Start the plan of automatic tests; the report is written (and opened) when it ends."""
+           confirm=None, tools_ready: bool = False, after=None, settings: Optional[Dict[str, dict]] = None,
+           shown: str = "") -> bool:
+    """Start the plan of automatic tests; the report is written (and opened) when it ends. shown: the game settings
+    it runs with, for the line's progress."""
     panel = window.automation_panel
     from app.ui import reports_folder
     folder = reports_folder.folder(window)
@@ -1586,6 +1607,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
         from app.library.sync import after_run
         after_run(window, session_id)           # the results library (in the background; never raises)
         _line_session(window, session_id)
+        line_progress.over(window, session_id, stopped)
         go_on = after or (lambda s: line_next(window, s))           # the tests in line
         if typed:
             if typed_followup(window, automatic[0], session_id, opener, after=go_on) is None:
@@ -1624,6 +1646,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
 
     panel.on_plan_finished = finished
     panel.on_step_report = step_report
+    line_progress.started(window, automatic, shown, new=after is None)
     started = panel.start_plan(tools_ready=tools_ready, workloads=[e.ref for e in automatic],
                                profile=plan_profile(window.selected_profile(), choice), extra_runs=choice.extra_runs,
                                confirm=confirm, **({"settings": settings} if settings else {}))
@@ -1633,6 +1656,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
     if waiting:
         def not_started():                     # cancelled after all: the line ends like a stopped one
             panel.on_plan_finished = panel.on_step_report = None
+            line_progress.over(window, None, stopped=True)
             (after or (lambda s: line_next(window, s)))(True)
         panel.on_not_started = not_started
     if started or waiting:
@@ -1641,7 +1665,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
         # in its plan with games in line, and only Stop or Ctrl+Shift+X could end it)
         window.tests_page.watch(lambda: plan_state(panel, result), panel.emergency_stop,
                                 skip=panel.skip_test if len(automatic) > 1 or getattr(window, "run_line", [])
-                                else None)
+                                else None, line=True)
     else:
         panel.on_plan_finished = None          # cancelled; a later plan must not open this report
         panel.on_step_report = None
@@ -2003,7 +2027,7 @@ def game_report(window, session_id: Optional[int], summary, opener=None) -> Opti
 
 
 def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, after=None,
-                confirmed: bool = False, settings: str = "") -> bool:
+                confirmed: bool = False, settings: str = "", shown: str = "") -> bool:
     """One assisted or manual test: hand it to the flow that already runs it. With a choice from the run
     dialog, a Steam game uses its counts and the preset saved for it (no settings window)."""
     if window.automation_panel.is_running() or window.frame_panel.is_running():
@@ -2036,11 +2060,13 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
                 why = why[len("failed: "):] if why.lower().startswith("failed: ") else why
                 _line_session(window, {"title": entry.name + (f" ({settings})" if settings else ""), "passed": False, "skipped": "", "runs": "no run stored",
                                        "result": f"FAILED: {why}"[:400], "time": "", "seconds": None})
+            line_progress.over(window, sid if getattr(summary, "records", None) else None, stopped, bool(skipped))
             (after or (lambda s: line_next(window, s)))(stopped)
             if wants_shutdown(window, choice):
                 shutdown_when_done(window, sid, summary, report)
         frame.on_game_finished = game_over
         frame.rest_ids = [entry.id]             # its dot blinks while the PC is measured at rest
+        line_progress.started(window, [entry], shown or settings, new=after is None)
         if choice is None:
             frame.benchmark_game()
         else:
@@ -2064,7 +2090,8 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
                 frame.emergency_stop()
             window.skip_game = skip_game
             window.tests_page.watch(game_state, frame.emergency_stop,
-                                    skip=skip_game if getattr(window, "run_line", []) else None, skip_what="game")
+                                    skip=skip_game if getattr(window, "run_line", []) else None, skip_what="game",
+                                    line=True)
         else:
             frame.on_game_finished = None      # it never started: a later game must not open this report
         return True

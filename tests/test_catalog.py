@@ -65,6 +65,14 @@ def test_platform_filter():
     assert e["diskspd"].compatible is False and counts(list(e.values()))["incompatible"] == 1
 
 
+def test_geekbench_ai_is_not_offered_on_linux_arm():
+    """Raspberry Pi 5, 2026-12-26: four tests "not installed" with only a page's button, and that page has no such build."""
+    from data.test_catalog import TEST_INFO
+    info = TEST_INFO["geekbench_ai_cpu_onnx"]
+    assert check_platform(info, {**LINUX, **{k: v for k, v in WIN_ARM.items() if "arch" in k}}) == (False, "no arm64 build")
+    assert check_platform(info, WIN_ARM)[0] is True and check_platform(info, LINUX) == (True, "")
+
+
 def test_library_entries():
     bms = [BenchmarkInfo("cinebench", "Cinebench", BenchmarkType.CPU, BenchmarkStatus.READY_MANUAL,
                          executable_path="C:/x/Cinebench.exe", official_url="https://www.maxon.net/en/cinebench"),

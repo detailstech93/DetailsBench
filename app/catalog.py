@@ -76,7 +76,8 @@ def check_platform(info: dict, environment: Optional[dict]) -> Tuple[bool, str]:
     if oses and os_family and os_family not in oses:
         return False, f"runs on {', '.join(oses)} only"
     arches = info.get("supported_architectures") or {}
-    support = arches.get(arch) if arch else None
+    # "linux-arm64" where only one system's build is missing (Geekbench AI: Windows on ARM yes, Linux on ARM no)
+    support = arches.get(f"{os_family}-{arch}", arches.get(arch)) if arch else None
     if support == "unsupported":
         return False, f"no {arch} build"
     if arch and arches and support in (None, "unverified"):

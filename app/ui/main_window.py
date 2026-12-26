@@ -553,6 +553,8 @@ class MainWindow(QMainWindow):
         self.tests_page.queue_run_requested.connect(self.queue_tests)
         self.tests_page.unqueue_requested.connect(
             lambda entry: __import__("app.ui.run_tests", fromlist=["x"]).unqueue(self, entry))
+        self.tests_page.unqueue_one.connect(
+            lambda entry, settings: __import__("app.ui.run_tests", fromlist=["x"]).unqueue(self, entry, settings))
         self.tests_page.run_plan_requested.connect(self.run_saved_plan)
         self.tests_page.battery_requested.connect(self.battery_test)
         self.tests_page.ai_models_requested.connect(self.edit_ai_models)
@@ -589,6 +591,8 @@ class MainWindow(QMainWindow):
         self.tests_page.can_queue = self.install_queue_open
         self.tests_page.can_add = self.takes_queued
         self.tests_page.waiting = lambda: __import__("app.ui.run_tests", fromlist=["x"]).line_marks(self)
+        from app.ui import line_progress
+        self.tests_page.line = lambda: line_progress.info(self)
         self.tests_page.queue_requested.connect(lambda entry: self.queue_install(entry))
         self.tests_page.dequeue_install_requested.connect(self.dequeue_install)
         from app.ui import admin_restart as _admin

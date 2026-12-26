@@ -13,6 +13,8 @@ from PySide6.QtWidgets import (QCheckBox, QFrame, QGridLayout, QHBoxLayout, QHea
                                QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from app.database import current_sql
+from app.ui import line_progress
+from app.ui.look import tokens
 from app.catalog import ASSISTED, AUTOMATIC, GROUPS, INSTALLED, MISSING, TYPED_GROUP, TestEntry, counts, minutes_text
 
 SCANNING_TEXT = "Scanning this PC for tests and programs... Tests can start when the scan ends."
@@ -298,6 +300,7 @@ class TestsPage(QWidget):
     queue_requested = Signal(object)        # TestEntry: Install pressed during an install (it waits in line)
     dequeue_install_requested = Signal(object)  # TestEntry: "Skip (in line n)" clicked (it leaves the line)
     queue_run_requested = Signal(list)      # [TestEntry]: "Queue next" while tests run (added to that run)
+    unqueue_one = Signal(object, str)       # TestEntry, settings: "Skip" on one of a game's runs in line
     unqueue_requested = Signal(object)      # TestEntry: "Skip" on a test in line (taken out before it starts)
     install_many_requested = Signal(list)   # the ticked missing tests: installed one after the other (app/ui/run_all)
 
@@ -401,8 +404,18 @@ class TestsPage(QWidget):
         self.skip_btn.setToolTip(SKIP_TIPS["test"])
         self.skip_btn.setVisible(False)
         self.skip_btn.clicked.connect(self.skip)
+        # a line of several tests: the test's place in it, and the line's time (owner 2026-12-26)
+        self.line_label = look.mark(QLabel(""), "sub")
+        self.line_label.setWordWrap(True)
+        self.line_time = look.mark(QLabel(""), "sub")
+        under = QHBoxLayout()
+        under.addWidget(self.line_label, 1)
+        under.addWidget(self.line_time)
         lines.addWidget(self.progress_label)
         lines.addLayout(box)
+        lines.addLayout(under)
+        self.line_label.hide()
+        self.line_time.hide()
         box.addWidget(self.progress_bar, 1)
         box.addWidget(self.percent_label)
         box.addWidget(self.elapsed_label)
@@ -512,6 +525,8 @@ class TestsPage(QWidget):
         self.last_result: Callable[..., Optional[tuple]] = lambda test_id, *a: None   # the window: last_result()
         self.can_add: Callable[[], bool] = lambda: False        # the window: a run that takes queued tests
         self.waiting: Callable[[], Dict[str, str]] = dict        # the window: tests in line after it (their dots)
+        self.line: Callable[[], Optional[dict]] = lambda: None   # the window: line_progress.info
+        self.line_on = False    # what runs (or ran last) is a run of tests, not an install
         self.adding = False     # each test's own Run button says "Queue next" (owner, 2026-10-24; not Run selected)
         self.taking = False
         self.scanning = False
@@ -658,7 +673,21 @@ class TestsPage(QWidget):
         if self.game_box is not None:
             self.refresh_presets()
         self.show_marks(self.marks)
+        self.show_line()
         self._sync_run_buttons()
+
+    def line_view(self, state: Optional[RunState] = None) -> Optional[dict]:
+        """The line of tests going on (or the last one) for this screen and the phone, or None."""
+        found = self.line() if self.line_on else None
+        return line_progress.view(found, state) if found else None
+
+    def show_line(self, seen: Optional[dict] = None) -> None:
+        """Each game's card: its runs of the line, what they gave and where the line is (owner 2026-12-26)."""
+        seen = seen or self.line_view()
+        for test_id, item in self.items.items():
+            if isinstance(item, GameCard):
+                item.show_runs([r for r in seen["rows"] if r["id"] == test_id] if seen else [],
+                               lambda settings, i=test_id: self.unqueue_one.emit(self.entry(i), settings))
 
     def _place_settings(self) -> None:
         """Each game card gets its game's own settings (owner 2026-12-15)."""
@@ -926,9 +955,10 @@ class TestsPage(QWidget):
 
     # ---- progress ------------------------------------------------------------------
     def watch(self, get_state: Callable[[], RunState], stop: Callable[[], object],
-              skip: Optional[Callable[[], object]] = None, skip_what: str = "test"):
+              skip: Optional[Callable[[], object]] = None, skip_what: str = "test", line: bool = False):
         """Follow a run started from this screen until it ends (skip: the Skip button of a plan of several tests,
-        or of downloads in line: skip_what "download" names it so)."""
+        or of downloads in line: skip_what "download" names it so; line: a run of tests, others may be in line)."""
+        self.line_on = line
         self.get_state, self.stop_fn, self.skip_fn = get_state, stop, skip
         self.rest_stop = False              # a Stop of the run before is not this one's
         self.skip_what = skip_what
@@ -1098,7 +1128,7 @@ class TestsPage(QWidget):
                 item.drawn = (mark, color, place)
                 item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else QIcon())
                 if isinstance(item, GameCard):
-                    item.state.setText("In line" if mark == "queued" else MARK_TEXT[mark] if mark else "")
+                    item.set_state(mark)
                 if mark:
                     item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
             if blinks and first_blink is None:
@@ -1117,19 +1147,25 @@ class TestsPage(QWidget):
 
     def refresh_progress(self):
         state = self.get_state()
-        line = self.waiting() if state.running else {}
+        line = self.waiting() if state.running or self.line_on else {}
+        seen = self.line_view(state)
+        self.show_line(seen)
+        for label, text in ((self.line_label, "under"), (self.line_time, "time")):
+            label.setText(seen[text] if seen else "")
+            label.setVisible(bool(seen))
+        self.elapsed_label.setVisible(not seen)
         self.show_marks({**line, **(state.marks or {})} if line else state.marks, state.order)
         if self.started_at is not None:
             self.elapsed_label.setText(elapsed_text(time.monotonic() - self.started_at))
         if state.running:
-            percent = progress_percent(state)
+            percent = seen["percent"] if seen else progress_percent(state)
             if percent is None:
                 self.progress_bar.setRange(0, 0)          # moving bar: no run count to show
             else:
                 self.progress_bar.setRange(0, 100)
                 self.progress_bar.setValue(percent)
             self.percent_label.setText("" if percent is None else f"{percent} %")
-            self.progress_label.setText(progress_line(state))
+            self.progress_label.setText(seen["head"] if seen else progress_line(state))
             if self.can_add() != self.taking:
                 self.set_busy(True)             # the plan has started (or ended): ticking and Queue next follow
             else:
@@ -1199,6 +1235,14 @@ class GameCard(QFrame):
         name.setWordWrap(True)
         name.setToolTip(e.state_reason or "")
         box.addWidget(name)
+        self.runs = QWidget()               # its runs of the line, one row per settings (show_runs)
+        self.runs_rows = QVBoxLayout(self.runs)
+        self.runs_rows.setContentsMargins(0, 0, 0, 0)
+        self.runs_rows.setSpacing(2)
+        self.runs.hide()
+        box.addWidget(self.runs)
+        self.shown_runs: list = []
+        self.mark: Optional[str] = None
         self.preset = look.mark(QLabel(""), "chip")
         box.addWidget(self.preset, 0, Qt.AlignLeft)
         self.last = QLabel("")
@@ -1207,6 +1251,58 @@ class GameCard(QFrame):
         self.settings_at = box.count()      # the game's own settings go here (set_settings)
         self.settings = None
         box.addStretch(1)
+
+    def set_state(self, mark: Optional[str]) -> None:
+        """"Running now · 2 of 7 done": where the game is in the run."""
+        self.mark = mark
+        over = sum(r["state"] in line_progress.OVER for r in self.shown_runs)
+        count = f" · {over} of {len(self.shown_runs)} done" if len(self.shown_runs) > 1 else ""
+        self.state.setText((("In line" if mark == "queued" else MARK_TEXT[mark] if not count or mark == "running" else
+                             "The line is over") + count) if mark else "")
+
+    def show_runs(self, rows: List[dict], skip: Callable[[str], object]) -> None:
+        """One row per run in the line: done with its result, the one going on, the ones waiting with their Skip."""
+        if rows == self.shown_runs:         # only what changed is drawn (the screen's own work is in the measurement)
+            return
+        self.shown_runs = [dict(r) for r in rows]
+        while self.runs_rows.count():
+            old = self.runs_rows.takeAt(0).widget()
+            old.hide()
+            old.deleteLater()
+        for r in rows:
+            row = QWidget()
+            now = r["state"] == "running"
+            row.setObjectName("now" if now else "row")
+            row.setStyleSheet(f"QWidget#now {{ background: {tokens()['l']}; border-radius: 4px; }}")
+            cells = QHBoxLayout(row)
+            cells.setContentsMargins(6, 3, 6, 3)
+            what, gave = QLabel(r["settings"] or r["name"]), QLabel("In line" if r["state"] == "queued" else r["text"])
+            what.setWordWrap(True)
+            dot = QLabel("●")
+            dot.setStyleSheet(f"color: {ROW_COLOR[r['state']]};")
+            for label in (what, gave) if now else ():
+                label.setStyleSheet("font-weight: bold;")
+            cells.addWidget(dot)
+            cells.addWidget(what, 1)
+            if r["state"] == "queued" and len(rows) > 1:        # a game's only run: the card's own Skip
+                drop = QPushButton("Skip")
+                drop.setProperty("look", "link")
+                drop.setToolTip("Takes only these settings out of the line before they start.")
+                drop.clicked.connect(lambda checked=False, s=r["settings"]: skip(s))
+                cells.addWidget(drop)
+            else:
+                cells.addWidget(gave)
+            self.runs_rows.addWidget(row)
+        self.runs.setVisible(bool(rows))
+        self._settings_shown()
+        self.set_state(self.mark)
+
+    def _settings_shown(self) -> None:
+        """Its settings lists wait while it is in the line: its rows say what runs."""
+        live = any(r["state"] in ("running", "queued") for r in self.shown_runs)
+        if self.settings is not None:
+            self.settings.setVisible(not live)
+        self.last.setVisible(not live)
 
     def set_last(self, last: Optional[tuple], other: bool = False) -> None:
         """(value text, unit, date text) of this PC's last run of the game with the settings shown, or None
@@ -1224,8 +1320,8 @@ class GameCard(QFrame):
         self.take_settings()
         if widget is not None:
             self.layout().insertWidget(self.settings_at, widget)
-            widget.show()
         self.settings = widget
+        self._settings_shown()
 
     def take_settings(self) -> None:
         if self.settings is not None:
@@ -1265,6 +1361,9 @@ class GameCard(QFrame):
 
 MARK_COLOR = {"running": "#2e7d32", "installing": "#1e88e5", "ok": "#2e7d32", "failed": "#c62828", "skipped": "#9e9e9e",
               "queued": "#f9a825"}
+# a run of the line on a game's card (picture approved 2026-12-26)
+ROW_COLOR = {"ok": MARK_COLOR["ok"], "again": MARK_COLOR["failed"], "failed": MARK_COLOR["failed"], "running": "#7FA7C9",
+             "queued": MARK_COLOR["queued"], "skipped": MARK_COLOR["skipped"], "stopped": MARK_COLOR["skipped"]}
 LEGEND = (("ok", "Done"), ("running", "Running now"), ("queued", "In line"),
           ("installing", "Downloading or installing now"), ("failed", "Failed"), ("skipped", "Skipped"))
 MARK_TEXT = {"running": "Running now", "installing": "Downloading or installing now", "ok": "Done: it has a score", "failed": "Failed: no score (see the report)",
@@ -1307,6 +1406,8 @@ def resting(window, ids, panel=None) -> Callable[[int], None]:
                 page.progress_box.setVisible(True)
             # owner 2026-12-21: the tests in line keep their marks (they came and went each second with the watch's)
             page.show_marks({**getattr(page, "waiting", dict)(), **{i: "running" for i in ids}})
+            if hasattr(page, "show_line"):
+                page.show_line()
     return tick
 
 

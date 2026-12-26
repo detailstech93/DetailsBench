@@ -59,6 +59,13 @@ button:disabled { opacity:.45; cursor:default; }
 .dot.failed { background:var(--stop); }
 .dot.skipped { background:var(--muted); }
 .dot.waiting, .dot.queued { background:var(--warn); }   /* in line: amber, as on the PC */
+.dot.ok { background:var(--accent); } .dot.again { background:var(--stop); } .dot.stopped { background:var(--muted); }
+.game { margin:12px 0 2px; font-weight:600; overflow-wrap:anywhere; }
+.lrow { display:grid; grid-template-columns:auto 1fr auto; gap:4px 10px; align-items:center; padding:7px 8px;
+  border-radius:6px; overflow-wrap:anywhere; }
+.lrow.now { background:var(--line); font-weight:600; }
+.lrow .dot.running { background:var(--steel); }     /* the picture: blue among the green ones that are over */
+.lrow .act { margin:0; padding:3px 10px; font-size:13px; }
 .ptest .act { margin:0 0 0 8px; padding:3px 10px; font-size:13px; }
 .ptest .scores { grid-column:2 / 4; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
 .ptest .play { font-weight:600; }
@@ -796,10 +803,50 @@ function showQueueNext(ids) {
   });
 }
 
+// a line of runs: each game once, its settings under it with what they gave (owner 2026-12-26). Of a game's waiting
+// settings the first three are shown, the rest behind Show
+const unfolded = new Set();
+function showLine(box, tests) {
+  const games = new Map();
+  for (const t of tests) {
+    const g = t.id.split("|")[0];
+    if (!games.has(g)) games.set(g, []);
+    games.get(g).push(t);
+  }
+  for (const [g, rows] of games) {
+    const over = rows.filter((t) => !["running", "queued"].includes(t.state)).length;
+    box.append(el("div", rows[0].name + (rows.length > 1 ? " · " + over + " of " + rows.length + " done" : ""), "game"));
+    const waits = rows.filter((t) => t.state === "queued");
+    const hide = unfolded.has(g) || waits.length < 5 ? [] : waits.slice(3);
+    for (const t of rows) {
+      if (hide.includes(t)) continue;
+      const row = el("div", undefined, "lrow" + (t.state === "running" ? " now" : ""));
+      row.append(el("span", undefined, "dot " + t.state), el("span", t.settings || (t.can_unqueue ? "in line" : t.state === "running" ? "running now" : "")));
+      if (t.can_unqueue) {
+        const b = el("button", "Skip", "act");
+        b.addEventListener("click", () => {
+          const name = t.name + (t.settings ? " (" + t.settings + ")" : "");
+          if (confirm("Take " + name + " out of the line? It does not run.")) lineCall("/api/unqueue", t.id);
+        });
+        row.append(b);
+      } else row.append(el("span", t.text || ""));
+      box.append(row);
+    }
+    if (hide.length) {
+      const more = el("div", undefined, "lrow");
+      const b = el("button", "Show", "act");
+      b.addEventListener("click", () => { unfolded.add(g); if (lastState) showPlan(lastState.tests); });
+      more.append(el("span"), el("span", hide.length + " more in line", "muted"), b);
+      box.append(more);
+    }
+  }
+}
+
 function showPlan(tests) {
   const box = $("plan");
   box.replaceChildren();
   box.classList.toggle("hidden", !tests || !tests.length);
+  if (tests && tests.length && tests[0].settings !== undefined) { showLine(box, tests); return; }
   for (const t of tests || []) {
     const row = el("div", undefined, "ptest");
     const name = el("div");
