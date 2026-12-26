@@ -547,3 +547,14 @@ def test_an_extra_run_when_a_score_besides_the_main_one_is_not_sure(db, tmp_path
     runs = database.get_runs(sid, "diskspd", include_test=True)
     assert [r["run_index"] for r in runs] == [1, 2, 3, 4]           # known to 7.3 %, then to 3.8 %: enough
     assert runs[3]["note"].startswith("Extra run: 4K read: average known only to ±7.3% (limit ±5%), extra run 1 of 2")
+
+
+def test_a_run_whose_numbers_have_no_unit_does_not_end_the_plan():
+    """Owner's PC 2026-12-27: 7-Zip gives {name: value}, and after its third run the plan was aborted:
+    'float' object is not subscriptable."""
+    from app.automation.runner import least_sure
+    from app.automation.workload import WorkloadResult
+    runs = [WorkloadResult(status="completed", score=s, unit="MIPS", metrics={"compress_mips": s, "threads": 24, "cpu": "x"})
+            for s in (170000.0, 171000.0, 170500.0)]
+    label, margin = least_sure("sevenzip_benchmark", runs)
+    assert 0 < margin < 5

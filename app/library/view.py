@@ -120,6 +120,27 @@ def _number(value: Optional[float]) -> str:
     return f"{value:,.0f}" if abs(value) >= 1000 else f"{value:,.2f}".rstrip("0").rstrip(".")
 
 
+def ai_settings(pkg: Mapping) -> str:
+    """What a llama-benchy result with chosen settings was asked, in words, "" for every other result. Two of them
+    are the same test only when this is the same (owner 2026-12-27: five requests at once ranked with one)."""
+    if (pkg["attribution"].get("test_id") or pkg["test"]["id"]) != "llama_benchy":
+        return ""
+    from app.history import MTP_BEFORE, scored_at
+    ai = (pkg.get("run") or {}).get("ai") or {}
+    model = str(ai.get("model") or (pkg["test"].get("settings") or {}).get("model") or "model not recorded")
+    depth, at_once = scored_at((pkg.get("result") or {}).get("metrics") or {})
+    return ", ".join((
+        model, f"{ai['pp']} + {ai['tg']} tokens" if ai.get("pp") and ai.get("tg") else "tokens not recorded",
+        f"depth {depth}, {at_once} at once" if at_once else "requests at once not recorded",
+        ai.get("speculative") or MTP_BEFORE.get(model.lower()) or "MTP not recorded"))
+
+
+def full_name(pkg: Mapping) -> str:
+    """The test's name, with the settings chosen for the run where they make it another test."""
+    chosen = ai_settings(pkg)
+    return (pkg["test"].get("name") or pkg["test"]["id"]) + (f": {chosen}" if chosen else "")
+
+
 def software(pkg: Mapping) -> str:
     ctx = pkg["attribution"].get("context") or {}
     text = "; ".join([f"{label} {ctx[k]}" for k, label in CONTEXT_KEYS if ctx.get(k)] + ran_with(pkg))
@@ -270,11 +291,11 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
             or device and (p["pc"].get("system_key") or devices.get(p["pc"]["unit_id"])) == part_key]
     pkgs.sort(key=lambda p: (_version_key((p["attribution"].get("context") or {}).get("driver")),
                              p["session"].get("created_at") or p.get("created_at") or ""), reverse=True)
-    pkgs.sort(key=lambda p: p["test"].get("name") or p["test"]["id"])
+    pkgs.sort(key=full_name)
     groups: Dict[tuple, List[Mapping]] = {}
     for p in pkgs:
         if p["attribution"].get("kind") not in ("info", "stress", "failed"):
-            groups.setdefault((p["pc"]["unit_id"], p["test"]["id"], p["test"].get("fingerprint")), []).append(p)
+            groups.setdefault((p["pc"]["unit_id"], p["test"]["id"], p["test"].get("fingerprint"), ai_settings(p)), []).append(p)
     setups = {pid: s for g in groups.values() for pid, s in _setups(g).items()}
     out = []
     for p in pkgs:
@@ -291,7 +312,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
         if s.get("changed"):
             flags.append(s["changed"])
         public = blender_public.of(p)
-        out.append({"package_id": p["package_id"], "test": p["test"].get("name") or p["test"]["id"],
+        out.append({"package_id": p["package_id"], "test": full_name(p),
                     "result": (r.get("text") or "-") if a.get("kind") == "info" else stress_text(p) if stress
                     else f"Did not work: {r.get('why')}" if a.get("kind") == "failed"
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),

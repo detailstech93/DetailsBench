@@ -13,7 +13,7 @@ Test sessions are only compared with test sessions. Nothing is changed in the da
 """
 
 import re
-from typing import Any, Dict, List, Mapping, Optional
+from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from app.compare import used_version
 from app.stats import against_sessions, summarize_runs
@@ -142,6 +142,39 @@ def speculative(runs: List[Mapping]) -> Optional[str]:
         found = {MTP_BEFORE.get(m.group(1).lower()) for n in done for m in [MODEL.search(n)] if m}
         found = set() if None in found else found
     return " / ".join(sorted(found)) if found else None
+
+
+PP_TG = re.compile(r"pp/tg: (\d+)/(\d+)")
+
+
+def scored_at(names) -> Tuple[Optional[int], Optional[int]]:
+    """(context depth, requests at once) of the llama-benchy measurement its score is taken from: the fewest requests,
+    then the lowest depth (app/ai/llama_benchy.parse_result), read from its numbers' names ("tg_tok_s@d2048_c5")."""
+    found = [(int(m.group(2)), int(m.group(1))) for n in names for m in [re.fullmatch(r"tg_tok_s@d(\d+)_c(\d+)", n)] if m]
+    return min(found)[::-1] if found else (None, None)
+
+
+def ai_settings(runs: List[Mapping], names) -> Dict[str, Any]:
+    """What a llama-benchy run with chosen settings was asked, from its runs' notes and its numbers' names; None
+    where not recorded."""
+    done = [str(r.get("note") or "") for r in runs if r.get("status") == "completed"]
+    model = next((m.group(1) for n in done for m in [MODEL.search(n)] if m), None)
+    tokens = next((m.groups() for n in done for m in [PP_TG.search(n)] if m), (None, None))
+    depth, at_once = scored_at(names)
+    return {"model": model, "prompt tokens": tokens[0], "generated tokens": tokens[1], "context depth": depth,
+            "requests at once": at_once}
+
+
+def ai_settings_issue(name: str, before: Mapping, now: Mapping) -> Optional[dict]:
+    """Owner 2026-12-27: five requests at once (187.0 tok/s together) stood against one (167.0) as "slower". Only the
+    test whose settings are chosen for the run: the others always run the same."""
+    if name != "llama_benchy":
+        return None
+    a, b = before.get("ai") or {}, now.get("ai") or {}
+    said = lambda v: "not recorded" if v is None else v
+    differ = [f"{k} {said(a.get(k))} -> {said(b.get(k))}" for k in b if a.get(k) != b.get(k)]
+    return {"level": "block", "code": "ai_settings", "message": "Different settings: " + ", ".join(differ) + "."} \
+        if differ else None
 
 
 def speculative_issue(name: str, before: Mapping, now: Mapping) -> Optional[dict]:
@@ -312,12 +345,19 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
     for run in runs:
         grouped.setdefault(run["benchmark_name"], []).append(run)
     now_sides = {n: _side(g, manifest, is_test) for n, g in grouped.items()}
+
+    def with_ai(name, side, group):
+        if name == "llama_benchy":
+            side["ai"] = ai_settings(group, {n for r in group for n in db.get_result_metrics(r["id"])})
+        return side
+    for n, g in grouped.items():
+        with_ai(n, now_sides[n], g)
     wanted = {n for n, s in now_sides.items() if (s["summary"].get("stats") or {}).get("mean") is not None}
     if not wanted:
         return []
     found: Dict[str, List[dict]] = {n: [] for n in wanted}
     left_out: Dict[str, List[dict]] = {n: [] for n in wanted}
-    others: Dict[str, List[dict]] = {n: [] for n in wanted}      # a game's sessions with other settings
+    others: Dict[str, List[dict]] = {n: [] for n in wanted}      # a game's or llama-benchy's sessions with other settings
     now_power = {n: power_label(_driver_shares(db, grouped[n], POWER_KEY), start_power(manifest)) for n in wanted}
     now_mode = {n: mode_label(_driver_shares(db, grouped[n], MODE_KEY)) for n in wanted}
     sessions = [s for s in db.search_sessions(include_test=True)
@@ -337,7 +377,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         for name, group in other_runs.items():
             if len(found[name]) >= HISTORY_LIMIT:
                 continue
-            side = _side(group, other_manifest, is_test)
+            side = with_ai(name, _side(group, other_manifest, is_test), group)
             mean = (side["summary"].get("stats") or {}).get("mean")
             if mean is None:
                 continue
@@ -355,7 +395,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             # from the runs without it too, 2026-12-22); the others take no place, or a line of several settings
             # would push the same ones out
             block = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
-                     or {}).get("level") == "block"
+                     or ai_settings_issue(name, side, now_sides[name]) or {}).get("level") == "block"
             if block and len(others[name]) >= HISTORY_LIMIT:
                 continue
             (others if block else found)[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),
@@ -379,6 +419,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         before = latest.pop("side")
         result = compare_benchmark(name, before, now_sides[name])
         for issue in [i for i in (issues[latest["session_id"]],
+                                  ai_settings_issue(name, before, now_sides[name]),
                                   speculative_issue(name, before, now_sides[name])) if i]:
             result["issues"].append(issue)
             if issue["level"] == "block":

@@ -107,12 +107,14 @@ def _test_key(pkg: Mapping) -> tuple:
     test = a.get("test_id") or pkg["test"]["id"]
     if games.of(pkg):                   # the game + build + resolution + preset level
         test = f"{test}@{pkg['test'].get('fingerprint')}#{a.get('part')}"
+    elif view.ai_settings(pkg):         # llama-benchy with chosen settings: the same model and settings only
+        test = f"{test}@{view.ai_settings(pkg)}"
     return (test, os_family(pkg), pkg["test"].get("unit") or "")
 
 
 def _test_name(pkg: Mapping) -> str:
     """The test's name without the ' - Linux' an imported result carries (the OS has its own column)."""
-    return re.sub(r" - (Linux|Windows|macOS)$", "", pkg["test"].get("name") or pkg["test"]["id"])
+    return re.sub(r" - (Linux|Windows|macOS)$", "", view.full_name(pkg))
 
 
 def _pick(pkgs: List[Mapping]) -> Mapping:

@@ -311,3 +311,29 @@ def test_other_settings_of_a_game_take_no_place_among_its_earlier_sessions(tmp_p
             c.execute("UPDATE sessions SET created_at=? WHERE id=?", (f"2026-12-25T10:{n:02d}:00", sid))
     row = build_session_export(db, sids[-1])["earlier"][0]
     assert [e["mean"] for e in row["earlier"]] == [79.0] and row["compare"]["status"] == "ok"
+
+
+def test_llama_benchy_is_compared_only_with_the_same_settings(tmp_path):
+    """Owner 2026-12-27: 187.0 tok/s of five requests at once stood beside 167.0 of one, "10.7% slower"."""
+    db = Database(str(tmp_path / "m.db"))
+
+    def ai(score, tokens, at):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        rid = db.create_result(sid, "llama_benchy", "ai", score, "tok/s", run_index=1,
+                               note=f"Model: m; pp/tg: {tokens}; Speculative: MTP off")
+        db.save_result_metrics(rid, {f"tg_tok_s@{at}": (score, "tok/s")})
+        db.save_session_manifest(sid, manifest())
+        time.sleep(1.05)
+        return sid
+
+    def row(sid):
+        return earlier_comparisons(db, next(s for s in db.search_sessions() if s["id"] == sid),
+                                   db.get_session_manifest(sid), db.get_runs(sid))[0]
+    one = ai(167.0, "512/128", "d0_c1")
+    five = ai(187.0, "1024/512", "d2048_c5")
+    first = row(five)                       # nothing with its settings: listed, said why, not compared
+    assert first["compare"]["status"] == "not_comparable"
+    assert any(i["message"] == "Different settings: prompt tokens 512 -> 1024, generated tokens 128 -> 512, "
+               "context depth 0 -> 2048, requests at once 1 -> 5." for i in first["compare"]["issues"])
+    again = row(ai(168.0, "512/128", "d0_c1"))      # the five at once is newer, and passed over
+    assert [e["session_id"] for e in again["earlier"]] == [one] and again["compare"]["status"] != "not_comparable"

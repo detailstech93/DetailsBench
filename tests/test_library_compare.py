@@ -433,3 +433,27 @@ def test_a_lead_in_time_is_counted_as_speed():
                            ["a", "b"])["rows"]
     assert row["best"] == 1 and round(row["lead"]["percent"]) == 25
     assert faster_text(row, ["A", "B"]) == "B <b>25% faster</b> · real"
+
+
+def test_llama_benchy_with_other_settings_is_another_test():
+    """Owner 2026-12-27: five requests at once (187.0) and one (167.0) had one line in the library."""
+    from app.library import view
+
+    def ai(part, mean, pp, tg, at, date, model="qwen/qwen3.5-4b"):
+        p = pkg(part, "llama_benchy", mean, date=date, unit="tok/s", name="llama-benchy (LM Studio)", fingerprint="f")
+        p["run"] = {"ai": {"model": model, "pp": pp, "tg": tg, "speculative": "MTP off"}} if pp else {}
+        p["test"]["settings"] = {"model": model}
+        p["result"]["metrics"] = {f"tg_tok_s@{at}": {"mean": mean}}
+        return p
+    one = ai("a", 167.0, 512, 128, "d0_c1", "2026-12-14T17:14:00")
+    five = ai("a", 187.0, 1024, 512, "d2048_c5", "2026-12-27T00:42:00")
+    other = ai("b", 80.0, 512, 128, "d0_c1", "2026-12-20T10:00:00")
+    old = ai("a", 147.5, None, None, "d5_c10", "2026-10-24T13:34:00")
+    out = compare.compare([one, five, other, old], ["a", "b"])["rows"]
+    both, = [r for r in out if all(r["cells"])]
+    assert [c["mean"] for c in both["cells"]] == [167.0, 80.0]
+    assert both["test"] == "llama-benchy (LM Studio): qwen/qwen3.5-4b, 512 + 128 tokens, depth 0, 1 at once, MTP off"
+    assert len(out) == 3
+    names = {r["test"] for r in view.rows([one, five, old], "a")}
+    assert len(names) == 3 and any("tokens not recorded, depth 5, 10 at once" in n for n in names)
+    assert view.ai_settings(pkg("a", "llama_benchy_qwen35_4b", 1.0)) == ""      # a fixed test: always the same

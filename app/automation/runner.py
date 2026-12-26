@@ -109,12 +109,23 @@ def should_retry(result: WorkloadResult) -> bool:
             and not any(str(result.error or "").startswith(e) for e in NO_RETRY_ERRORS))
 
 
+def number_metrics(metrics: Optional[dict]) -> Dict[str, tuple]:
+    """{name: (value, unit)} of a run's finite numbers, given as {name: value} or {name: (value, unit)}."""
+    out = {}
+    for name, value in (metrics or {}).items():
+        value, unit = value if isinstance(value, tuple) else (value, None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            out[name] = (value, unit)
+    return out
+
+
 def least_sure(name: str, results: List[WorkloadResult]) -> Tuple[str, float]:
     """(label, margin %) of the least sure average among a test's results (app/stats.average_margin); 0 under 3 runs."""
     from app.report_set import scores
     from app.stats import average_margin, compute_stats
     runs = [{"status": "completed", "score": r.score, "unit": r.unit,
-             "metrics": {k: {"value": v[0], "unit": v[1]} for k, v in (r.metrics or {}).items()}} for r in results]
+             "metrics": {k: {"value": v, "unit": u} for k, (v, u) in number_metrics(r.metrics).items()}}
+            for r in results]
     found = [(s["label"], s["cv"], len(s["values"])) for s in scores(name, runs)] or \
         [("", compute_stats([r.score for r in results])["cv_percent"], len(results))]
     return max(((label, average_margin(cv, n) or 0.0) for label, cv, n in found), key=lambda x: x[1])
@@ -425,13 +436,8 @@ class AutomationRunner:
         return True
 
     def _store_metrics(self, result_id: int, metrics: dict):
-        """Numbers become rows ({name: value} or {name: (value, unit)}); text metrics are skipped.
-        A metrics problem never changes the stored run."""
-        rows = {}
-        for name, value in metrics.items():
-            value, unit = value if isinstance(value, tuple) else (value, None)
-            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
-                rows[name] = (value, unit)
+        """Numbers become rows; text metrics are skipped. A metrics problem never changes the stored run."""
+        rows = number_metrics(metrics)
         if rows:
             try:
                 self.db.save_result_metrics(result_id, rows)
