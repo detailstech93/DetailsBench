@@ -348,24 +348,24 @@ function gameLists() {
   const merge = (key) => {
     const seen = new Map();
     // several games with their own names for one level (Badass, Highest): the common name
-    for (const l of per) for (const [v, t] of l[key]) if (v !== "keep")
+    for (const l of per) for (const [v, t] of l[key])
       seen.set(v, !seen.has(v) || seen.get(v) === t ? t : (G[key].find((p) => p[0] === v) || [v, t])[1]);
     const out = [...seen];
     if (key === "qualities") { const at = G.qualities.map((p) => p[0]); out.sort((a, b) => at.indexOf(a[0]) - at.indexOf(b[0])); }
     if (key === "resolutions") out.sort((a, b) => a[0].split("x").reduce((x, y) => x * y) - b[0].split("x").reduce((x, y) => x * y));
-    return out.length ? out.concat([["keep", "Keep the game's own"]]) : [];
+    return out;
   };
   const values = (key) => per.some((l) => l[key]) ? [...new Set(per.flatMap((l) => l[key] || []))] : [];
   return { qualities: merge("qualities"), ray_tracing: merge("ray_tracing"), resolutions: merge("resolutions"),
            upscaler_modes: merge("upscaler_modes"), upscalers: values("upscalers"), frame_gens: values("frame_gens"),
-           cut: true };
+           modesOf: (u) => new Set(per.flatMap((l) => (l.modes_of || {})[u] || [])), cut: true };
 }
 function showPreset(p) {
   const L = gameLists();
   const upOk = (u) => !L.cut || L.upscalers.includes(u);
   const fgOk = (f) => !L.cut || L.frame_gens.includes(f);
   const fgOf = (u) => (G.frame_gens[u] || []).filter((f) => fgOk(f[0]));
-  const modes = G.modes.filter((m) => m[0] === "keep" || (!L.cut || L.upscalers.length)
+  const modes = G.modes.filter((m) => (!L.cut || L.upscalers.length)
     && (m[0] !== "upscaling_fg" || G.upscalers.some((u) => upOk(u[0]) && fgOf(u[0]).length))
     && (m[0] !== "upscaling" || G.upscalers.some((u) => upOk(u[0]))));
   fillSelect($("gMode"), modes, nearest(modes, p.mode, "mode"));
@@ -374,13 +374,16 @@ function showPreset(p) {
   const best = (ups.find((u) => u[1].endsWith("(recommended)")) || ups[0] || [""])[0];
   fillSelect($("gUp"), ups, ups.some((u) => u[0] === p.upscaler) ? p.upscaler : best);
   fillSelect($("gFg"), fgOf($("gUp").value), p.frame_gen);
-  fillSelect($("gUpMode"), L.upscaler_modes, p.upscaler_mode || "keep");
+  // each upscaler has its own modes (2026-12-26: Cyberpunk's FSR has no Ultra Performance)
+  const upModes = L.cut ? L.upscaler_modes.filter((m) => L.modesOf($("gUp").value).has(m[0])) : [];
+  fillSelect($("gUpMode"), upModes, p.upscaler_mode);
   fillSelect($("gQual"), L.qualities, nearest(L.qualities, p.quality, "quality"));
   fillSelect($("gRes"), L.resolutions, nearest(L.resolutions, p.resolution, "resolution"));
   fillSelect($("gRt"), L.ray_tracing, nearest(L.ray_tracing, p.ray_tracing, "ray_tracing"));
   const upscaling = mode === "upscaling" || mode === "upscaling_fg";
   $("gUpBox").classList.toggle("hidden", !upscaling);
-  $("gUpModeBox").classList.toggle("hidden", !upscaling || !L.upscaler_modes.length);
+  $("gMode").parentElement.classList.toggle("hidden", !modes.length);
+  $("gUpModeBox").classList.toggle("hidden", !upscaling || !upModes.length);
   $("gQualBox").classList.toggle("hidden", !L.qualities.length);
   $("gResBox").classList.toggle("hidden", !L.resolutions.length);
   $("gRtBox").classList.toggle("hidden", !L.ray_tracing.length);
@@ -392,19 +395,15 @@ function shown(id, box) {
     ? $(id).options[$(id).selectedIndex].text.replace(" (recommended)", "") : "";
 }
 function shortText() {          // "1920x1080 · Ultra · DLSS Quality", as the PC names them in the line
-  const own = (id, box, what) => { const t = shown(id, box); return t === "Keep the game's own" ? "the game's own " + what : t; };
-  const mode = shown("gUpMode", "gUpModeBox"), rt = own("gRt", "gRtBox", "ray tracing"), fg = shown("gFg", "gFgBox");
-  const up = [shown("gUp", "gUpBox"), mode === "Keep the game's own" ? "" : mode].filter((b) => b).join(" ");
-  return [own("gRes", "gResBox", "resolution"), own("gQual", "gQualBox", "quality"),
-          $("gMode").value === "keep" ? "the game's own upscaling" : up,
-          !rt || $("gRt").value === "off" ? "" : $("gRt").value === "on" ? "ray tracing" : $("gRt").value === "keep" ? rt
-            : "ray tracing " + rt, fg ? "frame generation " + fg.replace("On, ", "") : ""].filter((b) => b).join(" · ");
+  const rt = shown("gRt", "gRtBox"), fg = shown("gFg", "gFgBox");
+  const up = [shown("gUp", "gUpBox"), shown("gUpMode", "gUpModeBox")].filter((b) => b).join(" ");
+  return [shown("gRes", "gResBox"), shown("gQual", "gQualBox"), up,
+          !rt || $("gRt").value === "off" ? "" : $("gRt").value === "on" ? "ray tracing" : "ray tracing " + rt, fg ? "frame generation " + fg.replace("On, ", "") : ""].filter((b) => b).join(" · ");
 }
 function presetText() {
   // the picked settings in one line, read from the visible lists (what Start sends)
   const rt = shown("gRt", "gRtBox");
-  const upMode = shown("gUpMode", "gUpModeBox");
-  const bits = [shown("gMode"), shown("gUp", "gUpBox"), upMode === "Keep the game's own" ? "" : upMode, shown("gFg", "gFgBox"),
+  const bits = [shown("gMode"), shown("gUp", "gUpBox"), shown("gUpMode", "gUpModeBox"), shown("gFg", "gFgBox"),
                 shown("gQual", "gQualBox"), shown("gRes", "gResBox"), rt ? "Ray tracing: " + rt : ""];
   return bits.filter((b) => b).join(" · ");
 }

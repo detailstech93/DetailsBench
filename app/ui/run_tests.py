@@ -315,6 +315,10 @@ class PresetBox(QGroupBox):
         best = best if best in ups else (ups[0] if ups else None)
         self._fill("upscaler", presets.choice_labels(ups, best), p.upscaler if p.upscaler in ups else best)
         modes_of = self._allowed("upscaler_mode", list(presets.UPSCALER_MODES[1:]))
+        ids = [a for a, _ in self.games] if self._one() else [self.which.currentData()]
+        with_it = {m for a in ids if a is not None for m in presets.modes_with(
+            a, (self.offered.get(a) or (None, None))[0], self.combos["upscaler"].currentData())}
+        modes_of = [m for m in modes_of or [] if m in with_it]      # each upscaler has its own
         self._fill("upscaler_mode", [(m, presets.LABELS[m]) for m in modes_of or []] +
                    [(presets.KEEP, "Keep the game's own")], p.upscaler_mode)
         gens = self._frame_gens(self.combos["upscaler"].currentData() or "")
@@ -1153,6 +1157,8 @@ def lacking_asked(p: Prepared) -> Dict[str, str]:
         skipped = presets.plan_preset(app_id, mine, choices)[1]
         why = ["no %s (%s)" % (presets.LABELS.get(mine.upscaler, mine.upscaler) if c == "upscaler" else "ray tracing",
                                skipped[c]) for c in asked if c in skipped]
+        if not why and presets.mode_lacking(app_id, choices, mine):     # never run at another mode without a word
+            why = [f"no {presets.LABELS[mine.upscaler]} {presets.LABELS[mine.upscaler_mode]}"]
         if why:
             out[app_id] = f"{name}: " + ", ".join(why)
     return out

@@ -64,6 +64,47 @@ def relaunch_elevated(remote_on: bool = False, startfile: Optional[Callable] = N
     return None
 
 
+def saved_share(letter: str) -> Optional[str]:
+    """The share Windows connects as this drive letter at the user's sign-in (\\\\server\\share), or None."""
+    try:
+        import winreg
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Network\\" + letter) as key:
+            return str(winreg.QueryValueEx(key, "RemotePath")[0]) or None
+    except (ImportError, OSError):
+        return None
+
+
+def connect_share(letter: str, share: str) -> int:
+    """Connect the share as this letter for this sign-in only, not remembered, with the name Windows has saved;
+    never asks. 0 or Windows' error number."""
+    import ctypes
+    from ctypes import wintypes
+
+    class NetResource(ctypes.Structure):
+        _fields_ = [("dwScope", wintypes.DWORD), ("dwType", wintypes.DWORD), ("dwDisplayType", wintypes.DWORD),
+                    ("dwUsage", wintypes.DWORD), ("lpLocalName", wintypes.LPWSTR), ("lpRemoteName", wintypes.LPWSTR),
+                    ("lpComment", wintypes.LPWSTR), ("lpProvider", wintypes.LPWSTR)]
+    disk, temporary = 1, 4
+    what = NetResource(dwType=disk, lpLocalName=letter + ":", lpRemoteName=share)
+    return int(ctypes.WinDLL("mpr").WNetAddConnection2W(ctypes.byref(what), None, None, temporary))
+
+
+def connect_own_drive(folder: object, elevated: Optional[bool] = None, share_of: Callable = saved_share,
+                      connect: Callable = connect_share) -> Optional[str]:
+    """As administrator, Windows hides the network drives the user connected (Olares, 2026-12-26: the library on Z:
+    could not be reached). Connect the folder's own drive again here, as Microsoft advises (KB 3035277). None: nothing
+    to do; else what was done."""
+    found = re.match(r"^([A-Za-z]):[\\/]", str(folder))
+    if not found or not (is_elevated() if elevated is None else elevated) or os.path.exists(found.group(0)):
+        return None
+    letter = found.group(1).upper()
+    share = share_of(letter)
+    if not share:
+        return None
+    error = connect(letter, share)
+    return f"{letter}: connected as administrator" if not error else f"{letter}: not connected (Windows error {error})"
+
+
 def started_since(before: float) -> List[int]:
     """Our children that run this app's program since then: the app started again. Windows gives no pid for it, and
     closing ends our other children (Olares, 2026-12-26: the new one was ended too, the app never came back)."""

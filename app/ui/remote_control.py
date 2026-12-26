@@ -483,8 +483,7 @@ class RemoteApi:
         games = presets.page_choices(presets.main_gpu(str(si.get("gpu_name") or "").split(", ")))
         last = last_preset(w.frame_panel.data_dir)
         games["per_game"] = game_lists(w)
-        games["last"] = dict(last.to_dict(), mode=presets.KEEP if last.upscaler == presets.KEEP
-                             and last.frame_gen == presets.KEEP else presets.mode_of(last))
+        games["last"] = presets.page_first(last)
         return {"specs": specs, "tests": tests, "games": games,
                 "defaults": {"repetitions": max(1, int(profile.repetitions)), "warmup_runs": int(profile.warmup_runs),
                              "cooldown_seconds": int(profile.cooldown_seconds)},
@@ -640,8 +639,10 @@ class RemoteApi:
                "percent": None, "report": bool(report), "report_name": report.name if report else "",
                "step": "", "elapsed": "", "left": "", "tests": []}
         running = False
-        if getattr(page, "rest_locked", False):     # the 30 s rest check before a run: counted down, Start locked
-            out.update(running=True, text=page.progress_label.text(), can_skip=False)
+        resting = getattr(page, "rest_locked", False)
+        if resting:                                 # the 30 s rest check before a run: counted down, Start locked
+            out.update(running=True, text=page.progress_label.text(), can_skip=False,
+                       percent=page.progress_bar.value())       # owner 2026-12-26: the phone's bar stood full
         elif page.busy:
             s = page.get_state()
             running = s.running
@@ -661,7 +662,7 @@ class RemoteApi:
         except Exception:
             out["power"] = []
         started = getattr(panel, "plan_started_at", None)
-        if started is not None and (running or panel.is_running() or getattr(panel, "plan_ended_at", None)):
+        if started is not None and not resting and (running or panel.is_running() or getattr(panel, "plan_ended_at", None)):
             ended = None if running else getattr(panel, "plan_ended_at", None)
             gone = (ended or time.monotonic()) - started
             out["elapsed"] = elapsed_text(gone)

@@ -35,16 +35,24 @@ def there(ready: Callable[[], bool], what: object, sleep: Callable = time.sleep)
 
 def unreachable(data_dir: Path, sleep: Callable = time.sleep) -> List[Tuple[str, str]]:
     """[(name, folder)] for each picked folder that is not there now; empty when all are (or none was picked)."""
+    from app.elevation import connect_own_drive
     from app.library import sync
     from app.paths import load_settings
     from app.ui import reports_folder
     out = []
     library = sync.folder_setting(data_dir)
+    def reach(folder):
+        said = connect_own_drive(folder)
+        if said:
+            logger.info("Drive %s", said)
+    if library is not None:
+        reach(library)
     if library is not None and not there(library.is_dir, library, sleep):
         out.append(("Results library", str(library)))
     value = load_settings(data_dir)[0].get(reports_folder.SETTINGS_KEY)
     if isinstance(value, str) and value.strip():
         path = Path(value)
+        reach(path)
         if not there(lambda: path.is_dir() or path.parent.is_dir(), path, sleep):      # a new folder in a reachable place is fine
             out.append(("Reports", value))
     return out

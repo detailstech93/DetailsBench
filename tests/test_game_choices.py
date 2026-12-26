@@ -78,3 +78,28 @@ def test_a_game_without_the_asked_upscaler_is_left_out():
     dropped = run(ray_tracing="on", quality="ultra")
     assert set(dropped) == {"397540"} and "no ray tracing" in dropped["397540"]
     assert run(ray_tracing="off", quality="ultra") == {}
+
+
+def test_an_upscaler_offers_only_its_own_modes(monkeypatch):
+    """Olares, 2026-12-26: FSR Ultra Performance was offered for Cyberpunk, whose FSR has none, and it ran at Quality."""
+    from app.games import cyberpunk2077 as cp, screen_modes
+    from app.ui.run_tests import Prepared, PresetBox, RunChoice, lacking_asked
+    offered = {"resolution": ["1920x1080"], "preset": ["Ultra"], "upscaler": list(cp.UPSCALERS)}
+    assert p.modes_with(1091500, offered, "fsr") == ["quality", "balanced", "performance"]
+    assert "ultra_performance" in p.modes_with(1091500, offered, "dlss")
+    fsr = p.GamePreset(upscaler="fsr", upscaler_mode="ultra_performance", quality="ultra")
+    assert p.missing(1091500, offered, fsr) == ["FSR Ultra Performance"]
+    ok = p.GamePreset(upscaler="fsr", upscaler_mode="balanced", quality="ultra")
+    assert p.missing(1091500, offered, ok) == []
+    games, both = [("1091500", "Cyberpunk 2077")], {"1091500": (offered, None)}
+    dropped = lacking_asked(Prepared([], [], RunChoice(3, 1, 0, fsr), games, both))
+    assert "no FSR Ultra Performance" in dropped["1091500"]
+    assert lacking_asked(Prepared([], [], RunChoice(3, 1, 0, ok), games, both)) == {}
+    assert p.page_game_lists(1091500, offered)["modes_of"]["fsr"] == ["quality", "balanced", "performance"]
+    from PySide6.QtWidgets import QApplication
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(screen_modes, "resolutions", lambda: None)
+    box = PresetBox(games, both, fsr, "NVIDIA GeForce RTX 5090", page=True)
+    combo = box.combos["upscaler_mode"]
+    assert [combo.itemData(i) for i in range(combo.count())] == ["quality", "balanced", "performance"]
+    assert box.missing("1091500") == []                 # it shows what will run

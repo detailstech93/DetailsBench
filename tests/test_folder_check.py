@@ -47,3 +47,33 @@ def test_the_check_runs_away_from_the_window_and_says_it(tmp_path):
     assert window._folder_box.isVisible() and not window._folder_box.isModal()
     assert "cannot be reached" in window.status_label.text()
     window._folder_box.close()
+
+
+def test_as_administrator_the_folders_network_drive_is_connected_again(monkeypatch):
+    """Olares One, 2026-12-26: restarted as administrator, the library on Z: could not be reached."""
+    from app import elevation
+    monkeypatch.setattr(elevation.os.path, "exists", lambda p: False)
+    done = []
+
+    def reach(folder, elevated=True, share="\\\\nas\\data", error=0):
+        return elevation.connect_own_drive(folder, elevated, lambda letter: share,
+                                           lambda letter, s: done.append((letter, s)) or error)
+    assert "connected" in reach("z:\\Database") and done == [("Z", "\\\\nas\\data")]
+    assert "error 86" in reach("Z:/Database", error=86)
+    done.clear()
+    assert reach("Z:\\Database", elevated=False) is None                 # a normal start sees the drive already
+    assert reach("Z:\\Database", share=None) is None                     # not a network drive
+    assert reach("/mnt/nas/Database") is None and reach("\\\\nas\\data") is None
+    monkeypatch.setattr(elevation.os.path, "exists", lambda p: True)
+    assert reach("Z:\\Database") is None and done == []
+
+
+def test_the_check_connects_the_picked_folders_drives_first(tmp_path, monkeypatch):
+    from app import elevation
+    asked = []
+    monkeypatch.setattr(elevation, "connect_own_drive", lambda folder: asked.append(str(folder)))
+    for key, name in (("library_folder", "lib"), ("reports_folder", "rep")):
+        (tmp_path / name).mkdir()
+        save_setting(tmp_path, key, str(tmp_path / name))
+    assert folder_check.unreachable(tmp_path) == []
+    assert asked == [str(tmp_path / "lib"), str(tmp_path / "rep")]

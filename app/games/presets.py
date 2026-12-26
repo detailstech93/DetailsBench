@@ -371,6 +371,15 @@ def game_values(app_id, offered: Optional[Dict[str, list]], choice: str, candida
     return in_order(choice, out)
 
 
+def modes_with(app_id, offered: Optional[Dict[str, list]], upscaler: Optional[str]) -> List[str]:
+    """The modes this game has with that upscaler (Olares, 2026-12-26: Cyberpunk's FSR has no Ultra Performance, its
+    DLSS has; it was offered for FSR and the game ran at FSR Quality)."""
+    choices = dict(_fixed_values(app_id), **(offered or {}))
+    return [m for m in game_values(app_id, offered, "upscaler_mode", UPSCALER_MODES[1:]) or []
+            if "upscaler_mode" not in plan_preset(app_id, GamePreset(upscaler=upscaler or KEEP, upscaler_mode=m),
+                                                  choices)[1]]
+
+
 def in_order(choice: str, values: List[str]) -> List[str]:
     return sorted(values, key=QUALITY_ORDER.index) if choice == "quality" else values
 
@@ -389,7 +398,8 @@ def quality_word(app_id, offered: Optional[Dict[str, list]], quality: str) -> st
 
 def missing(app_id, offered: Optional[Dict[str, list]], preset: GamePreset) -> List[str]:
     """The chosen values this game does not have (owner 2026-12-15: FSR chosen for all the games, SOTTR has none):
-    its card is unticked so it is plain it would not run so. "Off" and the upscaler's mode never count."""
+    its card is unticked so it is plain it would not run so. "Off" never counts, nor a mode where the game has no
+    such list; a mode its other upscalers have but the chosen one has not does."""
     out = []
     for choice, value in preset.chosen().items():
         if value == "off" or choice == "upscaler_mode":
@@ -397,7 +407,17 @@ def missing(app_id, offered: Optional[Dict[str, list]], preset: GamePreset) -> L
         found = game_values(app_id, offered, choice, [value])
         if not found or value not in found:
             out.append(LABELS.get(value, value))
+    if not out and mode_lacking(app_id, offered, preset):
+        out.append(f"{LABELS[preset.upscaler]} {LABELS[preset.upscaler_mode]}")
     return out
+
+
+def mode_lacking(app_id, offered: Optional[Dict[str, list]], preset: GamePreset) -> bool:
+    """The chosen upscaler has modes in this game, but not the chosen one: it would run at another."""
+    if preset.upscaler in (KEEP, "off") or preset.upscaler_mode == KEEP:
+        return False
+    have = modes_with(app_id, offered, preset.upscaler)
+    return bool(have) and preset.upscaler_mode not in have
 
 
 def summary_lines(app_id, game_name: str, preset: GamePreset, offered: Optional[Dict[str, list]],
@@ -534,13 +554,23 @@ def page_choices(gpu: str) -> dict:
         return frame_gens_for(gpu, u) if gpu else (["x2", "x3", "x4"] if u == "dlss" else ["x2"])
     modes = [m for m in MODES if m != "upscaling_fg" or any(gens(u) for u in ups)]
     return {"gpu": gpu,
-            "modes": [[m, MODE_LABELS[m]] for m in modes] + [[KEEP, "Keep the game's own"]],
+            "modes": [[m, MODE_LABELS[m]] for m in modes],      # owner 2026-12-26: no "game's own" on the phone either
             "upscalers": [list(p) for p in choice_labels(ups, best if best in ups else None)],
             "frame_gens": {u: [list(p) for p in choice_labels(gens(u), "x2" if "x2" in gens(u) else None)]
                            for u in ups},
-            "qualities": [[q, LABELS[q]] for q in QUALITY_ORDER[1:]] + [[KEEP, "Keep the game's own"]],
-            "resolutions": [[r, r] for r in RESOLUTIONS[1:]] + [[KEEP, "Keep the game's own"]],
-            "ray_tracing": [["off", "Off"], ["on", "On"], [KEEP, "Keep the game's own"]]}
+            "qualities": [[q, LABELS[q]] for q in QUALITY_ORDER[1:]],
+            "resolutions": [[r, r] for r in RESOLUTIONS[1:]],
+            "ray_tracing": [["off", "Off"], ["on", "On"]]}
+
+
+def page_first(last: GamePreset) -> dict:
+    """What the remote page shows first: the last choice; never chosen: raw, High, the desktop's size, no ray tracing
+    (as on the PC's Games screen)."""
+    from app.games.screen_modes import desktop_resolution
+    first = {"quality": "high", "ray_tracing": "off"}
+    if last.resolution == KEEP:
+        first["resolution"] = desktop_resolution() or "1920x1080"
+    return dict(last.to_dict(), mode=mode_of(last), **{k: v for k, v in first.items() if getattr(last, k) == KEEP})
 
 
 def desktop_only(app_id, upscaler: str, frame_gen: str) -> bool:
@@ -555,16 +585,16 @@ def page_game_lists(app_id, offered: Optional[Dict[str, list]], screens=None) ->
     """One game's own lists for the remote page, as the run dialog shows them (owner, 2026-10-29): [value, text]
     pairs, [] where the game has no such setting; resolutions only the screens show (screens None: unknown)."""
     from app.games.screen_modes import refusal
-    keep = [[KEEP, "Keep the game's own"]]
 
     def pairs(choice, candidates):
         found = game_values(app_id, offered, choice, candidates)
         if found is None:
             return []
-        return [[v, quality_word(app_id, offered, v) if choice == "quality" else LABELS.get(v, v)] for v in found] + keep
+        return [[v, quality_word(app_id, offered, v) if choice == "quality" else LABELS.get(v, v)] for v in found]
     res = [r for r in resolutions_offered([offered] if offered else [])[1:] if refusal(r, screens) is None]
     return {"qualities": pairs("quality", QUALITIES[1:]), "ray_tracing": pairs("ray_tracing", RAY_TRACING[1:]),
-            "upscaler_modes": pairs("upscaler_mode", UPSCALER_MODES[1:]), "resolutions": pairs("resolution", res),
+            "upscaler_modes": pairs("upscaler_mode", UPSCALER_MODES[1:]),
+            "modes_of": {u: modes_with(app_id, offered, u) for u in UPSCALERS[2:]}, "resolutions": pairs("resolution", res),
             # plain values the card's lists are cut to; None: the game has no such setting
             "upscalers": game_values(app_id, offered, "upscaler", UPSCALERS[1:]),
             "frame_gens": game_values(app_id, offered, "frame_gen", FRAME_GEN[1:])}

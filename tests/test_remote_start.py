@@ -1129,3 +1129,41 @@ def test_one_game_with_several_settings_from_the_phone(tmp_path, monkeypatch):
     assert ok and "Started 2 test(s)" in text
     runs = run_tests.by_settings(started[0], game)
     assert [r.choice.game_presets["1091500"].upscaler for r in runs] == ["off", "fsr"]
+
+
+def test_the_phone_never_offers_the_games_own_settings(monkeypatch):
+    """Owner 2026-12-26: "Keep the game's own" goes from the phone too, as on the PC's Games screen."""
+    import json
+    from app.games import presets, screen_modes
+    from app.remote.page import PAGE
+    lists = [presets.page_choices("NVIDIA GeForce RTX 5090")] + [presets.page_game_lists(a, None) for a in (
+        1091500, 750920, 1174180, 397540, 2369390)]
+    assert "game's own" not in json.dumps(lists) and '"keep"' not in json.dumps(lists)
+    assert "Keep the game's own" not in PAGE
+    monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "2560x1440")
+    first = presets.page_first(presets.GamePreset())
+    assert (first["mode"], first["quality"], first["resolution"], first["ray_tracing"]) == (
+        "raw", "high", "2560x1440", "off")
+    last = presets.GamePreset("1920x1080", "dlss", "ultra", "ultra", "off", "quality")
+    assert presets.page_first(last) == dict(last.to_dict(), mode="upscaling")
+
+
+def test_the_rest_check_fills_the_phones_bar(monkeypatch):
+    """Owner 2026-12-26: the countdown said 27 s left and the bar stood full."""
+    from types import SimpleNamespace
+    from PySide6.QtWidgets import QApplication, QLabel
+    from app.ui.remote_control import RemoteApi
+    from app.ui import remote_control
+    from app.ui.tests_page import TestsPage, resting
+    QApplication.instance() or QApplication([])
+    monkeypatch.setattr(remote_control, "plan_tests", lambda *a: [])
+    page = TestsPage()
+    window = SimpleNamespace(tests_page=page, db=None, status_label=QLabel(), automation_panel=SimpleNamespace(
+        is_running=lambda: False, plan_started_at=1.0, plan_ended_at=2.0))
+    api = RemoteApi(window, None)
+    monkeypatch.setattr(api, "_phone_queueable", lambda: False)
+    monkeypatch.setattr(api, "reports", lambda: [])
+    for left, percent in ((30, 0), (27, 10), (3, 90)):
+        resting(window, [])(left)
+        state = api._state_core()
+        assert state["percent"] == percent and f"{left} s" in state["text"] and state["elapsed"] == state["left"] == ""

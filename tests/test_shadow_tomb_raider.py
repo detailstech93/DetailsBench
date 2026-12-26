@@ -61,7 +61,7 @@ def test_each_game_lists_its_own_ray_tracing_levels():
     assert game_values(1091500, {"ray_tracing": list(cp.RT_LEVELS)}, "ray_tracing", levels) == [
         "off", "low", "medium", "ultra"]
     assert game_values(2369390, None, "ray_tracing", levels) == ["off", "on"]
-    assert [v for v, _ in presets.page_game_lists(2369390, None)["ray_tracing"]] == ["off", "on", presets.KEEP]
+    assert [v for v, _ in presets.page_game_lists(2369390, None)["ray_tracing"]] == ["off", "on"]
     # one level for several games still turns Far Cry 6's ray tracing on (owner 2026-11-17)
     for level in ("low", "ultra"):
         assert presets.missing(2369390, None, GamePreset(ray_tracing=level)) == []
@@ -135,10 +135,10 @@ def test_the_dialog_offers_only_resolutions_the_screen_has(monkeypatch):
 def test_the_remote_page_gets_each_games_own_lists():
     from app.games import presets
     lists = presets.page_game_lists(750920, sotr.choices(REG, {}), {(1280, 720), (1920, 1080)})
-    assert [v for v, _ in lists["qualities"]] == ["lowest", "low", "medium", "high", "highest", presets.KEEP]
-    assert [v for v, _ in lists["ray_tracing"]] == ["off", "medium", "high", "ultra", presets.KEEP]
+    assert [v for v, _ in lists["qualities"]] == ["lowest", "low", "medium", "high", "highest"]
+    assert [v for v, _ in lists["ray_tracing"]] == ["off", "medium", "high", "ultra"]
     assert [v for v, _ in lists["upscaler_modes"]][:2] == ["quality", "balanced"]
-    assert [v for v, _ in lists["resolutions"]] == ["1280x720", "1920x1080", presets.KEEP]
+    assert [v for v, _ in lists["resolutions"]] == ["1280x720", "1920x1080"]
     assert lists["upscalers"] == ["off", "dlss"] and lists["frame_gens"] is None
     rdr2 = presets.page_game_lists(1174180, None, None)
     assert rdr2["ray_tracing"] == [] and rdr2["upscalers"] == ["off", "dlss", "fsr"]
