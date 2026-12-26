@@ -713,7 +713,7 @@ class RunTestsDialog(QDialog):
 
     def _names(self, e: TestEntry) -> List[str]:
         """The test's name, or one per settings of a game that runs with several."""
-        app_id = (game_of(e) or ("",))[0] if self.sets and e.source == "steam" else ""
+        app_id = (game_of(e) or ("",))[0] if self.sets else ""
         return [f"{e.name} ({settings_name(app_id, p)})" for p in self.sets.get(app_id, [])] or [e.name]
 
     def update_expected(self, *_):
@@ -1115,7 +1115,7 @@ def choose_run(window, automatic: List[TestEntry], others: List[TestEntry], lone
 def by_settings(p: Prepared, entry: TestEntry) -> List[Prepared]:
     """The game's runs in the line: one, or one per settings kept on its card, each written before its own run and
     the owner's put back after it (owner 2026-12-16)."""
-    game = game_of(entry) if entry.source == "steam" else None
+    game = game_of(entry)       # a Steam game, or a game that runs as a plan test (Cyberpunk)
     sets = (getattr(p.choice, "game_sets", None) or {}).get(game[0]) if game else None
     if not sets:
         return [p]
@@ -1195,7 +1195,10 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
         except (OSError, ValueError) as e:
             QMessageBox.warning(window, "Run tests", f"The stress test length could not be saved: {e}")
             return False
-    if automatic and others and all(e.source == "steam" for e in others):
+    several = [one for e in automatic for one in by_settings(p, e)]
+    if len(automatic) == 1 and not others and len(several) == 1 and several[0] is not p:    # one settings kept
+        return begin(window, several[0], opener, after)
+    if automatic and (others or len(several) > len(automatic)) and all(e.source == "steam" for e in others):
         # plan tests and Steam games: each alone, in the order of the list (owner, 2026-11-04: the first one first)
         rank = {i: n for n, i in enumerate(p.order)}
         seq = sorted(automatic + others, key=lambda e: rank.get(e.id, len(rank)))

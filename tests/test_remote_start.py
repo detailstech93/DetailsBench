@@ -1113,8 +1113,8 @@ def test_one_game_with_several_settings_from_the_phone(tmp_path, monkeypatch):
     monkeypatch.setattr("app.games.presets.missing",
                         lambda app_id, offered, p: ["High"] if p.quality == "high" else [])
     monkeypatch.setattr(screen_modes, "desktop_resolution", lambda: "1920x1080")
-    game = _entry("cp", group="game")
-    game.source = "steam"
+    game = _entry("cp", group="game")       # Cyberpunk: a plan test, not a Steam game
+    assert game.source == "workload"
     w, started = _window(tmp_path, [game]), []
 
     def start(sets, now=raw):

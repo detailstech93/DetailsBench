@@ -306,7 +306,7 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
             QTimer.singleShot(0, lambda: fn(*args, **kwargs))
             return True
         return later
-    if any(e.source == "steam" for e in entries):   # Steam games each run alone, in line, as from the PC's dialog
+    if sets or any(e.source == "steam" for e in entries):   # Steam games each run alone, in line, as from the PC's dialog
         prepared = run_tests.Prepared([e for e in entries if e.source != "steam"],
                                       [e for e in entries if e.source == "steam"], choice, games,
                                       offered_now, confirmed=True, order=list(ids),

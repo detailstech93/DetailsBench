@@ -1628,6 +1628,48 @@ def test_one_game_runs_once_with_each_of_its_settings(qapp, tmp_path, monkeypatc
         w.close()
 
 
+def _cyberpunk():
+    """As the app lists it: a plan test with a script, not a Steam game."""
+    from types import SimpleNamespace
+    return entry("cp", group="game", ref=SimpleNamespace(script={"steam_app": 1091500}))
+
+
+def test_cyberpunk_runs_once_with_each_of_its_settings(qapp, tmp_path, monkeypatch):
+    """Olares 2026-12-26: six settings kept on Cyberpunk's card, only the first ran: the line knew Steam games only."""
+    from types import SimpleNamespace
+    import app.ui.run_tests as rt
+    from app.games.presets import GamePreset
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
+    try:
+        w.frame_panel.data_dir = tmp_path / "data"
+        w.frame_panel.data_dir.mkdir()
+        monkeypatch.setattr(rt, "read_offered", lambda games, data_dir: {"1091500": LEVELS["1091500"]})
+        ran = []
+        monkeypatch.setattr(rt, "launch", lambda window, automatic, choice, *a, confirm=None, **k: ran.append(
+            (automatic[0].id, choice.game_presets["1091500"].quality, confirm is not None)) or True)
+        ultra, high, low = (GamePreset(quality=q) for q in ("ultra", "high", "low"))
+
+        def choice(*sets):
+            return RunChoice(3, 1, 0, sets[0], game_presets={"1091500": sets[0]}, game_sets={"1091500": list(sets)})
+        assert start_tests(w, [_cyberpunk()], ask=lambda *a: choice(ultra, high, low))
+        assert ran == [("cp", "ultra", False)] and w.line_sessions == []         # a line: one general report
+        assert [x.name for x in w.run_line] == ["cp (High)", "cp (Low)"]
+        while w.run_line:
+            assert rt.begin(w, w.run_line.pop(0).prepared)
+        assert ran[1:] == [("cp", "high", True), ("cp", "low", True)]            # no question between them
+        w.line_sessions = None
+        assert start_tests(w, [_cyberpunk()], ask=lambda *a: choice(low))        # one kept: a run of its own
+        assert ran[-1] == ("cp", "low", False) and not w.run_line and w.line_sessions is None
+        dialog = rt.RunTestsDialog([_cyberpunk()], SimpleNamespace(
+            repetitions=3, warmup_runs=1, cooldown_seconds=0), [], w, [("1091500", "Cyberpunk")], LEVELS)
+        dialog.sets = {"1091500": [ultra, low]}
+        assert dialog._names(_cyberpunk()) == ["cp (Ultra)", "cp (Low)"]
+        dialog.deleteLater()
+    finally:
+        w.close()
+
+
 def test_the_screen_stands_still_during_the_idle_power_test(qapp, monkeypatch):
     """G2 Plus, 2026-12-25: the blinking dots were part of the watts it measured."""
     from app.ui import tests_page as tp
