@@ -233,8 +233,10 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     from app.ui import run_tests
     from app.ui.automation_panel import EXTRA_RUNS
     panel, page = window.automation_panel, window.tests_page
-    if panel.is_running() or window.frame_panel.is_running() or page.busy or panel.lhm.busy():
+    if panel.is_running() or window.frame_panel.is_running() or page.busy:
         return False, "A run is already going on; wait for it or stop it first."
+    if panel.lhm.busy():
+        return False, "The PC is getting its CPU sensors ready (or asks about them); start again in a moment."
     if getattr(page, "scanning", False):
         return False, "The app is scanning this PC for tests; start when the scan ends."
     offered = {e.id: e for e in remote_entries(page.entries)}
@@ -288,7 +290,7 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     run_tests._save_plan(data_dir, entries, choice)
     lhm = panel.lhm
     try:
-        lhm_ready = lhm.platform_name != "win32" or lhm.declined or lhm.running()
+        lhm_ready = lhm.platform_name != "win32" or lhm.running()
     except Exception:
         lhm_ready = False
     tools_ready = not lhm_ready                     # not running: no question at the PC, no CPU sensors
@@ -322,7 +324,8 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     count = len(entries) + sum(len(several) - 1 for several in sets.values())
     window.status_label.setText(f"Started from the remote page: {count} test(s).")
     note = "" if lhm_ready or not panel.telemetry_box.isChecked() else \
-        " Without CPU sensors: LibreHardwareMonitor is not running on the PC."
+        (" Without CPU temperature and power: LibreHardwareMonitor is not running on the PC. Switch Remote off and on "
+         "there to start it.")
     admin = [e for e in entries if any(warning for _, _, warning in remote_listing([e]))]
     if admin:
         note += " Windows will ask for administrator rights on the PC: someone must press Yes there."
@@ -907,12 +910,27 @@ class RemoteControl:
                 logger.info("CPU package power not recorded while Remote mode is on: %s", why)
         except Exception:
             logger.exception("CPU power reader for Remote mode")
+        self._start_sensors()
         try:
             from app.paths import save_setting
             save_setting(self.window.frame_panel.data_dir, SETTINGS_KEY, {"port": port, "local_only": local_only})
         except (OSError, ValueError):
             logger.exception("Could not save the remote start settings")
         return True, ""
+
+    def _start_sensors(self):
+        """Windows: LibreHardwareMonitor's question now, while the owner is at the PC. A run started from the phone
+        cannot ask it: Windows' prompt shows on its secure desktop, which nothing remote can answer (Olares s265 and
+        s266, 2026-12-26: no CPU temperature or power)."""
+        panel = getattr(self.window, "automation_panel", None)
+        lhm = getattr(panel, "lhm", None)
+        if lhm is None or not panel.telemetry_box.isChecked():
+            return
+        lhm.declined = False                    # an earlier No was for that run; switching Remote on asks again
+        try:
+            lhm.ensure(lambda: None)
+        except Exception:
+            logger.exception("CPU sensors for Remote mode")
 
     def stop(self):
         server, self.server = self.server, None

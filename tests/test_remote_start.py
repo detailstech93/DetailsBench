@@ -280,7 +280,7 @@ def test_without_sensor_tool_running_the_run_goes_on_without_it(tmp_path):
     w.automation_panel.lhm.platform_name = "win32"
     ok, text = remote_start(w, ["sevenzip_benchmark"], 1, 0, 0,
                             launch=lambda *a, **k: seen.update(k) or True)
-    assert ok and seen["tools_ready"] is True and "Without CPU sensors" in text
+    assert ok and seen["tools_ready"] is True and "Without CPU temperature" in text
 
 
 @pytest.fixture(scope="module")
@@ -333,6 +333,37 @@ def test_the_switch_window_shows_a_new_code(tmp_path, qapp):
     control.stop()
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["remote_start"]
     assert set(saved) == {"port", "local_only"}            # the server's "on" is never stored
+
+
+def test_switching_remote_on_starts_the_cpu_sensors_while_somebody_is_at_the_pc(tmp_path):
+    # owner 2026-12-26: runs started from the phone had no CPU temperature or power
+    from app.ui.remote_control import RemoteControl, remote_start
+    asked, telemetry = [], [True]
+    lhm = SimpleNamespace(ensure=lambda done: asked.append(control.running()), busy=lambda: True, declined=True)
+    window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path, is_running=lambda: False),
+                             tests_page=SimpleNamespace(busy=False, entries=[]),
+                             automation_panel=SimpleNamespace(
+                                 lhm=lhm, is_running=lambda: False,
+                                 telemetry_box=SimpleNamespace(isChecked=lambda: telemetry[0])))
+    control = RemoteControl.__new__(RemoteControl)
+    control.window, control.api, control.server = window, FakeApi(), None
+    control.server_class = lambda api, local_only, port: rs.RemoteServer(api, local_only=True, port=0)
+    try:
+        assert control.start(True, 8765)[0] and asked == [True] and not lhm.declined
+        ok, text = remote_start(window, ["sevenzip_benchmark"], 1, 0, 0)     # the question is still open at the PC
+        assert not ok and "CPU sensors ready" in text
+        telemetry[0] = False                    # readings switched off: nothing to ask
+        assert control.start(True, 8765)[0] and asked == [True]
+    finally:
+        control.stop()
+
+
+def test_a_refused_sensor_question_is_said_on_the_phone(tmp_path):
+    from app.ui.remote_control import remote_start
+    w = _window(tmp_path, [_entry("sevenzip_benchmark")])
+    w.automation_panel.lhm.platform_name, w.automation_panel.lhm.declined = "win32", True
+    ok, text = remote_start(w, ["sevenzip_benchmark"], 1, 0, 0, launch=lambda *a, **k: True)
+    assert ok and "Without CPU temperature" in text
 
 
 def test_the_reports_folder_is_asked_once(tmp_path, monkeypatch):
