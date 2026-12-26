@@ -773,6 +773,9 @@ def _before(t: _Test) -> str:
     note = (f'<tr><td colspan="{wide}" class="sub">{of} up to {spread:.0f}%: compare with the range, '
             "not only the last one.</td></tr>") if len(earlier) > 1 and not blocked else ""
     note += f'<tr><td colspan="{wide}" class="sub">{left}</td></tr>' if left else ""
+    engine = [c for c in (t.earlier or {}).get("changes") or [] if str(c).startswith("AI engine")]
+    if engine and not blocked:          # a new engine alone can change the speed (owner 2026-12-27)
+        note += f'<tr><td colspan="{wide}" class="sub">Changed since the last session: {esc(engine[0])}</td></tr>'
     facts = _compare_facts(t)
     state = facts[0].replace("<span>", "").replace("</span>", "").replace("<strong>", "").replace("</strong>", "")         if facts else ""
     state = state.split(" (")[0]

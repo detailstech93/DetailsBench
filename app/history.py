@@ -101,10 +101,21 @@ def setup_changes(before: Optional[Mapping], now: Optional[Mapping]) -> List[str
     return [f"{k} {a[k]} -> {b[k]}" for k in a if a[k] is not None and b[k] is not None and a[k] != b[k]]
 
 
+def engine_change(before: List[Mapping], now: List[Mapping]) -> List[str]:
+    """["AI engine old -> new"] when LM Studio's engine is another one: a new version alone can change the speed (owner
+    2026-12-27). Read from the runs' notes; [] when the same or not recorded."""
+    a, b = (next((m.group(1).strip() for r in runs if r.get("status") == "completed"
+                  for m in [re.search(r"Backend: ([^;]+)", str(r.get("note") or ""))] if m), None) for runs in (before, now))
+    if not a or not b or a == b:
+        return []
+    (name, _, old), (other, _, new) = a.partition("@"), b.partition("@")
+    return [f"AI engine {old} -> {new}" if name == other else f"AI engine {a} -> {b}"]
+
+
 def _side(runs: List[Mapping], manifest, is_test: bool) -> dict:
     return {"summary": summarize_runs(runs, include_test=is_test),
             "version": used_version(runs), "manifest": manifest, "is_test": is_test,
-            "speculative": speculative(runs), "noted": noted_settings(runs)}
+            "runs": runs, "speculative": speculative(runs), "noted": noted_settings(runs)}
 
 
 def noted_settings(runs: List[Mapping]) -> Optional[Dict[str, str]]:
@@ -426,7 +437,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
                 result["status"] = "not_comparable"
             elif result["status"] == "ok":
                 result["status"] = "warning"
-        changes = setup_changes(before["manifest"], manifest)
+        changes = setup_changes(before["manifest"], manifest) + engine_change(before["runs"], grouped[name])
         if changes:                         # named, not blocking: the change may be the point (owner 2026-12-16)
             result["issues"].append({"level": "info", "code": "setup_changed",
                                      "message": "Changed since then: " + ", ".join(changes) + "."})

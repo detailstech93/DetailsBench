@@ -337,3 +337,26 @@ def test_llama_benchy_is_compared_only_with_the_same_settings(tmp_path):
                "context depth 0 -> 2048, requests at once 1 -> 5." for i in first["compare"]["issues"])
     again = row(ai(168.0, "512/128", "d0_c1"))      # the five at once is newer, and passed over
     assert [e["session_id"] for e in again["earlier"]] == [one] and again["compare"]["status"] != "not_comparable"
+
+
+def test_a_changed_ai_engine_is_named(tmp_path):
+    """Owner 2026-12-27: LM Studio's engine went from 2.86.1 to 2.90.0 between two results and the report did not say so."""
+    db = Database(str(tmp_path / "m.db"))
+
+    def ai(backend):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        db.create_result(sid, "llama_benchy_m", "ai", 100.0, "tok/s", run_index=1,
+                         note="Model: m" + (f"; Backend: {backend}" if backend else "") + "; Speculative: MTP off")
+        db.save_session_manifest(sid, manifest())
+        time.sleep(1.05)
+        return earlier_comparisons(db, next(s for s in db.search_sessions() if s["id"] == sid),
+                                   db.get_session_manifest(sid), db.get_runs(sid))
+    ai("cuda12@2.86.1")
+    row, = ai("cuda12@2.90.0")
+    assert row["changes"] == ["AI engine 2.86.1 -> 2.90.0"] and row["compare"]["status"] != "not_comparable"
+    from app.test_report import _before, _Test
+    last = max(x["id"] for x in db.search_sessions())
+    assert "Changed since the last session: AI engine 2.86.1 -&gt; 2.90.0" in _before(_Test(build_session_export(db, last)))
+    assert ai("cuda12@2.90.0")[0]["changes"] == []
+    assert ai("vulkan@2.90.0")[0]["changes"] == ["AI engine cuda12@2.90.0 -> vulkan@2.90.0"]
+    assert ai(None)[0]["changes"] == []                    # not recorded: nothing is said

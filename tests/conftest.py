@@ -19,6 +19,14 @@ def _collect_garbage_on_main_thread():
 
 
 @pytest.fixture(autouse=True)
+def _closing_the_window_does_not_end_qt(monkeypatch):
+    """The main window ends the app when it closes. After a real QApplication.exit every later window of the same
+    process returns at once, and a test that opens one fails or checks nothing (2026-12-27)."""
+    from PySide6.QtWidgets import QApplication
+    monkeypatch.setattr(QApplication, "exit", lambda code=0: None)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_presentmon_search(monkeypatch):
     """The frame panel looks for PresentMon when it is built (Program Files plus a PowerShell
     signature check). Tests must not depend on this computer, so that search finds nothing here;
