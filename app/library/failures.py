@@ -16,7 +16,7 @@ NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the scre
                   "stopped answering in",                   # not run: another test hung the card
                   "did not happen within", "brought to the front", "happened (closed or crashed)",      # app/simulation
                   "DevTools", "browser connection", "too briefly to measure",
-                  "printed no scores, only its result page", "shows the scores only on its result page")
+                  "printed no scores, only its result page", "only on its result page")      # the score waits to be typed
 TIMEOUT = re.compile(r"^(?:timeout after|no score within) ([\d.]+) s\b.*", re.S)
 
 

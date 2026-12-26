@@ -65,6 +65,16 @@ def test_only_what_says_something_of_the_device(status, note, why, times):
     assert found == (None if why is None else {"why": why, "tried": times})
 
 
+def test_a_run_whose_score_waits_to_be_typed_did_not_fail():
+    """GMKtec s17, 2026-12-26: Geekbench 6's own words were not known here, only Geekbench AI's."""
+    from app.pro import geekbench, geekbench_ai
+    page = "Upload succeeded. Visit the following link:\n  https://browser.geekbench.com/v6/compute/7028241\n"
+    ai = "https://browser.geekbench.com/ai/v1/7028241"
+    for note in (geekbench._why(page, "GPU Score"), geekbench_ai._why(ai)):
+        assert "7028241" in note
+        assert packages(tried("geekbench6_gpu_vulkan", "gpu", *[("invalid", None, note)] * 3)) == []
+
+
 def test_games_and_earlier_sessions_are_left_out():
     assert packages(tried("cyberpunk2077_builtin_benchmark", "game", ("failed", None, "it did not start"))) == []
     assert packages(tried("vray_benchmark", "cpu", ("failed", None, "exit code 5")), at="2026-12-24T23:00:00") == []
