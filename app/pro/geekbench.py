@@ -71,7 +71,8 @@ RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|comput
 PLATFORM = re.compile(r"^\s*Platform Name\s+(.+?)\s*$", re.M)
 DRIVER_VERSION = re.compile(r"^\s*Device Driver Version\s+(.+?)\s*$", re.M)
 DEVICE = re.compile(r"^\s*Device Name\s+(.+?)\s*$", re.M)
-ROW = re.compile(r"^\|\s*(\d+)\s*\|\s*(\d+)\s*\|\s*(.+?)\s*\|\s*$")
+# "| 0 | 0 | name |"; Geekbench 6.4.0 prints "0 0 name" (owner's Olares One, 2026-12-26: "lists no OpenCL device")
+ROW = re.compile(r"^\|?\s*(\d+)[\s|]+(\d+)[\s|]+(.+?)\s*\|?$")
 WARNING = ("Geekbench 7's free version uploads every result to the Geekbench Browser (browser.geekbench.com) and needs "
            "the internet.")
 

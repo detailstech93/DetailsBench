@@ -105,6 +105,16 @@ def test_gpu_list_and_the_biggest_gpu_is_picked():
     assert gb.pick_device([], "x") is None
 
 
+def test_gpu_list_of_geekbench_6_4_without_a_table():
+    # Geekbench 6.4.0's own output on the owner's Olares One, 2026-12-26
+    apis = gb.parse_gpu_list("Geekbench 6.4.0 : https://www.geekbench.com/\n\nOpenCL\n"
+                             "0 0 NVIDIA GeForce RTX 5090 Laptop GPU\n1 0 Intel(R) Graphics\n"
+                             "Vulkan\n0 0 NVIDIA GeForce RTX 5090 Laptop GPU\n0 1 Intel(R) Graphics\n")
+    nvidia = "NVIDIA GeForce RTX 5090 Laptop GPU"
+    assert apis == {"OpenCL": [(0, 0, nvidia), (1, 0, "Intel(R) Graphics")],
+                    "Vulkan": [(0, 0, nvidia), (0, 1, "Intel(R) Graphics")]}
+
+
 def test_program_found_per_system(tmp_path):
     exe = r"C:\PF\Geekbench 7\geekbench7.exe"
     assert gb.program_path("win32", {"ProgramFiles": r"C:\PF"}, isfile=lambda p: p == exe) == exe
