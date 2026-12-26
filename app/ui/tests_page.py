@@ -27,6 +27,11 @@ EMULATED_TIP = "Runs emulated: there is no build of it for this computer's proce
 IN_LINE = "Skip (in line "         # an install waiting in line, as the button says it
 
 
+TICK_MS = 300                   # the run line and the dots
+STILL_MS = 5000                 # during the idle power test, its dot not blinking: the screen's own work is in the watts
+IDLE_POWER = "idle_power"       # app/idle_power.py
+
+
 @dataclass
 class RunState:
     """What is running now, for the progress bar. total None = no run count (a game capture)."""
@@ -517,7 +522,7 @@ class TestsPage(QWidget):
         self.power_timer.start()
         QTimer.singleShot(0, self.refresh_power)
         self.timer = QTimer(self)
-        self.timer.setInterval(300)
+        self.timer.setInterval(TICK_MS)
         self.timer.timeout.connect(self.refresh_progress)
         self.update_run_button()
 
@@ -1065,7 +1070,9 @@ class TestsPage(QWidget):
             if mark in ("installing", "queued"):
                 for other in getattr(self, "siblings", {}).get(test_id, []):
                     self.marks.setdefault(other, mark)
-        lit = int(time.monotonic() * 2) % 2 == 0
+        still = self.marks.get(IDLE_POWER) == "running"
+        self.timer.setInterval(STILL_MS if still else TICK_MS)
+        lit = still or int(time.monotonic() * 2) % 2 == 0
         # only the first blinking test is followed: Blender CPU and GPU both blink while it downloads, and following
         # each in turn scrolled the list back on every tick (owner 2026-12-14, BC-250: the wheel could not scroll)
         first_blink = None
@@ -1083,11 +1090,15 @@ class TestsPage(QWidget):
                     button.setEnabled(entry is not None and self.can_queue(entry))
             color = MARK_COLOR.get(mark) if not blinks or lit else None
             place = places.get(test_id) if mark else None
-            item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else QIcon())
-            if isinstance(item, GameCard):
-                item.state.setText("In line" if mark == "queued" else MARK_TEXT[mark] if mark else "")
-            if mark:
-                item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
+            # only what changed is drawn: every dot again on each tick took 10% of a core all through every test, and the
+            # idle power test measured it (G2 Plus, 2026-12-25: 12.5 W, 10.1 W in the rest check before it)
+            if getattr(item, "drawn", None) != (mark, color, place):
+                item.drawn = (mark, color, place)
+                item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else QIcon())
+                if isinstance(item, GameCard):
+                    item.state.setText("In line" if mark == "queued" else MARK_TEXT[mark] if mark else "")
+                if mark:
+                    item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
             if blinks and first_blink is None:
                 first_blink = test_id
                 if test_id != self.scrolled_to:

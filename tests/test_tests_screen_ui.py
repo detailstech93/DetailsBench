@@ -1535,3 +1535,34 @@ def test_idle_power_without_a_plug_says_what_it_needs(qapp):
     assert state_text(entry("idle_power", state="unusable", ref=idle)) == "⚠ needs a smart plug"
     assert state_text(entry("idle_power", ref=idle)) == "✔ installed"
     assert state_text(entry("other", state="unusable", ref=SimpleNamespace())) == "⚠ cannot run"
+
+
+def test_the_screen_stands_still_during_the_idle_power_test(qapp, monkeypatch):
+    """G2 Plus, 2026-12-25: the blinking dots were part of the watts it measured."""
+    from app.ui import tests_page as tp
+    page = TestsPage()
+    page.set_entries([entry("tool_a"), entry(tp.IDLE_POWER)])
+    now = {"t": 0.0}
+    monkeypatch.setattr(tp.time, "monotonic", lambda: now["t"])
+    drawn = []
+    real = tp._dot
+    monkeypatch.setattr(tp, "_dot", lambda color, place=None: drawn.append(color) or real(color, place))
+    state = tp.RunState(True, 0, 2, "x", marks={"tool_a": "running", tp.IDLE_POWER: "queued"},
+                        order=["tool_a", tp.IDLE_POWER])
+    page.watch(lambda: state, lambda: None)
+
+    def ticks():
+        drawn.clear()
+        for _ in range(8):
+            now["t"] += 0.25
+            page.refresh_progress()
+        return len(drawn)
+    ticks()
+    assert page.timer.interval() == 300 and ticks() == 4         # only the running dot, when it blinks
+    state.marks = {"tool_a": "ok", tp.IDLE_POWER: "running"}
+    page.refresh_progress()
+    assert page.timer.interval() == 5000 and ticks() == 0        # solid, and read rarely
+    state.marks = {"tool_a": "running", tp.IDLE_POWER: "ok"}
+    page.refresh_progress()
+    assert page.timer.interval() == 300 and ticks() == 4
+    page.timer.stop()

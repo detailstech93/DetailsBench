@@ -641,3 +641,23 @@ def test_a_card_reset_on_rusticl_is_remembered_for_this_test(tmp_path, monkeypat
     assert r.status == "failed" and "hung" in r.error and saved == [("geekbench7_gpu_opencl", "Mesa Rusticl")]
     wl._test_hung = lambda *a: "it hung this graphics card (gfx1013) here"
     assert wl.availability() == (False, "it hung this graphics card (gfx1013) here")
+
+
+def test_an_internal_error_is_the_reason_and_no_other_run_starts(tmp_path, monkeypatch):
+    """Owner's Pi 5, Vulkan, 2026-12-26: the library said "it needs the internet"."""
+    from app.automation.runner import SAME_EVERY_RUN
+    wl, seen = _workload("geekbench6_gpu_vulkan", "Geekbench 6.7.1 Preview\n  Running Background Blur\n", monkeypatch,
+                         exit_code=255)
+    real = gb.run_process
+
+    def ended(command, out, err, *a, **kw):
+        outcome = real(command, out, err, *a, **kw)
+        err.write_text("[1226/132320:ERROR:consolemain.cpp(1010)] Geekbench encountered an internal error and cannot "
+                       "continue. Please contact support@primatelabs.com for assistance.\n\nInternal error message: "
+                       "failed to find suitable memory type.\n", encoding="utf-8")
+        return outcome
+    monkeypatch.setattr(gb, "run_process", ended)
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "invalid" and r.score is None and r.error.startswith(SAME_EVERY_RUN)
+    assert r.error == ("Geekbench stopped with an internal error: failed to find suitable memory type "
+                       "(the graphics driver does not offer the kind of memory it asks for)")

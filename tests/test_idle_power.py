@@ -204,3 +204,34 @@ def test_old_checks_are_one_value_per_session_each_system_apart():
     assert plug == [{"os": "Linux", "part": "whole PC", "watts": 60.0, "low": 60.0, "high": 60.0, "checks": 1},
                     {"os": "Windows", "part": "whole PC", "watts": 84.0, "low": 80.0, "high": 95.0, "checks": 3}]
     assert view.rest_checks(results, "cpu:x") == []
+
+
+def _idle_export(load, threads):
+    runs = []
+    for i in range(4):
+        r = _run(i, 12.5, kind="idle", name=ip.TEST_ID, unit="W", warmup=i == 0)
+        r["metrics"] = {"tel_cpu_load_avg": {"value": load, "unit": "%"}}
+        runs.append(r)
+    export = _export(runs, kind="idle", name=ip.TEST_ID, mean=12.5)
+    export["manifest"].setdefault("environment", {})["hardware"] = {"cpu": {"threads": threads}}
+    return export
+
+
+@pytest.mark.parametrize("load, threads, said", [
+    (9.2, 4, "the CPU was 9% busy, not at rest"),        # G2 Plus, 2026-12-25: it was "Trusted"
+    (0.8, 24, ""), (4.0, 4, ""), (4.0, 24, "the CPU was 4% busy, not at rest"), (1.7, 64, ""), (6.0, None, "the CPU was 6% busy, not at rest")])
+def test_a_busy_cpu_is_not_idle_power(load, threads, said):
+    from app.trust import verdict, verdict_today
+    assert [x for x in verdict(_idle_export(load, threads), ip.TEST_ID)["reasons"] if "busy" in x] == ([said] if said else [])
+    old = {"test": {"id": ip.TEST_ID, "group": "idle", "unit": "W"},
+           "attribution": {"linked": [{"part": "cpu", "part_key": f"cpu:x:4c{threads}t"}]},
+           "result": {"trust": "Trusted", "scores": [12.4, 12.6, 12.5], "runs": 3,
+                      "metrics": {"tel_cpu_load_avg": {"count": 3, "max": load}}}}
+    assert verdict_today(old) == (f"Use with care: {said}" if said else "")       # the file itself is not changed
+    old["result"]["trust"] = "Run again: other programs were using the CPU"
+    assert verdict_today(old) == ""
+
+
+def test_an_old_idle_result_says_both_verdicts():
+    said = view.then_said({"trust": "Use with care: the CPU was 9% busy, not at rest", "trust_then": "Trusted"})
+    assert said == "when measured: Trusted (rule changed 2026-12-26)"

@@ -69,6 +69,10 @@ STEP_ERROR_WAIT = 60.0          # seconds Geekbench gets to end by itself after 
 # Raspberry Pi 5 (owner, 2026-12-26): Geekbench 6 OpenCL needs 12 min for its first two parts there, the card busy all
 # the time, and a limit of 20 minutes ended every run. So a GPU run ends when no new part starts for an hour
 PART_WAIT = 3600.0
+# Raspberry Pi 5, Vulkan (owner, 2026-12-26): "failed to find suitable memory type" in Background Blur, 3 of 3 runs. Mesa's
+# driver there has one memory type and it is not HOST_CACHED (vulkaninfo; the same gap broke VulkanMemoryAllocator, its
+# issue 362). The library said "no GPU Score line ... it needs the internet"
+INTERNAL_ERROR = re.compile(r"^\s*Internal error message:\s*(.+?)[.\s]*$", re.M)
 RUNNING = re.compile(r"^\s*Running (.+?)\s*$", re.M)
 RESULT_URL = re.compile(r"https://browser\.geekbench\.com/v\d+/(?:cpu|gpu|compute)/\d+(?![\w/?])")
 PLATFORM = re.compile(r"^\s*Platform Name\s+(.+?)\s*$", re.M)
@@ -481,6 +485,12 @@ class GeekbenchWorkload(Workload):
             # compilation error" and Geekbench still printed a GPU Score (3238): a score without them is no result
             return WorkloadResult(status="invalid", error=f"{len(broken)} of Geekbench's GPU workloads failed in the "
                                   f"driver ({broken[0][:120]}); the score leaves them out", **common)
+        internal = INTERNAL_ERROR.search(hang + "\n" + text)
+        if internal:
+            memory = " (the graphics driver does not offer the kind of memory it asks for)" \
+                if "suitable memory type" in internal[1] else ""
+            return WorkloadResult(status="invalid", error=f"Geekbench stopped with an internal error: {internal[1]}{memory}",
+                                  **common)
         platform = (PLATFORM.findall(text) or [""])[-1]
         if self._plan and self._plan.driver in ("intel", "nvidia", "rocm") and "rusticl" in platform.lower():
             return WorkloadResult(status="invalid", error=f"Geekbench ran on Mesa's OpenCL, not on "
