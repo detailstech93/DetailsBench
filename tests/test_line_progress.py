@@ -46,6 +46,7 @@ def test_what_is_over_what_runs_and_what_waits(monkeypatch):
 
 @pytest.mark.parametrize("text, head, under, percent", [
     ("High: A, run 2 of 3: benchmark 20 of 60 s", "A · High · run 2 of 3", "benchmark 20 of 60 s", 67),
+    ("A², run 1 of 3: going through its menus (30 s)", "A · High · run 1 of 3", "going through its menus (30 s)", 50),
     ("A, the warm-up run (not counted): launching it through Steam...", "A · High · warm-up", "launching it through Steam...", 50),
     ("Starting PresentMon (accept the UAC prompt)...", "A · High", "Starting PresentMon (accept the UAC prompt)...", 50)])
 def test_a_steam_games_own_text_stays(text, head, under, percent):
@@ -194,4 +195,48 @@ def test_a_line_from_its_start_to_its_end(qapp, tmp_path, monkeypatch):
         assert states() == []
     finally:
         now["on"] = False
+        w.close()
+
+
+def test_a_game_with_settings_in_the_line_is_sent_without_its_tick():
+    """Settings added, the tick then taken off: the game was dropped without a word."""
+    from app.remote.page import PAGE
+    sets = PAGE.split("function pickedSets() {")[1].split("\n}")[0]
+    assert "gSets[c.value]" in sets and "pickedGames" not in sets and ":checked" not in sets
+    assert "c.checked || sets.has(c.value)" in PAGE
+    assert "const ids = startIds();" in PAGE.split('$("start").onclick')[1][:200]
+    reload = PAGE.split("async function reloadInfo() {")[1].split("\n}")[0]
+    assert reload.index("/api/info") < reload.index("input:checked")      # a tick made while it loads stays
+
+
+def test_what_runs_now_is_green_on_the_pc_and_on_the_phone():
+    from app.remote.page import PAGE
+    from app.ui.tests_page import MARK_COLOR, ROW_COLOR
+    assert ROW_COLOR["running"] == MARK_COLOR["running"]
+    assert ".lrow .dot.running" not in PAGE and ".dot.running { background:var(--accent)" in PAGE
+
+
+def test_the_phone_says_how_old_its_picture_is_and_asks_again_when_it_wakes():
+    """Owner 2026-12-26: the phone slept 8 minutes, then showed the old line under "The PC does not answer"."""
+    from app.remote.page import PAGE
+    asked = PAGE.split("async function refresh() {")[1].split("\n}")[0]
+    assert 'missed < 3 ? "Connecting to the PC..."' in asked and "as it was at" in asked and "missed = 0" in asked
+    assert "if (!document.hidden && timer) refresh();" in PAGE
+
+
+@pytest.mark.parametrize("resting", [True, False])
+def test_the_phone_shows_the_next_game_from_the_start(qapp, tmp_path, resting):
+    """Cyberpunk (a plan test) runs, a Steam game waits: on the phone already in the 30 s rest check."""
+    from app.database import Database
+    from app.ui.main_window import MainWindow
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
+    try:
+        lp.started(w, [NS(id="cp", name="Cyberpunk")], "Ultra")
+        w.run_line = [NS(entry=NS(id="steam_1", name="Far Cry 6"), prepared=NS(settings_name="High"))]
+        w.tests_page.rest_locked = resting
+        assert [(t["name"], t["state"]) for t in w.remote.api._state_core()["tests"]] == [
+            ("Cyberpunk", "running"), ("Far Cry 6", "queued")]
+    finally:
+        w.run_line = []
         w.close()

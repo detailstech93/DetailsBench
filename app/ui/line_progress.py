@@ -136,7 +136,7 @@ def view(line: dict, state=None) -> dict:
         now["text"] = run
         head = " · ".join(x for x in (now["name"], now["settings"], run) if x)
         if found:
-            detail = (text[:found.start()] + text[found.end():])
+            detail = text[found.end():]     # before it stands the game's name, in the game's own spelling
         for start in (f"{now['settings']}: ", now["name"]):
             if detail.startswith(start):
                 detail = detail[len(start):]

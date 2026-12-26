@@ -64,7 +64,6 @@ button:disabled { opacity:.45; cursor:default; }
 .lrow { display:grid; grid-template-columns:auto 1fr auto; gap:4px 10px; align-items:center; padding:7px 8px;
   border-radius:6px; overflow-wrap:anywhere; }
 .lrow.now { background:var(--line); font-weight:600; }
-.lrow .dot.running { background:var(--steel); }     /* the picture: blue among the green ones that are over */
 .lrow .act { margin:0; padding:3px 10px; font-size:13px; }
 .ptest .act { margin:0 0 0 8px; padding:3px 10px; font-size:13px; }
 .ptest .scores { grid-column:2 / 4; font-size:13px; color:var(--muted); overflow-wrap:anywhere; }
@@ -291,7 +290,7 @@ function el(tag, text, cls) {
 }
 
 function countPicked() {
-  const n = document.querySelectorAll("#tests input:checked").length;
+  const n = startIds().length;
   const runs = n + pickedSets().reduce((sum, g) => sum + g[2].length - 1, 0);
   $("picked").textContent = n ? n + " selected" + (runs > n ? ", " + runs + " tests in line" : "") : "";
   gameTargets();
@@ -420,8 +419,17 @@ function setsGame() {           // the one game the lists above are for; "" when
   const games = pickedGames();
   return games.length === 1 ? games[0][0] : games.length && !$("gSame").checked ? $("gWhich").value : "";
 }
+// a game with settings in the line plays, ticked or not: the settings are added with one game ticked at a time, and
+// the first game was dropped without a word once its tick was gone. Remove takes them out
 function pickedSets() {
-  return pickedGames().filter((g) => (gSets[g[0]] || []).length).map((g) => [g[0], g[1], gSets[g[0]]]);
+  if (section !== "games") return [];
+  return [...document.querySelectorAll('#tests [data-section="games"] input')]
+    .filter((c) => c.dataset.off !== "1" && (gSets[c.value] || []).length)
+    .map((c) => [c.value, c.dataset.name, gSets[c.value]]);
+}
+function startIds() {           // what Start sends, in the page's order
+  const sets = new Set(pickedSets().map((g) => g[0]));
+  return [...document.querySelectorAll("#tests input")].filter((c) => c.checked || sets.has(c.value)).map((c) => c.value);
 }
 function showSets() {
   const box = $("gSets"), several = pickedSets();
@@ -435,7 +443,7 @@ function showSets() {
       box.append(row);
     });
   }
-  if (several.length) box.append(el("p", "Start plays only the settings in this list. Change the settings and add again.", "muted"));
+  if (several.length) box.append(el("p", "Start plays every setting in this list, of a game that is not ticked too. Change the settings and add again.", "muted"));
 }
 function readPreset() {
   return { mode: $("gMode").value, upscaler: $("gUp").value, frame_gen: $("gFg").value, quality: $("gQual").value,
@@ -769,12 +777,14 @@ async function answer(yes) {
 
 async function reloadInfo() {
   try {
+    const info = await (await call("/api/info")).json();       // first: a tick made while it loads was lost
     const picked = new Set([...document.querySelectorAll("#tests input:checked")].map((c) => c.value));
-    const keep = { rep: $("rep").value, warm: $("warm").value, cool: $("cool").value };
-    showInfo(await (await call("/api/info")).json());
+    const keep = { rep: $("rep").value, warm: $("warm").value, cool: $("cool").value }, which = $("gWhich").value;
+    showInfo(info);
     document.querySelectorAll("#tests input").forEach((c) => { if (picked.has(c.value) && !c.disabled) c.checked = true; });
     $("rep").value = keep.rep; $("warm").value = keep.warm; $("cool").value = keep.cool;
     countPicked();
+    if (which && which !== $("gWhich").value) { $("gWhich").value = which; gameTargets(); }     // "Preset of" stays
   } catch (e) {}
 }
 
@@ -1010,13 +1020,23 @@ function showState(s) {
   lastState = s;
 }
 
-let polls = 0;
+let polls = 0, missed = 0, seenAt = "";
+// back on the page after the phone let it sleep: asked at once (owner 2026-12-26: 8 minutes old, "does not answer")
+document.addEventListener("visibilitychange", () => { if (!document.hidden && timer) refresh(); });
 
 async function refresh() {
   polls += 1;
   if (polls % 15 === 0 && !running && !asking) reloadInfo();   // every 30 s: a scan may have found new tests
-  try { showState(await (await call("/api/state")).json()); }
-  catch (e) { if (e.message !== "code") $("stateText").textContent = "The PC does not answer (is the app open?)."; }
+  try {
+    showState(await (await call("/api/state")).json());
+    missed = 0;
+    seenAt = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  } catch (e) {
+    if (e.message === "code") return;
+    missed += 1;                // one lost answer is the phone waking up or changing network, not the PC
+    $("stateText").textContent = missed < 3 ? "Connecting to the PC..." : "The PC does not answer (is the app open?).";
+    if (seenAt) $("stepText").textContent = "Shown below: as it was at " + seenAt;
+  }
 }
 
 async function connect() {
@@ -1064,7 +1084,7 @@ $("gAdd").onclick = () => {
 };
 $("gWhich").addEventListener("change", () => showPreset(gEach[$("gWhich").value] || gAll));
 $("start").onclick = async () => {
-  const ids = [...document.querySelectorAll("#tests input:checked")].map((c) => c.value);
+  const ids = startIds();
   if (!ids.length) { $("message").textContent = section === "games" ? "Tick at least one game." : "Tick at least one test."; return; }
   const body = { ids, repetitions: parseInt($("rep").value, 10), warmup_runs: parseInt($("warm").value, 10),
                  cooldown_seconds: parseInt($("cool").value, 10), shutdown_after: $("off").checked };

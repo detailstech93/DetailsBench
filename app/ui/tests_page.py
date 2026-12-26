@@ -1393,7 +1393,7 @@ class GameCard(QFrame):
 MARK_COLOR = {"running": "#2e7d32", "installing": "#1e88e5", "ok": "#2e7d32", "failed": "#c62828", "skipped": "#9e9e9e",
               "queued": "#f9a825"}
 # a run of the line on a game's card (picture approved 2026-12-26)
-ROW_COLOR = {"ok": MARK_COLOR["ok"], "again": MARK_COLOR["failed"], "failed": MARK_COLOR["failed"], "running": "#7FA7C9",
+ROW_COLOR = {"ok": MARK_COLOR["ok"], "again": MARK_COLOR["failed"], "failed": MARK_COLOR["failed"], "running": MARK_COLOR["running"],
              "queued": MARK_COLOR["queued"], "skipped": MARK_COLOR["skipped"], "stopped": MARK_COLOR["skipped"]}
 LEGEND = (("ok", "Done"), ("running", "Running now"), ("queued", "In line"),
           ("installing", "Downloading or installing now"), ("failed", "Failed"), ("skipped", "Skipped"))
