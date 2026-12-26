@@ -1480,9 +1480,10 @@ def line_summary(window, opener=None) -> Optional[Path]:
 def _report_link(window) -> str:
     """The last report on the remote page, while remote mode is on for the network (it asks for the code there)."""
     server = getattr(getattr(window, "remote", None), "server", None)
-    if server is None or not server.running() or server.local_only or not server.addresses():
+    if server is None or not server.running() or server.local_only:
         return ""
-    return server.addresses()[0] + "report"
+    address = server.phone_address()
+    return address + "report" if address else ""
 
 
 def line_next(window, stopped: bool = False, start=None):

@@ -217,6 +217,57 @@ def test_the_report_opens_as_a_page_after_the_code(served):
         other.stop()
 
 
+def test_a_notes_link_goes_where_the_phone_came_in(monkeypatch):
+    # owner, 2026-12-27: the phone comes through Tailscale, the link said the home network's address
+    monkeypatch.setattr(rs, "local_addresses", lambda: ["10.0.0.2", "100.75.0.1"])
+    server = rs.RemoteServer(FakeApi(), port=8737)
+    assert server.phone_address() == "http://10.0.0.2:8737/"            # nobody came yet: the first one
+    server.came_to("100.75.0.1:8737")
+    assert server.phone_address() == "http://100.75.0.1:8737/"
+    for other in (None, "", "127.0.0.1:8737", "localhost:8737", "a/b", "x@y"):
+        server.came_to(other)
+        assert server.phone_host == "100.75.0.1", other
+    monkeypatch.setattr(rs, "local_addresses", lambda: ["10.0.0.2"])    # Tailscale is off now
+    assert server.phone_address() == "http://10.0.0.2:8737/"
+    server.came_to("olares:8737")                                       # a name (MagicDNS)
+    assert server.phone_address() == "http://olares:8737/"
+    monkeypatch.setattr(rs, "local_addresses", lambda: [])
+    server.phone_host = ""
+    assert server.phone_address() == ""
+
+
+def test_only_the_right_code_sets_the_links_address(served):
+    _, server, base = served
+    for code, host in (("WRONG", ""), ("ABCD2345", "olares")):
+        req = urllib.request.Request(base + "/api/state", headers={"X-Code": code, "Host": "olares:8737"})
+        try:
+            urllib.request.urlopen(req, timeout=10).read()
+        except urllib.error.HTTPError as e:
+            assert e.code == 401
+        assert server.phone_host == host
+
+
+def test_a_report_link_without_the_cookie_asks_for_the_code(served):
+    _, _, base = served
+    status, headers, body = get(base + "/report")
+    assert status == 401 and b'id="code"' in body and "script-src" in headers["Content-Security-Policy"]
+    assert headers["X-Frame-Options"] == "DENY"
+
+
+def test_the_phones_address_is_kept_for_the_next_start(tmp_path):
+    from app.ui.remote_control import RemoteControl
+    window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path))
+    control = RemoteControl.__new__(RemoteControl)
+    control.window, control.api, control.server = window, FakeApi(), None
+    control.server_class = lambda api, local_only, port: rs.RemoteServer(api, local_only=True, port=0)
+    assert control.start(False, 8737)[0]
+    control.server.came_to("100.75.0.1:8737")
+    control.stop()
+    assert control.settings()["phone"] == "100.75.0.1" and control.settings()["port"] == 8737
+    assert control.start(False, 8737)[0] and control.server.phone_host == "100.75.0.1"
+    control.stop()
+
+
 def test_only_tests_that_need_nobody_are_offered():
     from app.ui.remote_control import remote_entries, remote_listing
     lic = SimpleNamespace(license=("vray", "V-Ray", str), license_ok=lambda: False)
@@ -332,7 +383,7 @@ def test_the_switch_window_shows_a_new_code(tmp_path, qapp):
     assert d.toggle() and control.server.code != first
     control.stop()
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["remote_start"]
-    assert set(saved) == {"port", "local_only"}            # the server's "on" is never stored
+    assert set(saved) == {"port", "local_only", "phone"}            # the server's "on" is never stored
 
 
 def test_switching_remote_on_starts_the_cpu_sensors_while_somebody_is_at_the_pc(tmp_path):

@@ -158,7 +158,8 @@ def test_a_line_of_games_ends_with_one_note(sent, monkeypatch):
     monkeypatch.setattr(run_tests, "when_free", lambda *a: None)
     monkeypatch.setattr(run_tests, "_end_helper", lambda *a: None)
     turn_on()
-    server = types.SimpleNamespace(running=lambda: True, local_only=False, addresses=lambda: ["http://10.0.0.2:8/"])
+    server = types.SimpleNamespace(running=lambda: True, local_only=False,
+                                   phone_address=lambda: "http://10.0.0.2:8/")
     window = types.SimpleNamespace(run_line=["game 2"], line_sessions=None, remote=types.SimpleNamespace(server=server))
     notify.failed("Far Cry 6", "failed: the game was not started")
     run_tests.line_next(window)

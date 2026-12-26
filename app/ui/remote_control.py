@@ -40,7 +40,7 @@ from app.ui.tests_page import SCANNING_TEXT, elapsed_text, progress_percent, tes
 
 logger = logging.getLogger(__name__)
 
-SETTINGS_KEY = "remote_start"          # settings.json: {"port": ..., "local_only": ...}; never "on"
+SETTINGS_KEY = "remote_start"          # settings.json: {"port": ..., "local_only": ..., "phone": ...}; never "on"
 GROUP_TITLES = dict(GROUPS)
 # a report in the reports folder, or in one run's folder there (app/report_set.py): "<run folder>/<name>.html"
 REPORT_NAME = re.compile(r"^(?:[\w\-. ]{1,100}/)?[\w\-. ]{1,200}\.html$")
@@ -907,7 +907,7 @@ class RemoteControl:
         value = value if isinstance(value, dict) else {}
         port = value.get("port")
         return {"port": port if isinstance(port, int) and 1024 <= port <= 65535 else remote.DEFAULT_PORT,
-                "local_only": value.get("local_only") is True}
+                "local_only": value.get("local_only") is True, "phone": str(value.get("phone") or "")}
 
     def running(self) -> bool:
         return self.server is not None and self.server.running()
@@ -915,6 +915,7 @@ class RemoteControl:
     def start(self, local_only: bool, port: int) -> Tuple[bool, str]:
         self.stop()
         server = self.server_class(self.api, local_only=local_only, port=port)
+        server.came_to(self.settings()["phone"])
         try:
             server.start()
         except OSError as e:
@@ -928,12 +929,16 @@ class RemoteControl:
         except Exception:
             logger.exception("CPU power reader for Remote mode")
         self._start_sensors()
+        self._save(server, port)
+        return True, ""
+
+    def _save(self, server, port: int):
         try:
             from app.paths import save_setting
-            save_setting(self.window.frame_panel.data_dir, SETTINGS_KEY, {"port": port, "local_only": local_only})
+            save_setting(self.window.frame_panel.data_dir, SETTINGS_KEY,
+                         {"port": port, "local_only": server.local_only, "phone": server.phone_host})
         except (OSError, ValueError):
             logger.exception("Could not save the remote start settings")
-        return True, ""
 
     def _start_sensors(self):
         """Windows: LibreHardwareMonitor's question now, while the owner is at the PC. A run started from the phone
@@ -953,6 +958,9 @@ class RemoteControl:
         server, self.server = self.server, None
         if server is not None:
             server.stop()
+            now = self.settings()
+            if server.phone_host != now["phone"]:       # for the notes' links after the next start
+                self._save(server, now["port"])
             from app.telemetry import rapl_helper
             is_running = getattr(getattr(self.window, "automation_panel", None), "is_running", None)
             rapl_helper.keep(False, running=bool(is_running and is_running()))

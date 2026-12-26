@@ -29,6 +29,7 @@ dict, the choices of a test that asks its settings before a run (llama-benchy). 
 
 import hmac
 import math
+import re
 import http.cookies
 import ipaddress
 import json
@@ -56,6 +57,7 @@ LIMITS = {"repetitions": (1, 50), "warmup_runs": (0, 10), "cooldown_seconds": (0
 MAX_TESTS = 100
 MAX_SETS = 10               # settings of one game in a row
 COOKIE = "pcbm"
+HOST = re.compile(r"[A-Za-z0-9.-]{1,253}\Z")
 PAGE_POLICY = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; "
                "img-src data:; font-src data:; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 REPORT_POLICY = ("default-src 'none'; style-src 'unsafe-inline'; img-src data:; font-src data:; frame-ancestors 'self'; "
@@ -279,6 +281,8 @@ def _handler(server: "RemoteServer"):
                 wait = server.guard.wait()
                 self._json(401, {"error": why, **({"wait": wait} if wait else {})})
             self.set_cookie = ok
+            if ok:
+                server.came_to(self.headers.get("Host"))
             return ok
 
         def _has_cookie(self) -> bool:
@@ -292,8 +296,8 @@ def _handler(server: "RemoteServer"):
         def _report(self, path: str):
             """/report (the last one) or /report/<name> (one the app lists), as a normal page."""
             if not self._has_cookie():
-                self._send(401, b"<!doctype html><meta charset=utf-8><p>Open the remote page and type the code "
-                                b"first.</p>", "text/html; charset=utf-8", REPORT_POLICY)
+                # a tap on a phone note may bring no cookie: the page asks for the code, then opens this report
+                self._send(401, PAGE.encode("utf-8"), "text/html; charset=utf-8")
                 return
             name = urllib.parse.unquote(path[len("/report/"):]) if path.startswith("/report/") else None
             try:
@@ -443,6 +447,7 @@ class RemoteServer:
         self.code = code or new_code()
         self.token = secrets.token_urlsafe(32)          # the cookie for the report pages
         self.guard = Guard(self.code)
+        self.phone_host = ""                            # the address the phone last typed the code at
         self.httpd: Optional[ThreadingHTTPServer] = None
         self.thread: Optional[threading.Thread] = None
 
@@ -461,6 +466,21 @@ class RemoteServer:
     def addresses(self) -> List[str]:
         hosts = ["127.0.0.1"] if self.local_only else local_addresses()
         return [f"http://{h}:{self.port}/" for h in hosts]
+
+    def came_to(self, host: Optional[str]) -> None:
+        """The code was right at this address (the Host header): a phone note's link uses it, the cookie is its."""
+        name = str(host or "").rsplit(":", 1)[0]
+        if HOST.match(name) and name != "localhost" and not name.startswith("127."):
+            self.phone_host = name
+
+    def phone_address(self) -> str:
+        """The address for a phone note's link: where the phone last came in (home network or Tailscale) while this PC
+        still has it, else the first one; "" without any."""
+        every = self.addresses()
+        ours = f"http://{self.phone_host}:{self.port}/"
+        if self.phone_host and (ours in every or _ip(self.phone_host) is None):     # a name is not in the list
+            return ours
+        return every[0] if every else ""
 
     def stop(self):
         httpd, self.httpd = self.httpd, None

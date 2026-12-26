@@ -981,6 +981,11 @@ async function refresh() {
   }
 }
 
+// a phone note's link (/report) opened without the cookie shows this page: once signed in, on to the report. "?signed":
+// one try only, else a browser that keeps no cookies would go round for ever
+const linked = location.pathname.startsWith("/report") && location.search !== "?signed";
+function openLinked() { location.replace(location.pathname + "?signed"); }
+
 async function connect() {
   if ($("enter").disabled) return;      // Enter in the box while the lock counts down
   code = $("code").value.trim().toUpperCase();
@@ -989,6 +994,7 @@ async function connect() {
     const r = await call("/api/info");
     const info = await r.json();
     try { sessionStorage.setItem("pcbm-code", code); } catch (e) {}
+    if (linked) return openLinked();
     $("login").classList.add("hidden");
     $("app").classList.remove("hidden");
     showInfo(info);
@@ -1066,6 +1072,9 @@ $("stop").onclick = async () => {
   catch (e) {}
 };
 if (code) { $("code").value = code; connect(); }
+// opened from another app the browser may hold the cookie back; asked by the page itself it is sent
+else if (linked) fetch(location.pathname, { credentials: "same-origin" })
+  .then((r) => { if (r.status !== 401) openLinked(); }).catch(() => {});
 </script>
 </body>
 </html>
