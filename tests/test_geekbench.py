@@ -592,6 +592,25 @@ def test_a_geekbench_that_stands_still_after_an_error_is_closed(tmp_path, monkey
     assert r.error.startswith(SAME_EVERY_RUN) == same and not should_retry(r)     # -54 is the same in every run
 
 
+def test_a_slow_card_gets_its_time_and_a_stand_still_ends(tmp_path, monkeypatch):
+    """Owner's Pi 5, 2026-12-26: 12 min for the first two parts, and 20 minutes ended every run."""
+    from app.automation.process import run_process as real
+    from app.automation.runner import SAME_EVERY_RUN, should_retry
+    monkeypatch.setattr(gb, "PART_WAIT", 3.0)
+
+    def run(name, script):
+        wl, seen = _workload("geekbench6_gpu_opencl", GPU_OUT, monkeypatch)
+        monkeypatch.setattr(gb, "run_process", lambda command, out, err, timeout, stop, cwd=None, env=None, give_up=None:
+                            real([sys.executable, "-c", script], out, err, 40, stop, give_up=give_up))
+        assert wl.timeout_seconds >= 3 * 3600
+        return wl.run(RunContext(output_dir=tmp_path / name, stop_event=threading.Event()))
+    slow = run("slow", "import time\nfor i in range(5): print('  Running Part', i, flush=True); time.sleep(1.2)")
+    assert slow.status == "invalid" and slow.duration_seconds > 5           # it ended by itself (no score printed)
+    still = run("still", "import time; print('  Running Horizon Detection', flush=True); time.sleep(60)")
+    assert still.status == "timed_out" and still.duration_seconds < 20
+    assert still.error.endswith("after Horizon Detection began") and still.error.startswith(SAME_EVERY_RUN)
+
+
 def test_a_score_after_a_failed_step_is_no_result(tmp_path, monkeypatch):
     wl, seen = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
     real = gb.run_process

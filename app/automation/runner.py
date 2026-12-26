@@ -68,7 +68,7 @@ NO_RETRY_ERRORS = ("could not start", "not enough memory", "The model has no MTP
 # the test's other runs would say the same, the warm-up's too (Olares One 2026-12-23: Cyberpunk 2077 was tried 7 times
 # with a resolution it cannot have, and in a Remote Desktop session)
 SAME_EVERY_RUN = ("not enough memory", "settings not set", "settings not written", "Remote Desktop session",
-                  "the graphics driver refused")
+                  "the graphics driver refused", "Geekbench stood still or is too slow")
 
 
 # errors that say the program crashed although it ended normally (LM Studio's engine dies, its server answers)
