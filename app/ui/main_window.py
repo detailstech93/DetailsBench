@@ -68,16 +68,22 @@ class BenchmarkWorker(QThread):
                 self.profile_ready.emit(profile)
             except Exception:
                 logger.exception("Environment profile failed; scanning without it")
+            if self.isInterruptionRequested():      # the app closes: no further step
+                return
             self.progress.emit("Looking for known tools and games...")
             try:
                 self.discovery_ready.emit(discover_installed())
             except Exception:
                 logger.exception("Installed-software discovery failed")
+            if self.isInterruptionRequested():
+                return
             if profile is not None:             # the parts, saved with each session (hardware library, phase 1)
                 self.progress.emit("Reading the PC's parts...")
                 from app.environment import hardware
                 profile.hardware = hardware.capture()
                 self.hardware_ready.emit(profile)
+            if self.isInterruptionRequested():
+                return
             self.progress.emit("Scanning system capabilities and benchmarks...")
             benchmarks = self.benchmark_manager.scan(profile)
             self.scan_finished.emit(benchmarks)
@@ -1661,12 +1667,29 @@ class MainWindow(QMainWindow):
         return True
 
     def closeEvent(self, event):
-        """Clean shutdown: wait for or cancel workers before closing. Each step's time is logged (owner 2026-12-15:
-        the app hung a while on close; the log says which step)."""
-        import time
+        """The window goes at once, the rest ends behind it (owner 2026-12-26: closing during the scan held it 5 s).
+        A running test is stopped first, with its own window."""
         if self._waits_for_run():
             event.ignore()
             return
+        self.hide()
+        try:
+            self._end_work()
+        finally:                            # whatever fails: never left running with no window
+            event.accept()
+            # another window left open kept Python running (42 s after the window, owner's PC 2026-12-22)
+            others = [w.windowTitle() or type(w).__name__ for w in QApplication.topLevelWidgets()
+                      if w.isVisible() and w is not self]
+            if others:
+                logger.info("Closing: other windows still open: %s", ", ".join(others))
+            QApplication.exit(0)
+
+    def _end_work(self):
+        """Wait for or cancel workers before the app ends. Each step's time is logged (owner 2026-12-15: the app
+        hung a while on close; the log says which step)."""
+        import time
+        if self._scan_worker is not None:
+            self._scan_worker.requestInterruption()     # it ends after the step it is in
         started = last = time.monotonic()
 
         def took(step: str) -> None:
@@ -1705,15 +1728,7 @@ class MainWindow(QMainWindow):
             self._steam_worker.stop()   # ends the confirmation wait; the game keeps running
             self._steam_worker.wait(5000)
         took("scan / launch / Steam workers")
-        logger.info("Closing: window closed after %.1f s", time.monotonic() - started)
-        event.accept()
-        # another window left open kept Python running (42 s after the window, owner's PC 2026-12-22)
-        from PySide6.QtWidgets import QApplication
-        others = [w.windowTitle() or type(w).__name__ for w in QApplication.topLevelWidgets()
-                  if w.isVisible() and w is not self]
-        if others:
-            logger.info("Closing: other windows still open: %s", ", ".join(others))
-        QApplication.exit(0)
+        logger.info("Closing: work ended %.1f s after the window went", time.monotonic() - started)
     
     @Slot(object)
     def _on_hardware_ready(self, profile: EnvironmentProfile):
