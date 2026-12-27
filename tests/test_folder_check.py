@@ -59,16 +59,53 @@ def test_a_missing_folder_reaches_the_phone_and_leaves_once_it_is_back(tmp_path,
     """Owner 2026-12-27 (G2 Plus): its reports share was gone after a restart; the PC said so, the phone did not."""
     monkeypatch.setattr(folder_check, "_thread", lambda fn: fn())
     window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path))
-    assert folder_check.for_phone(window, idle=True) == []               # not looked yet
+    assert folder_check.missing(window, idle=True) == []               # not looked yet
     save_setting(tmp_path, "reports_folder", str(tmp_path / "share" / "Reports"))
     folder_check.look(window)
-    [said] = folder_check.for_phone(window, idle=True)
+    [said] = folder_check.missing(window, idle=True)
     assert said["name"] == "Reports" and said["folder"].endswith("Reports") and "saved on the PC" in said["until"]
     (tmp_path / "share").mkdir()
     window._folder_looked -= folder_check.AGAIN
-    assert folder_check.for_phone(window, idle=False)                    # a run goes on: not looked for
-    folder_check.for_phone(window, idle=True)
-    assert folder_check.for_phone(window, idle=True) == []
+    assert folder_check.missing(window, idle=False)                    # a run goes on: not looked for
+    folder_check.missing(window, idle=True)
+    assert folder_check.missing(window, idle=True) == []
+
+
+def test_a_look_now_answers_at_once_beside_the_start_check(tmp_path, monkeypatch):
+    """Owner 2026-12-27 (G2 Plus): Remote was switched on during the start's check, which took 52 s to say it."""
+    save_setting(tmp_path, "library_folder", str(tmp_path / "share" / "Database"))
+    window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path))
+    waiting = []
+    folder_check.look(window, start=waiting.append)                      # the patient one, still going on
+    monkeypatch.setattr(folder_check.time, "sleep", lambda s: pytest.fail("waited"))
+    folder_check.look(window, start=lambda fn: fn(), now=True)
+    assert [f["name"] for f in folder_check.missing(window, idle=True)] == ["Results library"] and len(waiting) == 1
+
+
+def test_the_remote_window_says_it_itself_at_once(tmp_path):
+    """Owner 2026-12-27: the folders' window waited behind the Remote window until that was closed."""
+    from PySide6.QtWidgets import QApplication, QLabel, QWidget
+    from app.ui.remote_control import RemoteDialog
+    qapp = QApplication.instance() or QApplication([])
+    save_setting(tmp_path, "library_folder", str(tmp_path / "share" / "Database"))
+    window = QWidget()
+    window.status_label = QLabel()
+    window.frame_panel = SimpleNamespace(data_dir=tmp_path)
+    window.automation_panel = SimpleNamespace(output_root=str(tmp_path / 'runs'))
+    control = SimpleNamespace(window=window, running=lambda: False, server=None,
+                              settings=lambda: {"port": 8765, "local_only": True, "phone": ""})
+    d = RemoteDialog(control, window)
+    d.setModal(True)
+    d.show()
+    qapp.processEvents()
+    folder_check.check_later(window, start=lambda fn: fn())
+    d._show_folders()
+    assert getattr(window, "_folder_box", None) is None
+    assert d.folders.isVisible() and "Results library folder cannot be reached" in d.folders.text()
+    window.folders_missing = []
+    d._show_folders()
+    assert not d.folders.isVisible()
+    d.close()
 
 
 def test_every_run_looks_for_the_folders(monkeypatch):

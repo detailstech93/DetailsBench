@@ -649,7 +649,7 @@ class RemoteApi:
         out["battery"] = battery_line(self.window)
         out["kde_input"] = kde_line()
         from app.ui import folder_check
-        out["folders"] = folder_check.for_phone(self.window, idle=not out["running"])
+        out["folders"] = folder_check.missing(self.window, idle=not out["running"])
         return out
 
     def _state_core(self) -> dict:
@@ -812,7 +812,7 @@ class RemoteApi:
 
     def check_folders(self) -> str:
         from app.ui import folder_check
-        folder_check.look(self.window)
+        folder_check.look(self.window, now=True)
         return "Checking the folders..."
 
     def set_shutdown(self, on: bool) -> Tuple[bool, str]:
@@ -983,6 +983,8 @@ def _muted(text: str) -> QLabel:
 class RemoteDialog(QDialog):
     """The remote mode window: one big switch, then the address and the code to type on the phone."""
 
+    says_folders = True         # owner 2026-12-27: the folders' own window waited behind this one until it was closed
+
     def __init__(self, control: RemoteControl, parent=None):
         super().__init__(parent)
         self.control = control
@@ -1016,6 +1018,15 @@ class RemoteDialog(QDialog):
         self.switch.setCursor(Qt.PointingHandCursor)
         self.switch.clicked.connect(self.toggle)
         layout.addWidget(self.switch)
+
+        self.folders = QLabel()                      # a NAS folder not there: said here at once, gone once it is back
+        self.folders.setWordWrap(True)
+        self.folders.setStyleSheet("border: 2px solid #FFA51F; border-radius: 8px; padding: 8px;")
+        self.folders.setVisible(False)
+        layout.addWidget(self.folders)
+        self._folders_timer = QTimer(self)
+        self._folders_timer.timeout.connect(self._show_folders)
+        self._folders_timer.start(500)
 
         self.card = QFrame()
         self.card.setObjectName("card")
@@ -1139,6 +1150,23 @@ class RemoteDialog(QDialog):
         if self.control.window.restart_as_admin():
             self.accept()
 
+    def _show_folders(self):
+        from app.ui import folder_check
+        window = self.control.window
+        found = folder_check.missing(window, idle=not getattr(getattr(window, "tests_page", None), "busy", False))
+        # a gvfs path has no spaces: without a place to break it the window would grow with it
+        text = "\n".join(f"{f['name']} folder cannot be reached:\n" + f["folder"].replace("/", "/\u200b")
+                           .replace(",", ",\u200b") + f"\n{f['until']}" for f in found)
+        if text:
+            text += "\nTurn on the NAS or connect its share: this leaves by itself."
+        if text != self.folders.text():
+            self.folders.setText(text)
+            self.folders.setMinimumHeight(self.folders.heightForWidth(self.switch.minimumWidth()) if text else 0)
+            self.folders.setVisible(bool(text))
+            self.layout().invalidate()
+            self.layout().activate()
+            self.resize(self.width(), max(self.minimumHeight(), self.sizeHint().height()))
+
     def toggle(self) -> bool:
         on = self.control.running()
         self.switch.setText("Switching off..." if on else "Switching on...")   # seen at once: the click was taken
@@ -1168,7 +1196,7 @@ class RemoteDialog(QDialog):
             self.message.setText(why if not ok else "")
             if ok:                      # now, while the owner is at the PC
                 from app.ui import folder_check
-                folder_check.check_later(self.control.window)
+                folder_check.look(self.control.window, now=True)
         self.refresh()
         return self.control.running()
 
