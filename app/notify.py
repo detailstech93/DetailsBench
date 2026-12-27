@@ -137,7 +137,8 @@ def outcome(name: str, records) -> dict:
     good = [r for r in measured if r.result.status == "completed"]
     bad = [r for r in records if r.result.status in FAILED]
     if any(RESULT_PAGE.search(str(r.result.error or "")) for r in measured) and not good:
-        return {"name": name, "kind": "ok", "text": "done, its score waits to be typed", "tell": False}
+        return {"name": name, "kind": "ok", "tell": False,
+                "text": "done. Its scores are not in yet: type them on the PC, now or later (Results > My runs)."}
     if good:
         scores = [r.result.score for r in good if r.result.score is not None]
         mean = sum(scores) / len(scores) if scores else None

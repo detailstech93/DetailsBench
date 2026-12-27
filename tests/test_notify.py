@@ -237,3 +237,25 @@ def test_a_plan_started_from_advanced_ends_with_a_note(qapp, sent, tmp_path):
     p.worker.finished_plan.connect(p._on_finished)
     p.worker.run()
     assert texts(sent) == [("DetailsBench: run ended", "a: 2 MIPS")]
+
+
+def test_a_typed_test_asks_for_its_scores_and_links_no_empty_report(sent, monkeypatch):
+    """Owner 2026-12-27: the note's link opened a report without a result. The first run and an extra run alike: the
+    note leaves when the run ends, not once the scores are typed."""
+    from app.ui import run_tests
+    turn_on()
+    page = "https://browser.geekbench.com/v6/cpu/123"
+    monkeypatch.setattr(run_tests, "_result_pages", lambda *a: {page: 1})
+    server = types.SimpleNamespace(running=lambda: True, local_only=False,
+                                   phone_address=lambda: "http://10.0.0.2:8/")
+    tests_page = types.SimpleNamespace(open_url=lambda url: None, offer_record=lambda *a: None)
+    window = types.SimpleNamespace(db=None, tests_page=tests_page, remote=types.SimpleNamespace(server=server))
+    entry = types.SimpleNamespace(id="geekbench6_cpu", name="Geekbench 6 CPU")
+    for extra in ({}, {"run": 4, "nth": 1, "why": "average known only to 7.7%"}):
+        sent.clear()
+        notify.one_over(entry.name, [types.SimpleNamespace(is_warmup=False, run_index=1,
+                                                           result=bad(f"only on its result page: {page}", "invalid"))], last=True)
+        assert run_tests.typed_followup(window, entry, 7, **extra) == [page]
+        assert texts(sent) == [("DetailsBench: run ended", "Geekbench 6 CPU: done. Its scores are not in yet: type them "
+                                                           "on the PC, now or later (Results > My runs).")]
+        assert "url" not in sent[-1][2]["data"] and "clickAction" not in sent[-1][2]["data"]

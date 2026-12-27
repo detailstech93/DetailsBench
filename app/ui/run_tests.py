@@ -1619,8 +1619,6 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
         if typed:
             if typed_followup(window, automatic[0], session_id, opener, after=go_on) is None:
                 go_on(False)                    # no score to type: the line goes on
-            else:                               # its scores are typed later: the note goes now
-                notify.run_over(link=_report_link(window))
         else:
             go_on(stopped)
         if wants_shutdown(window, choice):
@@ -1810,6 +1808,9 @@ def typed_followup(window, entry: TestEntry, session_id: int, opener=None, ask=N
     if not pages:
         window.status_label.setText(f"{entry.name} left no result page to read its score from.")
         return None
+    # the note goes now, after an extra run too, not once the scores are typed; no link: the report has no result yet
+    # (owner 2026-12-27)
+    notify.run_over()
     from app.ui.automation_panel import EXTRA_RUNS
     for page in pages:
         window.tests_page.open_url(page)
