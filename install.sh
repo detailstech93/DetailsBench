@@ -77,7 +77,7 @@ main() {
         apt)
             sudo apt-get update
             sudo apt-get install -y git python3 python3-venv python3-pip \
-                libgl1 libegl1 libfontconfig1 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
+                libgl1 libegl1 libglib2.0-bin libfontconfig1 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
                 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
                 libxcb-xinerama0 libxcb-xkb1 ;;
         dnf)
