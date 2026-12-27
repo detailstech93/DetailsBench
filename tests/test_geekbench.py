@@ -443,6 +443,7 @@ def test_geekbench_6_on_linux_waits_for_a_typed_score_and_runs_alone(monkeypatch
     check. It joins the tests whose score is typed (each runs alone)."""
     from app.catalog import TestEntry
     from app.ui.run_tests import leave_out_typed
+    monkeypatch.setattr(gb, "windows_arm", lambda: False)      # also when the tests run on a Windows ARM PC
     monkeypatch.setattr(sys, "platform", "linux")
     gb6, gb7 = gb.GeekbenchWorkload("geekbench6_cpu", exe="gb6"), gb.GeekbenchWorkload("geekbench7_cpu", exe="gb7")
     assert gb6.typed_score and not gb7.typed_score
