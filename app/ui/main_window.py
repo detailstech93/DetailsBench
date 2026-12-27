@@ -500,6 +500,9 @@ class MainWindow(QMainWindow):
         from app.ui.update_ui import UpdateBar
         self.update_bar = UpdateBar()          # shown when a newer version is out (app/ui/update_ui.py)
         main_layout.addWidget(self.update_bar)
+        from app.ui.folder_bar import FolderBar
+        self.folder_bar = FolderBar(self)      # shown while a picked folder is not connected
+        main_layout.addWidget(self.folder_bar)
         from app.ui.problem_report_ui import ProblemBar
         self.problem_bar = ProblemBar(lambda: self.report_problem(self.problem_session))
         self.problem_session: Optional[int] = None
@@ -584,7 +587,7 @@ class MainWindow(QMainWindow):
         from PySide6.QtCore import QTimer as _QTimer
         from app.ui import folder_check
         # owner 2026-12-12: each start, the library and reports folders picked are checked (a NAS share not mounted)
-        _QTimer.singleShot(2000, lambda: folder_check.check_later(self))
+        _QTimer.singleShot(2000, lambda: folder_check.look(self, now=True))
         from app.ui import new_pcs
         _QTimer.singleShot(3000, lambda: new_pcs.check_later(self, self.frame_panel.data_dir))
         from app.ui.install_flow import InstallFlow

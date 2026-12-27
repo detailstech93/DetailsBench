@@ -983,7 +983,6 @@ def _muted(text: str) -> QLabel:
 class RemoteDialog(QDialog):
     """The remote mode window: one big switch, then the address and the code to type on the phone."""
 
-    says_folders = True         # owner 2026-12-27: the folders' own window waited behind this one until it was closed
 
     def __init__(self, control: RemoteControl, parent=None):
         super().__init__(parent)

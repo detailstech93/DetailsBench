@@ -35,24 +35,66 @@ def test_a_folder_that_cannot_be_reached_is_named_with_its_fix(tmp_path):
     save_setting(tmp_path, "reports_folder", str(tmp_path / "share" / "Reports"))
     found = folder_check.unreachable(tmp_path)
     assert [name for name, _ in found] == ["Results library", "Reports"]
-    text = folder_check.message(found)
-    assert "Advanced > Library folder" in text and "Advanced > Reports folder" in text and "Database" in text
+    from app.ui import folder_bar
+    text = folder_bar.text(found)
+    assert "Results library folder not connected" in text and "Reports folder not connected" in text
+    assert "Database" in text and "Advanced" in text
 
 
-def test_the_check_runs_away_from_the_window_and_says_it(tmp_path):
-    from PySide6.QtWidgets import QApplication, QLabel, QWidget
+def _bar_window(tmp_path):
+    from PySide6.QtWidgets import QApplication, QWidget
+    from app.ui.folder_bar import FolderBar
     QApplication.instance() or QApplication([])
-    save_setting(tmp_path, "library_folder", str(tmp_path / "share" / "Database"))
     window = QWidget()
-    window.status_label = QLabel()
-    window.frame_panel = SimpleNamespace(data_dir=tmp_path)
-    folder_check.check_later(window, start=lambda fn: fn())
-    assert window._folder_box.isVisible() and not window._folder_box.isModal()
-    assert "cannot be reached" in window.status_label.text()
-    box = window._folder_box
+    window.frame_panel = SimpleNamespace(data_dir=tmp_path, is_running=lambda: False)
+    window.automation_panel = SimpleNamespace(output_root=str(tmp_path / "runs"), is_running=lambda: False)
+    window.tests_page = SimpleNamespace(busy=False)
+    window.folder_bar = FolderBar(window)
+    window.show()
+    return window
+
+
+def test_the_bar_says_a_missing_folder_at_once_and_leaves_once_it_is_back(tmp_path, monkeypatch):
+    """Owner 2026-12-27 (G2 Plus): the window said it only after 52 s; the app was closed before that."""
+    monkeypatch.setattr(folder_check, "_thread", lambda fn: fn())
+    monkeypatch.setattr(folder_check.time, "sleep", lambda s: pytest.fail("waited"))
+    window = _bar_window(tmp_path)
+    bar = window.folder_bar
+    folder_check.look(window, now=True)
+    assert not bar.isVisible() and not bar.timer.isActive()             # nothing picked: nothing said, no timer
+    save_setting(tmp_path, "library_folder", str(tmp_path / "share" / "Database"))
+    folder_check.look(window, now=True)
+    assert bar.isVisible() and "Results library folder not connected" in bar.label.text() and bar.timer.isActive()
     (tmp_path / "share" / "Database").mkdir(parents=True)
-    folder_check.check_later(window, start=lambda fn: fn())             # back: its window goes too
-    assert not box.isVisible() and window.folders_missing == []
+    window.tests_page.busy = True
+    bar._again()                                                        # a test runs: not looked for
+    assert bar.isVisible()
+    window.tests_page.busy = False
+    bar._again()
+    assert not bar.isVisible() and not bar.timer.isActive()
+    window.close()
+
+
+def test_hide_keeps_the_bar_away_until_something_else_is_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(folder_check, "_thread", lambda fn: fn())
+    window = _bar_window(tmp_path)
+    bar = window.folder_bar
+    save_setting(tmp_path, "library_folder", str(tmp_path / "share" / "Database"))
+    folder_check.look(window, now=True)
+    bar.hide_btn.click()
+    bar._again()
+    assert not bar.isVisible()
+    save_setting(tmp_path, "reports_folder", str(tmp_path / "other" / "Reports"))
+    bar._again()
+    assert bar.isVisible() and "Reports folder not connected" in bar.label.text()
+    window.close()
+
+
+def test_the_main_window_has_the_bar(monkeypatch):
+    import inspect
+    from app.ui import main_window
+    source = inspect.getsource(main_window)
+    assert "main_layout.addWidget(self.folder_bar)" in source and "folder_check.look(self, now=True)" in source
 
 
 def test_a_missing_folder_reaches_the_phone_and_leaves_once_it_is_back(tmp_path, monkeypatch):
@@ -98,9 +140,8 @@ def test_the_remote_window_says_it_itself_at_once(tmp_path):
     d.setModal(True)
     d.show()
     qapp.processEvents()
-    folder_check.check_later(window, start=lambda fn: fn())
+    folder_check.look(window, start=lambda fn: fn(), now=True)
     d._show_folders()
-    assert getattr(window, "_folder_box", None) is None
     assert d.folders.isVisible() and "Results library folder cannot be reached" in d.folders.text()
     window.folders_missing = []
     d._show_folders()
