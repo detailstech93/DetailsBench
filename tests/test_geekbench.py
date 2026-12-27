@@ -416,7 +416,7 @@ GB6_LINUX_OUT = ("Single-Core\n  Running Clang\n\nMulti-Core\n  Running Clang\n\
                  "Upload succeeded. Visit the following link and view your results online:\n\n"
                  "  https://browser.geekbench.com/v6/cpu/19370277\n\n"
                  "Visit the following link and add this result to your profile:\n\n"
-                 "  https://browser.geekbench.com/v6/cpu/19370277/claim?key=244591\n")
+                 "  https://browser.geekbench.com/v6/cpu/19370277/claim?key=000000\n")
 
 
 def test_geekbench6_on_linux_prints_no_score_and_the_claim_key_is_not_kept(tmp_path, monkeypatch):

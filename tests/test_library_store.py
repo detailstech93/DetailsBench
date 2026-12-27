@@ -16,7 +16,7 @@ def qapp():
     return QApplication.instance() or QApplication(sys.argv)
 
 
-HW = {"unit_id": "c502abe010156c02",
+HW = {"unit_id": "0123456789abcdef",
       "device": {"maker": "Dell Inc.", "model": "XPS 15", "kind": "laptop", "placeholder": False, "bios": "1.2"},
       "cpu": {"name": "Intel(R) Core(TM) Ultra 9 275HX", "cores": 24, "threads": 24},
       "gpus": [{"name": "NVIDIA GeForce RTX 5090 Laptop GPU", "vendor_id": "10de", "device_id": "2c18",
@@ -51,7 +51,7 @@ def test_one_package_per_finished_test():
     assert [p["test"]["id"] for p in pkgs] == ["blender_benchmark", "stress_cpu"]
     assert pkgs[1]["attribution"]["kind"] == "stress" and not pkgs[1]["attribution"]["ranked"]
     p = pkgs[0]
-    assert p["package_id"] == "c502abe010156c02_s7_blender_benchmark"
+    assert p["package_id"] == "0123456789abcdef_s7_blender_benchmark"
     assert p["result"]["scores"] == [100.0, 102.0] and p["result"]["mean"] == 101.0          # warm-up left out
     assert p["result"]["runs"] == 2 and p["result"]["accuracy"].startswith("average of 2 (+/-1.4%)")
     assert p["attribution"]["part"] == "cpu" and p["result"]["metrics"] == {"monster": {"mean": 50.0}}
@@ -128,7 +128,7 @@ def test_outbox_then_library_then_index(tmp_path):
     assert len(store.waiting(outbox)) == 1
     store.open_library(lib, create=True)
     assert store.send(outbox, lib) == (1, []) and store.waiting(outbox) == []
-    path = lib / "packages" / "c502abe010156c02" / "s7" / "blender_benchmark.json"
+    path = lib / "packages" / "0123456789abcdef" / "s7" / "blender_benchmark.json"
     assert pk.check(json.loads(path.read_text(encoding="utf-8"))) is None
     assert not list(lib.rglob("*.part"))
     index = LibraryIndex(tmp_path / "index.db")
@@ -325,7 +325,7 @@ def test_library_screen_delete_restore_and_name(qapp, tmp_path):
     from app.ui.library_tab import LibraryTab
     data, lib = _library(tmp_path)
     answers = []
-    window = SimpleNamespace(environment_profile=SimpleNamespace(hardware={"unit_id": "c502abe010156c02"}))
+    window = SimpleNamespace(environment_profile=SimpleNamespace(hardware={"unit_id": "0123456789abcdef"}))
     tab = LibraryTab(lambda: data, window=window, ask_text=lambda *a: answers.pop(0))
     tab.refresh()
     cpu = tab.tree.topLevelItem(1)

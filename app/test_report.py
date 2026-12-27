@@ -702,6 +702,25 @@ def room_text(tests: list) -> str:
     return f"{mean:.1f} °C" + (f" ({low:.1f} to {high:.1f})" if high - low >= 0.5 else "")
 
 
+def driver_text(t) -> str:
+    """The driver of every graphics card in the PC, as the results library keeps it (owner, 2026-12-27). With several
+    cards each is named: not every program says which one it used, and that is never guessed. "" for a test that does
+    not use the graphics card."""
+    # the load read is the first card's: a graphics test on the second one (Intel beside NVIDIA) leaves it idle
+    if not hasattr(t, "done") or t.kind in NO_GPU_KINDS + ("idle",) or t.kind not in ("gpu", "game") and t.idle("gpu"):
+        return ""
+    from app.history import REMOTE_ADAPTER
+    manifest = t.export.get("manifest") or {}
+    hw = (manifest.get("environment") or {}).get("hardware") or {}
+    kernel, mesa = (hw.get("os") or {}).get("kernel"), (manifest.get("conditions") or {}).get("mesa")
+    cards = [g for g in hw.get("gpus") or [] if isinstance(g, Mapping) and g.get("name") and g["name"] != REMOTE_ADAPTER]
+    found = []
+    for g in cards:
+        driver = g.get("driver") or (g.get("driver_name") and g["driver_name"] + (f" (kernel {kernel})" if kernel else ""))
+        found.append(" ".join(x for x in (g["name"] if len(cards) > 1 else "", str(driver or "not recorded")) if x))
+    return " · ".join(found + ([f"Mesa {mesa}"] if mesa else [])) or "not recorded"
+
+
 def _pc(t: _Test, tests: Optional[list] = None) -> str:
     """tests: every test of the run, for the room (a summary); the battery test (no done) does not read it."""
     items = _shown_items(t)
@@ -720,6 +739,8 @@ def _pc(t: _Test, tests: Optional[list] = None) -> str:
             + (f" ({t.env['os_build']})" if t.env.get("os_build") else ""))) if x)
     if hardware:
         rows += f'<tr><td>Hardware</td><td colspan="2">{hardware}</td></tr>'
+        driver = driver_text(t)
+        rows += f'<tr><td>Graphics driver</td><td colspan="2">{esc(driver)}</td></tr>' if driver else ""
     if not rows:
         return ""
     bad = sum(1 for i in items if not i.get("ok"))

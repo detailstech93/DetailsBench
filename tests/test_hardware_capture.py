@@ -167,7 +167,7 @@ def test_a_btrfs_folder_finds_its_disk_through_the_mount(tmp_path, monkeypatch):
     (tmp_path / "proc/self/mountinfo").write_text(
         "64 1 0:34 /root / rw,relatime shared:1 - btrfs /dev/nvme0n1p2 rw\n"
         "65 64 0:35 /home /home rw,relatime shared:2 - btrfs /dev/nvme0n1p3 rw\n"
-        "70 64 0:40 / /mnt/games_data rw - cifs //192.168.1.115/Games_Data rw\n")
+        "70 64 0:40 / /mnt/games_data rw - cifs //192.168.1.5/share rw\n")
     monkeypatch.setattr(hardware, "_disk_of", lambda node: node.relative_to(tmp_path).as_posix())
     assert hardware._block_from_mount("/home/o/.local/share/PCBenchmarkManager", tmp_path) == \
         "sys/class/block/nvme0n1p3"                     # the longest mount wins, not /

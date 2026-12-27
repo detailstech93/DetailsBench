@@ -184,3 +184,23 @@ def test_report_table_has_the_plug_row_only_when_read():
     with_plug = "".join(_readings_rows({"tel_plug_power_avg": {"mean": 310.4}, "tel_plug_power_max": {"max": 355.0}}))
     assert "Whole device power (smart plug)</td><td>310 W</td><td>355 W" in with_plug
     assert "smart plug" not in "".join(_readings_rows({}))
+
+
+def test_reports_name_the_graphics_driver():
+    """Owner 2026-12-27. Two cards: both named, which one the program used is not guessed."""
+    from types import SimpleNamespace
+    from app.run_report import _pc
+
+    def page(gpus, mesa=None, kind="gpu", idle=False):
+        manifest = {"environment": {"hardware": {"gpus": gpus, "os": {"kernel": "7.3.8"}}}, "conditions": {"mesa": mesa}}
+        return _pc(SimpleNamespace(items=[], env={"cpu": "CPU"}, kind=kind, done=[], idle=lambda part: idle,
+                                   export={"manifest": manifest}))
+    row = '<td>Graphics driver</td><td colspan="2">'
+    nvidia = {"name": "NVIDIA RTX", "driver": "621.47"}
+    assert row + "621.47</td>" in page([nvidia])
+    assert row + "621.47</td>" in page([nvidia, {"name": "Microsoft Remote Display Adapter", "driver": "10.0"}])
+    assert row + "Intel 32.0 · NVIDIA RTX 621.47</td>" in page([{"name": "Intel", "driver": "32.0"}, nvidia])
+    assert row + "amdgpu (kernel 7.3.8) · Mesa 26.3.2</td>" in page([{"name": "AMD", "driver_name": "amdgpu"}], "26.3.2")
+    assert row + "not recorded</td>" in page([])
+    assert row in page([nvidia], idle=True)                 # the test ran on the other card (Olares s251)
+    assert "Graphics driver" not in page([nvidia], kind="cpu") and "Graphics driver" not in page([nvidia], kind="ai", idle=True)
