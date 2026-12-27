@@ -132,7 +132,7 @@ def test_a_run_reads_the_seconds_from_any_of_its_files(tmp_path, monkeypatch):
         ctx = RunContext(output_dir=str(tmp_path / where), timeout_seconds=60, stop_event=threading.Event())
         w = yc.YCruncherWorkload("ycruncher_pi_2_5b", exe=exe, data_dir=tmp_path)
         r = w.run(ctx)
-        assert r.status == "completed" and r.score == 41.917 and r.unit == "s" and not w.verified, where
+        assert r.status == "completed" and r.score == 41.917 and r.unit == "s" and w.verified, where
         assert seen["command"][7] == "2.5b" and seen["cwd"] == str(tmp_path)
         assert "Pi, 2.5 billion digits" in r.note
 

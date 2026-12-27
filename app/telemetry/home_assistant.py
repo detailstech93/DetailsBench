@@ -10,6 +10,7 @@ message. Scores are never corrected by the room: it is a condition of the test, 
 import json
 import time
 import urllib.request
+from urllib.parse import urlsplit
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
@@ -23,7 +24,22 @@ ROOM_OLD = 24 * 3600    # many battery thermometers report only a change: 9 hour
                         # 2026-12-23). A lost one Home Assistant itself calls "unavailable"; this is for those it does not
 
 
-def _get(url: str, token: str, path: str, opener: Callable = urllib.request.urlopen):
+class _SameHost(urllib.request.HTTPRedirectHandler):
+    """urllib sends the token along to wherever an answer redirects; to another host it stays here (2026-12-27)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urlsplit(newurl).hostname != urlsplit(req.full_url).hostname:
+            new.remove_header("Authorization")
+        return new
+
+
+def open_url(req, timeout):
+    """urlopen for a request that carries a token."""
+    return urllib.request.build_opener(_SameHost).open(req, timeout=timeout)
+
+
+def _get(url: str, token: str, path: str, opener: Callable = open_url):
     if not url.lower().startswith(("http://", "https://")):
         raise ValueError("the address must start with http:// or https://")
     req = urllib.request.Request(url.rstrip("/") + path, headers={"Authorization": f"Bearer {token}"})
@@ -51,7 +67,7 @@ def _celsius(state: dict) -> Optional[float]:
 Sensor = Tuple[str, str, Optional[float]]
 
 
-def sensors(url: str, token: str, opener: Callable = urllib.request.urlopen) -> Tuple[List[Sensor], List[Sensor]]:
+def sensors(url: str, token: str, opener: Callable = open_url) -> Tuple[List[Sensor], List[Sensor]]:
     """([(entity id, name, watts now)] of every power sensor, the same in °C of every temperature sensor), by name."""
     power, heat = [], []
     for state in _get(url, token, "/api/states", opener):
@@ -73,7 +89,7 @@ def settings(data_dir: Path, entity: str = ENTITY_KEY) -> Tuple[str, str, str]:
 class PlugSource:
     name = "smart plug (Home Assistant)"
 
-    def __init__(self, url: str, token: str, entity: str, opener: Callable = urllib.request.urlopen):
+    def __init__(self, url: str, token: str, entity: str, opener: Callable = open_url):
         self.url, self.token, self.entity, self.opener = url, token, entity, opener
 
     def _read(self) -> float:
@@ -98,7 +114,7 @@ class RoomSource:
     nothing for ROOM_OLD is not read (its last value would look measured); a failed read waits for the next minute."""
     name = "room temperature (Home Assistant)"
 
-    def __init__(self, url: str, token: str, entity: str, opener: Callable = urllib.request.urlopen,
+    def __init__(self, url: str, token: str, entity: str, opener: Callable = open_url,
                  clock: Callable[[], float] = time.monotonic,
                  now: Callable[[], datetime] = lambda: datetime.now(timezone.utc)):
         self.url, self.token, self.entity, self.opener, self.clock, self.now = url, token, entity, opener, clock, now

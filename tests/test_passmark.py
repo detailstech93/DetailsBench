@@ -45,7 +45,7 @@ def test_a_run_reads_the_mark_the_helper_sends_back(tmp_path, monkeypatch):
                          "csv": "Memory Mark,3456.7\n", "txt": ""})
     w = passmark.PassMarkWorkload("passmark_memory", exe=_exe(tmp_path), helper=helper)
     r = w.run(_ctx(tmp_path))
-    assert r.status == "completed" and r.score == 3456.7 and r.unit == "points" and not w.verified
+    assert r.status == "completed" and r.score == 3456.7 and r.unit == "points" and w.verified
     assert helper.asked == ["ME_ALL"] and w.needs_admin
     assert (tmp_path / "run" / "passmark_results.csv").read_text(encoding="utf-8") == "Memory Mark,3456.7\n"
     assert "may send the results to PassMark" in w.warning and "once" in w.warning
@@ -117,7 +117,7 @@ def test_a_linux_run_uses_autorun_in_the_run_folder(tmp_path, monkeypatch):
     w = passmark.PassMarkWorkload("passmark_memory", exe=exe, ncurses=lambda: True)
     assert not w.needs_admin and "does not send them" in w.warning and w.availability()[0]
     r = w.run(_ctx(tmp_path))
-    assert r.status == "completed" and r.score == 2890.1 and r.unit == "points" and not w.verified
+    assert r.status == "completed" and r.score == 2890.1 and r.unit == "points" and w.verified
     assert seen["command"] == [str(exe), "-r", "2"] and Path(seen["cwd"]) == (tmp_path / "run").resolve()
     assert seen["env"]["TERM"] and "does not upload" in r.note
     cpu = passmark.PassMarkWorkload("passmark_cpu", exe=exe, ncurses=lambda: True)

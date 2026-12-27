@@ -244,6 +244,9 @@ def test_opencl_install_after_the_zip_and_in_the_one_password_call(monkeypatch):
     from app.install.plans import Host, plan_for
     from app.ui import run_all
     plan = plan_for("geekbench7_gpu_opencl", host=Host("linux", "x64", "fedora"))
+    six = [plan_for("geekbench6_gpu_opencl", host=Host("linux", a, "fedora")) for a in ("x64", "arm64")]    # 2026-12-27
+    assert all(p["then"] == "opencl" and p["version"].startswith("6.") for p in six)
+    assert plan_for("geekbench6_gpu_vulkan", host=Host("linux", "x64", "fedora")).get("then") is None
     assert plan["then"] == "opencl" and plan_for("geekbench7_cpu", host=Host("linux", "x64", "fedora")).get("then") is None
     ran = []
     out = gb.install_opencl(present=lambda: False, family=lambda: "fedora",
@@ -352,7 +355,7 @@ def test_an_earlier_session_keeps_every_score(tmp_path):
 
 
 def test_geekbench_6_runs_the_same_way(tmp_path, monkeypatch):
-    """Owner, 2026-10-20: "yes, I allow it" (Geekbench 6 automated, its uploads too). Not verified before a real run."""
+    """Owner, 2026-10-20: "yes, I allow it" (Geekbench 6 automated, its uploads too)."""
     exe = r"C:\PF\Geekbench 6\geekbench6.exe"
     assert gb.program_path("win32", {"ProgramFiles": r"C:\PF"}, isfile=lambda p: p == exe, major=6) == exe
     assert gb.program_path("linux", which=lambda n: n == "geekbench6" and "/usr/bin/geekbench6" or None,
@@ -361,7 +364,7 @@ def test_geekbench_6_runs_the_same_way(tmp_path, monkeypatch):
     r = wl.run(RunContext(output_dir=tmp_path, timeout_seconds=1800, stop_event=threading.Event()))
     assert seen["command"][1:] == ["--cpu"] and r.status == "completed" and r.score == 22129
     assert r.note.startswith("Geekbench 6; test: CPU") and "single_core_score" in r.metrics
-    assert wl.display_name == "Geekbench 6 (CPU)" and not wl.verified and "Geekbench 6's free version" in wl.warning
+    assert wl.display_name == "Geekbench 6 (CPU)" and wl.verified and "Geekbench 6's free version" in wl.warning
     assert gb.GeekbenchWorkload("geekbench6_cpu", finder=lambda: None).availability()[1].startswith("Geekbench 6 is")
     assert "geekbench6_gpu_cuda" not in gb.MODES      # Geekbench 6 has no CUDA test
     from data.installers import INSTALLERS

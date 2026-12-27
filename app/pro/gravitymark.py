@@ -13,8 +13,7 @@ Phoronix Test Suite's gravitymark-1.10.0 profile (which runs the same):
 -benchmark 1 runs the benchmark scene, -close 1 closes the program when it is over, -status 1 makes a quit by the
 user a non-zero exit code, -times writes every frame's time (columns: index, time, delta time, pass; manual,
 "Report formats"). Phoronix reads the average from the "FPS:" line of the console output; that is the score here,
-in frames per second, higher is faster. Without such a line the average is taken from the frame times file. Not
-checked on a real run here yet (the output was not seen), so the tests are not marked verified. Nothing is
+in frames per second, higher is faster. Without such a line the average is taken from the frame times file. Nothing is
 uploaded: the leaderboard needs the GUI's own button.
 
 License (GravityMark_EULA.pdf in the download): an evaluation license, for evaluation and testing only and NOT
@@ -148,7 +147,7 @@ class GravityMarkWorkload(Workload):
     def __init__(self, test_id: str = "gravitymark_vulkan", exe: Optional[Path] = None,
                  data_dir: Optional[Path] = None, platform: Optional[str] = None):
         self.id = test_id
-        self.verified = False       # the output has not been seen on a real run here yet
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         self.title, self.api, self.systems = MODES[test_id]
         self.platform = platform or sys.platform
         self.exe = exe if exe is not None else program_path()

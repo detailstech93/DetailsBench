@@ -234,6 +234,9 @@ _GEEKBENCH_LINUX_ARM = {
 }
 INSTALLERS["geekbench_6"]["linux"] = {"arch": ["x64", "arm64"], "zip_by_arch": {    # the Geekbench 6 tests share it
     "x64": _GEEKBENCH_LINUX[6], "arm64": _GEEKBENCH_LINUX_ARM[6]}}
+# Linux: its OpenCL test's Install brings the card's OpenCL driver too, as Geekbench 7's below (2026-12-27)
+INSTALLERS["geekbench6_gpu_opencl"] = {**INSTALLERS["geekbench_6"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
+    "x64": {**_GEEKBENCH_LINUX[6], "then": "opencl"}, "arm64": {**_GEEKBENCH_LINUX_ARM[6], "then": "opencl"}}}}
 INSTALLERS["geekbench_7"] = {"linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
     "x64": _GEEKBENCH_LINUX[7], "arm64": _GEEKBENCH_LINUX_ARM[7]}}}
 # Windows: winget's PrimateLabs.Geekbench.7 (7.1.0, cdn.geekbench.com, read 2026-11-17); it had no Windows install, so

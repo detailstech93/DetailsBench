@@ -9,8 +9,7 @@ The script commands are PassMark's: the sample script it ships (SampleScript.pts
 EXPORTHTML ...), the command names inside PerformanceTest64.exe 11.1 on the development PC (RUN CPU_ALL /
 G2D_ALL / G3D_ALL / ME_ALL, EXPORTCSV, EXPORTTEXT, SUPPRESSWARNINGS) and PassMark staff on their forum (/s runs a
 script; EXPORTCSV and EXIT save the results and close the program; the /a switches cannot be used with /s).
-Read 2026-10-19. What the exported files look like has not been seen on a real run, so the tests are not
-marked verified and a file without the mark is "invalid" (never a 0).
+Read 2026-10-19. A file without the mark is "invalid" (never a 0).
 
 PerformanceTest asks for administrator rights (its manifest: requireAdministrator), so it runs through the app's
 administrator helper (app/frames/admin_helper.py): one UAC prompt for a whole run of tests, or one for this test
@@ -29,7 +28,7 @@ PassMark's Linux FAQ (passmark.com/support/pt_linux_faq.php, read 2026-10-19): -
 writes results_cpu.yml / results_memory.yml; "Autorun will only export results to a file, it will not upload the
 results." The results go to the working directory (PassMark staff on their forum). The program's own help text
 lists the same options; the result keys SUMM_CPU and SUMM_ME and "Results Complete" are names inside the
-program (11.0 Build 1004), not yet seen in a real results file, so these runs are not marked verified either.
+program (11.0 Build 1004).
 It needs the ncurses 5 library (the FAQ: libncurses5 on Ubuntu, ncurses-compat-libs on Fedora and Red Hat); the
 Install button installs it after the zip when it is missing.
 """
@@ -281,7 +280,7 @@ class PassMarkWorkload(Workload):
 
     def __init__(self, test_id: str = "passmark_cpu", exe: Optional[Path] = None, helper=None, ncurses=None):
         self.id = test_id
-        self.verified = False       # the exported files have not been seen on a real run here yet
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         self.mark, self.group = MODES[test_id]
         self._linux = _is_linux()
         self.exe = exe if exe is not None else (linux_program_path() if self._linux else program_path())

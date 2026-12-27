@@ -752,9 +752,15 @@ def file_system(path: Optional[Path] = None, partitions=None) -> Optional[str]:
 MESA = re.compile(r"Mesa (\d+\.\d+(?:\.\d+)?)")
 
 
-def mesa_version(platform: str = sys.platform, run=None) -> Optional[str]:
-    """Linux graphics driver version: "Mesa 24.2.8" from glxinfo -B, else vulkaninfo --summary. None elsewhere or
-    when neither tool is installed."""
+# the package that holds Mesa's drivers: Fedora, openSUSE, Debian/Ubuntu, Arch
+MESA_PACKAGE = (["rpm", "-q", "--qf", "%{version}", "mesa-dri-drivers"], ["rpm", "-q", "--qf", "%{version}", "Mesa-dri"],
+                ["dpkg-query", "-W", "-f", "${Version}", "libgl1-mesa-dri"], ["pacman", "-Q", "mesa"])
+
+
+def mesa_version(platform: str = sys.platform, run=None, maker=None) -> Optional[str]:
+    """Linux graphics driver version: "Mesa 24.2.8" from glxinfo -B, else vulkaninfo --summary, else the installed
+    package (Ubuntu 26.04 and Fedora 45 had neither tool: results without their Mesa, 2026-12-27; not with NVIDIA's
+    own driver, where Mesa is installed but not used). None elsewhere or when it cannot be read."""
     if not platform.startswith("linux"):
         return None
     for command in (["glxinfo", "-B"], ["vulkaninfo", "--summary"]):
@@ -764,6 +770,18 @@ def mesa_version(platform: str = sys.platform, run=None) -> Optional[str]:
         except Exception:
             continue
         m = MESA.search(text or "")
+        if m:
+            return m.group(1)
+    if maker is None:
+        from app.pro.opencl import card_maker as maker
+    if maker() == "nvidia":
+        return None
+    for command in MESA_PACKAGE:
+        try:
+            text = run(command) if run else subprocess.run(command, capture_output=True, text=True, timeout=10).stdout
+        except Exception:
+            continue
+        m = re.match(r"(?:mesa )?(?:\d+:)?(\d+\.\d+(?:\.\d+)?)", (text or "").strip())
         if m:
             return m.group(1)
     return None

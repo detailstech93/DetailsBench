@@ -262,3 +262,37 @@ def test_a_typed_test_asks_for_its_scores_and_links_no_empty_report(sent, monkey
         assert texts(sent) == [("DetailsBench: run ended", "Geekbench 6 CPU: done. Its scores are not in yet: type them "
                                                            "on the PC, now or later (Results > My runs).")]
         assert "url" not in sent[-1][2]["data"] and "clickAction" not in sent[-1][2]["data"]
+
+
+def test_the_token_does_not_follow_a_redirect_to_another_host():
+    """Security check 2026-12-27: urllib sent Home Assistant's token along to wherever the answer pointed."""
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    from app.telemetry import home_assistant
+    got, target = [], []
+
+    class Answer(BaseHTTPRequestHandler):
+        def do_GET(self):
+            got.append(self.headers.get("Authorization"))
+            if self.path == "/api/states":
+                self.send_response(302)
+                self.send_header("Location", target[0])
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b"[]")
+
+        def log_message(self, *a):
+            pass
+    server = HTTPServer(("127.0.0.1", 0), Answer)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        for host, second in (("127.0.0.1", "Bearer made-up"), ("localhost", None)):
+            got.clear()
+            target[:] = [f"http://{host}:{server.server_port}/moved"]
+            assert home_assistant._get(f"http://127.0.0.1:{server.server_port}", "made-up", "/api/states") == []
+            assert got == ["Bearer made-up", second]
+    finally:
+        server.shutdown()
+        server.server_close()

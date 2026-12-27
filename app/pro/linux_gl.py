@@ -9,7 +9,7 @@ default 800x600 window, the size their public result lists use, and ends with on
 
 That number is the score (points, higher is faster). They need a desktop with a working GPU driver: under WSL
 the GPU goes through a translation layer (or software rendering), so only a real Linux install gives numbers
-that mean anything for the card. Not checked on a real run here yet, so the tests are not marked verified.
+that mean anything for the card.
 """
 
 import os
@@ -91,7 +91,7 @@ class LinuxGpuWorkload(Workload):
     def __init__(self, test_id: str, platform: Optional[str] = None, which=shutil.which, env=None,
                  adreno=qualcomm_gpu):
         self.id = test_id
-        self.verified = False       # the output has not been seen on a real run here yet
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         self.display_name, self.program, self.api, self.url = PROGRAMS[test_id]
         self.platform = platform or sys.platform
         self.which = which

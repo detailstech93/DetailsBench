@@ -56,7 +56,7 @@ def missing(to: dict) -> Optional[str]:
 
 
 def _open(req, timeout):
-    return urllib.request.urlopen(req, timeout=timeout)
+    return ha.open_url(req, timeout=timeout)
 
 
 def _request(url: str, token: str, body: Optional[dict] = None):

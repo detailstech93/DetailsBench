@@ -77,12 +77,23 @@ Real runs of the app, so far:
 | PC | Processor | Graphics | Systems |
 |---|---|---|---|
 | Olares One | Intel Core Ultra 9 275HX | NVIDIA GeForce RTX 5090 Laptop | Windows 11 |
-| GMKtec NucBox K10 | Intel Core i9-13900HK | Intel Iris Xe | Windows 11 |
+| GMKtec NucBox K10 | Intel Core i9-13900HK | Intel graphics (built in) | Windows 11 |
+| GMKtec NucBox G2 Plus | Intel N150 | Intel graphics (built in) | Ubuntu 26.04 |
 | GEEKOM A5 | AMD Ryzen 7 7730U | AMD Radeon (built in) | Windows 11, Fedora 45 (KDE) |
-| Star Labs StarLite (12.5", 2-in-1) | Intel Core 3 N350 | Intel graphics (built in) | Fedora 44 Workstation |
+| Star Labs StarLite (12.5", 2-in-1) | Intel Core 3 N350 | Intel graphics (built in) | Fedora 44 and 45 Workstation |
+| AMD BC-250 board | AMD BC-250 | AMD BC-250 (built in) | Bazzite 45 |
+| Raspberry Pi 5 | Broadcom BCM2712 (ARM) | Broadcom VideoCore VII | Debian 13 |
 | Radxa Dragon Q8B | Qualcomm Snapdragon 8cx Gen 3 (SC8280XP) | Adreno 690 | Windows 11 on ARM, Ubuntu 26.04 on ARM (Armbian) |
 
-Also WSL2 on Windows 11. Not tried yet: other Linux distributions and separate AMD graphics cards.
+Also WSL2 on Windows 11. Not tried yet: Windows 10, Arch, openSUSE, and separate AMD or Intel graphics cards.
+
+### Known limits
+
+- The phone page uses plain HTTP: use it on your own network only, or through a VPN such as Tailscale.
+- The free versions of some programs print no score (Geekbench 6 and Geekbench AI on some systems): the app opens
+  the result page and you type the score. Such a result is marked "Typed by you".
+- Idle power needs a smart plug connected to Home Assistant, or a laptop running on its battery.
+- A few vendors publish only an MD5 for their download, not a SHA-256; the app checks that one.
 
 ### Requirements
 
@@ -226,12 +237,23 @@ must stay under the same license, with its source. The benchmark programs the ap
 | الجهاز | المعالج | بطاقة الرسوميات | الأنظمة |
 |---|---|---|---|
 | Olares One | Intel Core Ultra 9 275HX | NVIDIA GeForce RTX 5090 Laptop | ويندوز 11 |
-| GMKtec NucBox K10 | Intel Core i9-13900HK | Intel Iris Xe | ويندوز 11 |
+| GMKtec NucBox K10 | Intel Core i9-13900HK | Intel (مدمجة) | ويندوز 11 |
+| GMKtec NucBox G2 Plus | Intel N150 | Intel (مدمجة) | Ubuntu 26.04 |
 | GEEKOM A5 | AMD Ryzen 7 7730U | AMD Radeon (مدمجة) | ويندوز 11، و Fedora 45 (KDE) |
-| Star Labs StarLite (12.5 إنش، 2 في 1) | Intel Core 3 N350 | Intel (مدمجة) | Fedora 44 Workstation |
+| Star Labs StarLite (12.5 إنش، 2 في 1) | Intel Core 3 N350 | Intel (مدمجة) | Fedora 44 و 45 Workstation |
+| لوحة AMD BC-250 | AMD BC-250 | AMD BC-250 (مدمجة) | Bazzite 45 |
+| Raspberry Pi 5 | Broadcom BCM2712 (ARM) | Broadcom VideoCore VII | Debian 13 |
 | Radxa Dragon Q8B | Qualcomm Snapdragon 8cx Gen 3 (SC8280XP) | Adreno 690 | ويندوز 11 على ARM، و Ubuntu 26.04 على ARM (Armbian) |
 
-وكذلك WSL2 على ويندوز 11. لم يُختبر بعد على: توزيعات لينكس الأخرى، وبطاقات رسوميات AMD المنفصلة.
+وكذلك WSL2 على ويندوز 11. لم يُختبر بعد على: ويندوز 10، و Arch، و openSUSE، وبطاقات رسوميات AMD أو Intel المنفصلة.
+
+### حدود معروفة
+
+- تستخدم صفحة الهاتف بروتوكول HTTP غير المشفّر: استخدمها على شبكتك الخاصة فقط، أو عبر شبكة VPN مثل Tailscale.
+- لا تعرض النسخ المجانية من بعض البرامج أي نتيجة (Geekbench 6 و Geekbench AI على بعض الأنظمة): يفتح التطبيق صفحة
+  النتيجة وتكتبها بنفسك، وتوسم هذه النتيجة بعبارة "Typed by you".
+- يحتاج اختبار استهلاك الطاقة في وضع الخمول إلى مقبس ذكي متصل بـ Home Assistant، أو إلى حاسوب محمول يعمل على بطاريته.
+- لا ينشر بعض المطوّرين لبرامجهم سوى MD5 بدلًا من SHA-256، وهو ما يتحقق منه التطبيق.
 
 ### المتطلبات
 

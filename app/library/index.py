@@ -131,6 +131,7 @@ class LibraryIndex:
             for (path,) in db.execute("SELECT path FROM trouble"):
                 seen.pop(path, None)                # read again until it is right
             held = {pid: (path, text) for pid, path, text in db.execute("SELECT package_id, path, json FROM packages")}
+            codes = dict(db.execute("SELECT path, code FROM signed"))
             self._read_lists(db, library, seen, trouble)
             listed = {}
             for path, hash_ in db.execute("SELECT path, hash FROM listed"):
@@ -181,6 +182,9 @@ class LibraryIndex:
                         why = signing.WRONG
                     elif not why and code in ("", signing.UNCHECKED) and listed.get(rel, {data["hash"]}) != {data["hash"]}:
                         why = "changed after it was signed"
+                    elif not why and first and first["hash"] != data["hash"] and code != signing.UNCHECKED \
+                            and codes.get(held[data["package_id"]][0], "") not in ("", signing.UNCHECKED, code):
+                        why = "changed without the signature of the PC that wrote it"
                     if why:
                         trouble[rel] = why
                         continue

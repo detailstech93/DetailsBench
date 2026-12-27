@@ -20,8 +20,7 @@ dedicated memory (app/telemetry/gpu_memory.py, any vendor) when it is in the API
 (0, 0), and names the device in the note. Scores compare only with the same Geekbench major version, test and API.
 
 Geekbench 6 (owner, 2026-10-20: "yes, I allow it", its uploads too) runs the same way: geekbench6(.exe) from Program
-Files/Geekbench 6 with --cpu / --gpu OpenCL|Vulkan (Geekbench 6 has no CUDA test). Not run here yet: not verified
-until the owner's first real run.
+Files/Geekbench 6 with --cpu / --gpu OpenCL|Vulkan (Geekbench 6 has no CUDA test).
 """
 
 import mmap
@@ -317,8 +316,7 @@ class GeekbenchWorkload(Workload):
         self.timeout_seconds = 6 * 3600 if self.gpu else 1800
         self.display_name = f"Geekbench {self.major} ({self.title})"
         self.warning = warning_for(self.major)
-        # Geekbench 7: real runs of all four here, 2026-10-20 (CUDA: 350115 points, RTX 5090); Geekbench 6: not yet
-        self.verified = self.major == MAJOR
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         # Geekbench 6.7.1 on Linux prints no score, even in a terminal, and its result page sits behind a browser
         # check (owner, 2026-10-21): it runs alone, once, the app opens the result's page and the owner types the
         # score there (app/ui/run_tests.py, typed_followup). The same on Windows: 6.4.0 on the Windows ARM board printed

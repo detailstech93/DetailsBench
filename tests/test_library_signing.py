@@ -229,3 +229,24 @@ def test_older_readings_are_signed_by_the_list_too(sent):
     assert there["signed_code"] == signing.own_code(a) and "not signed" not in readings.load([lib], there)["note"]
     chart.write_text(chart.read_text(encoding="utf-8").replace("60.0", "40.0"), encoding="utf-8")
     assert "changed after they were written" in readings.load([lib], there)["wrong"]
+
+
+@needs_tool
+@pytest.mark.parametrize("signature", [None, "another PC's"])
+def test_a_signed_result_cannot_be_completed_without_its_own_pcs_signature(sent, tmp_path, signature):
+    """Security check 2026-12-27: with its signature file deleted, a changed result passed as one with more runs."""
+    lib, a, b, pkg, path = sent
+    index = LibraryIndex(b / "i.db")
+    index.refresh(lib)
+    more = json.loads(json.dumps(pkg))
+    more["result"]["scores"], more["result"]["mean"] = pkg["result"]["scores"] + [999.0], 999.0
+    more["hash"] = pk.content_hash(more)
+    path.write_text(json.dumps(more), encoding="utf-8")
+    signing.signature_path(path).unlink()
+    if signature:
+        other = tmp_path / "c"
+        other.mkdir()
+        signing.write(path, signing.sign(other, more["hash"]))
+    for _ in range(2):                                      # and it stays refused at the next look
+        assert "changed without the signature of the PC that wrote it" in index.refresh(lib)["skipped"][0]
+        assert index.results()[0]["result"]["mean"] == pkg["result"]["mean"]

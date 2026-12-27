@@ -13,8 +13,8 @@ Scenarios (one test each, the LLM folders shipped with 2.0.1): Phi-4 mini (llm/p
 Llama 3.1 8B (llm/Llama3.1), Phi-4 reasoning 14B (llm/extended/phi4reason) and Qwen3 8B (llm/extended/qwen3), all
 Q4_0. The config is picked by the graphics card's maker: NVIDIA llama.cpp CUDA, AMD Windows ML DirectML, Intel
 OpenVINO GPU (a maker with no config for a scenario is named, never run on another device). NPU configs, the agentic
-scenarios (they run Python code the model writes) and the experimental image generation are not offered. Only
-Phi-4 mini on NVIDIA has been seen on a real run here: the other scenarios and makers are not marked verified.
+scenarios (they run Python code the model writes) and the experimental image generation are not offered. The
+four scenarios have real scores on NVIDIA (results library, read 2026-12-27); the other makers are not marked verified.
 """
 
 import json
@@ -236,7 +236,7 @@ class MlperfClientWorkload(Workload):
 
     @property
     def verified(self) -> bool:
-        return self.config == DEFAULT_CONFIG      # Phi-4 mini on NVIDIA: a real run on this computer (2026-10-18)
+        return bool(self.config) and self.config.endswith(dict(VENDOR_CONFIGS)["nvidia"][0])     # real scores there
 
     def availability(self) -> Tuple[bool, str]:
         if not self.exe:

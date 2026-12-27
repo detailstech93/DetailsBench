@@ -62,6 +62,11 @@ def _thread(fn: Callable) -> None:
     threading.Thread(target=fn, name="folder-check", daemon=True).start()
 
 
+def _measuring(window) -> bool:
+    from app.ui.run_tests import running
+    return bool(window.tests_page.busy or running(window))
+
+
 def look(window, start: Callable = None, now: bool = False) -> None:
     """In the background (a NAS that is off can take many seconds to answer): what cannot be reached is kept in
     window.folders_missing for the phone page and the Remote window (owner 2026-12-27, G2 Plus: said only at the PC).
@@ -74,7 +79,7 @@ def look(window, start: Callable = None, now: bool = False) -> None:
     setattr(window, busy, True)
 
     def work():
-        found = getattr(window, "folders_missing", [])
+        before = found = getattr(window, "folders_missing", [])
         try:
             found = unreachable(window.frame_panel.data_dir, tries=1 if now else TRIES)
         except Exception:
@@ -83,6 +88,13 @@ def look(window, start: Callable = None, now: bool = False) -> None:
             logger.warning("Folders not reached: %s", found or "none, all are there again")
         window.folders_missing, window._folder_looked = found, time.monotonic()
         setattr(window, busy, False)
+        if any(n == "Results library" for n, _ in before) and not any(n == "Results library" for n, _ in found) \
+                and not _measuring(window):             # else the end of that run sends them
+            from app.library import sync
+            try:
+                sync.share_back(window.frame_panel.data_dir)
+            except Exception:
+                logger.exception("Results library: waiting results not sent")
         bar = getattr(window, "folder_bar", None)
         if bar is not None:
             try:

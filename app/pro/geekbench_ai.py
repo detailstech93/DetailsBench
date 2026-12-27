@@ -199,7 +199,7 @@ def _why(text: str) -> str:
 
 class GeekbenchAIWorkload(Workload):
     no_warmup = True            # like Geekbench 6 and 7: every run is one more upload
-    verified = False            # until the first typed scores
+    verified = True             # real scores in the results library (read 2026-12-27)
     typed_score = True
     typed_main = (MAIN, SCORES[MAIN][1])
     typed_metric = tuple((key, label) for key, (_, label) in SCORES.items() if key != MAIN)

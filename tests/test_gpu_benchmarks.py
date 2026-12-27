@@ -66,7 +66,7 @@ def test_gravitymark_runs_only_after_its_license_and_stores_only_a_real_result(t
     run, seen = _fake(lambda folder, out: out.write_text("M:  2:49.430: FPS: 151.3\n", encoding="utf-8"))
     monkeypatch.setattr(gm, "run_process", run)
     r = w.run(_ctx(tmp_path))
-    assert r.status == "completed" and r.score == 151.3 and r.unit == "FPS" and not w.verified
+    assert r.status == "completed" and r.score == 151.3 and r.unit == "FPS" and w.verified
     assert seen["cwd"] == str(exe.parent) and seen["env"]["LD_LIBRARY_PATH"].startswith(str(exe.parent))
     assert "Vulkan" in r.note
     run, _ = _fake(lambda folder, out: out.write_text("closed\n", encoding="utf-8"), exit_code=1)

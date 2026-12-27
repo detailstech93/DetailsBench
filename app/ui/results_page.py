@@ -5,6 +5,7 @@ device's newest result of each test. Compare: two to four devices side by side, 
 Rank: every device (or part) on one test, best first. Under them one bar with the reports folder."""
 
 import logging
+from html import escape
 from datetime import datetime
 from pathlib import Path
 from typing import Callable, List, Optional
@@ -176,7 +177,7 @@ class ResultDialog(QDialog):
                 top.addWidget(_label(r["word"], "", tone=TONE.get(r.get("level"), "")))
             box.addLayout(top)
             value = QLabel(f'<span style="font-size:32px; font-weight:bold; font-family:Consolas,monospace">'
-                           f'{r["value"]}</span> <span style="color:{MUTED}">{r.get("unit") or ""}</span>')
+                           f'{escape(str(r["value"]))}</span> <span style="color:{MUTED}">{escape(r.get("unit") or "")}</span>')
             box.addWidget(value)
             if r.get("playable"):
                 box.addWidget(_playable(r["playable"], why=True))
@@ -461,10 +462,10 @@ class RunCard(QFrame):
         self.show_dialog = lambda d: d.exec()
         self.body.mousePressEvent = lambda _e: None     # a click inside the open run keeps it open
         for n, t in enumerate(run["tests"]):
-            name = _label(f'{t["name"]} <span style="color:{MUTED}">{t["detail"]}</span>' if t["detail"]
+            name = _label(f'{escape(t["name"])} <span style="color:{MUTED}">{escape(t["detail"])}</span>' if t["detail"]
                           else t["name"], "", tone=TONE[t["level"]])
-            value = QLabel(f'<span style="font-family:Consolas,monospace">{t["value"]}</span> '
-                           f'<span style="color:{MUTED}; font-size:11px">{t["unit"]}</span>')
+            value = QLabel(f'<span style="font-family:Consolas,monospace">{escape(str(t["value"]))}</span> '
+                           f'<span style="color:{MUTED}; font-size:11px">{escape(t["unit"] or "")}</span>')
             value.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
             word = _label(_word(LEVEL.get(t["level"], t["level"]), t.get("typed")), "", tone=TONE[t["level"]])
             self.words.append(word.text())
@@ -1198,7 +1199,7 @@ class ResultsPage(QWidget):
                 rank = _label(place, "sub")
                 rank.setToolTip("Too close to call: the same place" if place.endswith("=") else "")
                 grid.addWidget(rank, n, 0)
-                name = QLabel(part["name"] + (' <span style="font-size:11px">this PC</span>' if me else ""))
+                name = QLabel(escape(part["name"]) + (' <span style="font-size:11px">this PC</span>' if me else ""))
                 name.setWordWrap(True)
                 name.setFixedWidth(240)
                 name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if me else "")

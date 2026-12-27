@@ -217,9 +217,16 @@ class Guard:
         self.locked_until = 0.0
         self.lock = threading.Lock()
 
+    def right(self, given: Optional[str]) -> Tuple[bool, str]:
+        """The code alone, for a client that has the cookie of an earlier right one."""
+        ok = hmac.compare_digest((given or "").strip().upper().encode(), self.code.encode())
+        return (True, "") if ok else self.check(given)
+
     def check(self, given: Optional[str]) -> Tuple[bool, str]:
         with self.lock:
             now = self.clock()
+            if not given:           # no guess: any web page open on the network could lock the phone out this way
+                return False, "wrong code"
             if now < self.locked_until:
                 return False, f"too many wrong codes; try again in {int(self.locked_until - now) + 1} s"
             if given and hmac.compare_digest(given.strip().upper().encode(), self.code.encode()):
@@ -276,7 +283,8 @@ def _handler(server: "RemoteServer"):
             return True
 
         def _authorised(self) -> bool:
-            ok, why = server.guard.check(self.headers.get("X-Code"))
+            # a phone that is in already keeps its Stop while someone else's guesses hold the lock
+            ok, why = (server.guard.right if self._has_cookie() else server.guard.check)(self.headers.get("X-Code"))
             if not ok:
                 wait = server.guard.wait()
                 self._json(401, {"error": why, **({"wait": wait} if wait else {})})
@@ -338,7 +346,7 @@ def _handler(server: "RemoteServer"):
                     if html is None:
                         self._json(404, {"error": "no report yet"})
                     else:
-                        self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+                        self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", REPORT_POLICY)
                 else:
                     self._json(404, {"error": "not found"})
             except Exception as e:

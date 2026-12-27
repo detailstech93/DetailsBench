@@ -289,8 +289,10 @@ class AdvancedPage(QScrollArea):
 
     def ask(self, title: str, text: str) -> bool:
         from PySide6.QtWidgets import QMessageBox
-        return QMessageBox.question(self, title, text, QMessageBox.Yes | QMessageBox.No,
-                                    QMessageBox.No) == QMessageBox.Yes
+        box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.Yes | QMessageBox.No, self)
+        box.setTextFormat(Qt.PlainText)         # the names come from the library: shown as written, never as HTML
+        box.setDefaultButton(QMessageBox.No)
+        return box.exec() == QMessageBox.Yes
 
     def showEvent(self, event):
         super().showEvent(event)

@@ -4,6 +4,7 @@ All paths are temporary; nothing touches the real data folder or project root.
 """
 
 import json
+import os
 import sqlite3
 from pathlib import Path
 
@@ -117,3 +118,12 @@ class TestCopyDatabase:
         with pytest.raises(sqlite3.DatabaseError):
             copy_database(source, target)
         assert not target.exists()
+
+
+@pytest.mark.skipif(os.name == "nt", reason="Windows keeps the user's folder to the user already")
+def test_the_settings_are_for_their_owner_alone(tmp_path):
+    """Security check 2026-12-27: they hold tokens, and Linux let every user of the PC read them."""
+    from app.paths import SETTINGS_FILENAME, save_setting
+    (tmp_path / SETTINGS_FILENAME).write_text("{}")
+    save_setting(tmp_path, "plug_token", "made-up")
+    assert (tmp_path / SETTINGS_FILENAME).stat().st_mode & 0o777 == 0o600

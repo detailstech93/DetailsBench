@@ -115,10 +115,10 @@ def test_each_scenario_picks_the_config_of_this_pcs_graphics_card(tmp_path):
                            "llm/phi4mini/NVIDIA_llamacpp-CUDA_GPU.json"])
     both = lambda: ["AMD Radeon(TM) Graphics", "NVIDIA GeForce RTX 5090 Laptop GPU"]
     w = mlperf_client.MlperfClientWorkload(exe=exe, test_id="mlperf_client_llama31", gpus=both)
-    assert w.config == "llm/Llama3.1/NVIDIA_llamacpp-CUDA_GPU.json" and w.availability()[0] and not w.verified
+    assert w.config == "llm/Llama3.1/NVIDIA_llamacpp-CUDA_GPU.json" and w.availability()[0] and w.verified
     assert w.display_name == "MLPerf Client (Llama 3.1 8B)"
     amd = mlperf_client.MlperfClientWorkload(exe=exe, test_id="mlperf_client_llama31", gpus=lambda: ["AMD Radeon RX 9070"])
-    assert amd.config == "llm/Llama3.1/AMD_WindowsML-DML_GPU.json"
+    assert amd.config == "llm/Llama3.1/AMD_WindowsML-DML_GPU.json" and not amd.verified
     reason = mlperf_client.MlperfClientWorkload(exe=exe, test_id="mlperf_client_phi4reason", gpus=both)
     ok, why = reason.availability()
     assert not ok and why == "MLPerf Client has no GPU config for NVIDIA, AMD in llm/extended/phi4reason"

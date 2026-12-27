@@ -194,3 +194,35 @@ def test_the_check_connects_the_picked_folders_drives_first(tmp_path, monkeypatc
         save_setting(tmp_path, key, str(tmp_path / name))
     assert folder_check.unreachable(tmp_path) == []
     assert asked == [str(tmp_path / "lib"), str(tmp_path / "rep")]
+
+
+def test_results_that_waited_go_to_the_library_once_the_share_is_back(tmp_path, monkeypatch):
+    """2026-12-27: they waited for the next start or the next result."""
+    from app.library import package, store, sync
+    from tests.test_library_store import export
+    monkeypatch.setattr(folder_check, "_thread", lambda fn: fn())
+    monkeypatch.setattr(sync, "add_session", lambda *a: sync.send_waiting(tmp_path))
+    monkeypatch.setattr(sync.threading, "Thread", lambda target, **kw: SimpleNamespace(start=target))
+    lib, away = tmp_path / "lib", tmp_path / "away"
+    lib.mkdir()
+    store.open_library(lib, create=True)
+    save_setting(tmp_path, "library_folder", str(lib))
+    window = _bar_window(tmp_path)
+    window.db = None
+    store.to_outbox(tmp_path / sync.OUTBOX, package.build_packages(export())[0])
+    waiting = lambda: len(store.waiting(tmp_path / sync.OUTBOX))
+    lib.rename(away)
+    sync.after_run(window, 7)                       # the run ends while the share is away
+    assert waiting() == 2 and window.folder_bar.isVisible() and window.folder_bar.timer.isActive()
+    away.rename(lib)
+    save_setting(tmp_path, "library_auto", False)   # the owner adds by hand
+    folder_check.look(window, now=True)
+    assert waiting() == 2
+    save_setting(tmp_path, "library_auto", True)
+    window.folders_missing, window.tests_page.busy = [("Results library", str(lib))], True
+    folder_check.look(window, now=True)             # a test measures: nothing is copied now
+    assert waiting() == 2
+    window.folders_missing, window.tests_page.busy = [("Results library", str(lib))], False
+    window.folder_bar._again()
+    assert waiting() == 0 and len(list(lib.glob("packages/*/*/*.json"))) == 2 and not window.folder_bar.isVisible()
+    window.close()

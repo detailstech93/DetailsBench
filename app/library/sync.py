@@ -5,6 +5,7 @@ each run, on by default once a folder is picked). Without a folder the packages 
 
 import json
 import logging
+import threading
 from pathlib import Path
 from typing import Optional
 
@@ -18,6 +19,7 @@ FOLDER_KEY = "library_folder"
 AUTO_KEY = "library_auto"
 OUTBOX = "library_outbox"
 INDEX = "library_index.db"
+_sending = threading.Lock()         # one at a time: the end of a run and the share coming back may meet
 
 
 def folder_setting(data_dir: Path) -> Optional[Path]:
@@ -51,6 +53,17 @@ def ai_run_reader(runs_root: Optional[Path], session_id: int):
 
 
 def send_waiting(data_dir: Path, library: Optional[Path] = None, every: bool = False) -> str:
+    with _sending:
+        return _send_waiting(data_dir, library, every)
+
+
+def share_back(data_dir: Path) -> None:
+    """The library's folder is there again: what waited goes now, not only at the next start or result (2026-12-27)."""
+    if _wanted(data_dir) and store.waiting(Path(data_dir) / OUTBOX):
+        logger.info("Results library (its folder is back): %s", send_waiting(data_dir))
+
+
+def _send_waiting(data_dir: Path, library: Optional[Path], every: bool) -> str:
     """The outbox into the library and the index refreshed (every: each file read again); a line saying what happened."""
     library = library or folder_setting(data_dir)
     outbox = Path(data_dir) / OUTBOX
@@ -120,12 +133,14 @@ def after_run(window, session_id: Optional[int]) -> None:
     except Exception:
         logger.exception("Results library: not added")
         return
-    import threading
 
     def work():
         try:
             logger.info("Results library: %s", add_session(db, session_id, data_dir, runs_root))
             _done(data_dir, session_id)
+            if folder_setting(data_dir) and store.waiting(data_dir / OUTBOX):
+                from app.ui import folder_check
+                folder_check.look(window, now=True)     # the share went away: said, and looked for until it is back
         except Exception:
             logger.exception("Results library: session %s not added", session_id)
     threading.Thread(target=work, name="results-library", daemon=True).start()
@@ -226,7 +241,6 @@ def send_at_start(window) -> None:
     except Exception:
         logger.exception("Results library: waiting results not sent")
         return
-    import threading
 
     def work():
         for sid in cut:

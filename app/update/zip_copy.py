@@ -40,7 +40,8 @@ def safe_name(name: str) -> bool:
     """A plain path inside the app folder, not in the folders that are not the app's."""
     parts = PurePosixPath(name).parts
     return bool(parts) and not any(c in name for c in '\\:') and not name.startswith("/") and \
-        ".." not in parts and parts[0].lower() not in (".venv", ".git", KEPT)
+        ".." not in parts and parts[0].lower() not in (".venv", ".git", KEPT) and \
+        not any(p.endswith((".", " ")) for p in parts)          # Windows drops these: ".git." would be .git
 
 
 def read_info(root: Path) -> Optional[dict]:

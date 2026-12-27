@@ -204,3 +204,9 @@ def test_every_stress_part_says_so(monkeypatch):
 def test_the_exit_code_of_a_blocked_program_is_explained():
     assert "Smart App Control" in windows_block.exit_text(0xC0E90002)
     assert windows_block.exit_text(1) == "exit code 1"
+
+
+def test_names_windows_would_shorten_are_refused():
+    from app.update.zip_copy import safe_name
+    assert safe_name("app/a.py") and safe_name(".github/workflows/tests.yml")
+    assert not any(safe_name(n) for n in (".git./config", ".venv /x.py", "app/a.py.", ".git/config"))

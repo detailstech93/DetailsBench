@@ -41,7 +41,7 @@ def test_the_code_is_new_each_time_and_locks_after_wrong_tries():
     assert g.check("abcd2345 ") == (True, "")
     for _ in range(rs.MAX_WRONG - 1):
         assert g.check("WRONG")[1] == "wrong code"
-    ok, why = g.check(None)
+    ok, why = g.check("WRONG")
     assert not ok and "locked" in why
     assert not g.check("ABCD2345")[0]                  # even the right code waits for the lock
     now[0] += rs.LOCK_SECONDS + 1
@@ -1290,3 +1290,29 @@ def test_the_rest_check_fills_the_phones_bar(monkeypatch):
         resting(window, [])(left)
         state = api._state_core()
         assert state["percent"] == percent and f"{left} s" in state["text"] and state["elapsed"] == state["left"] == ""
+
+
+def test_requests_without_a_code_lock_nobody_out(served):
+    """Security check 2026-12-27: any web page open on the network could lock the phone out with five of them."""
+    _, _, base = served
+    for _ in range(rs.MAX_WRONG + 1):
+        assert call(base + "/api/state")[0] == 401
+    assert call(base + "/api/state", "ABCD2345")[0] == 200
+
+
+def test_a_phone_that_is_in_keeps_its_stop_while_another_guesses(served):
+    api, _, base = served
+    cookie = call(base + "/api/state", "ABCD2345")[1]["Set-Cookie"].split(";")[0]
+    for _ in range(rs.MAX_WRONG):
+        call(base + "/api/state", "NOPE")
+    assert call(base + "/api/stop", "ABCD2345", {})[0] == 401       # not in yet: it waits
+    req = urllib.request.Request(base + "/api/stop", data=b"{}", method="POST",
+                                 headers={"X-Code": "ABCD2345", "Cookie": cookie, "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=10) as r:
+        assert r.status == 200 and api.stopped == 1
+
+
+def test_a_report_may_run_no_script_on_either_address(served):
+    api, _, base = served
+    api.html = "<h1>report</h1>"
+    assert call(base + "/api/report", "ABCD2345")[1]["Content-Security-Policy"] == rs.REPORT_POLICY

@@ -17,7 +17,7 @@ no live status lines in the captured output; logfile: the console output also go
 written (1 billion digits would be a 1 GB file), only the validation file. Phoronix Test Suite runs the same
 "skip-warnings bench <size>" and reads "Total Computation Time: <s> seconds" (its y-cruncher-1.5.0 profile): that
 time is the score, in seconds, lower is faster. Read from the log file, the console output or the validation file,
-whichever has it. Not checked on a real run here yet, so the tests are not marked verified.
+whichever has it.
 
 License (Read Me.txt and numberworld.org/y-cruncher/license.html): free for non-commercial use and for academic
 use including technology reviews, even commercial ones; other commercial use needs the author's permission. The
@@ -178,7 +178,7 @@ class YCruncherWorkload(Workload):
 
     def __init__(self, test_id: str = "ycruncher_pi_1b", exe: Optional[Path] = None, data_dir: Optional[Path] = None):
         self.id = test_id
-        self.verified = False       # the output has not been seen on a real run here yet
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         self.title, self.size = MODES[test_id]
         self.exe = exe if exe is not None else program_path()
         self.data_dir = data_dir

@@ -61,6 +61,8 @@ def save_setting(data_dir: Path, key: str, value) -> None:
     data[key] = value
     data_dir.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".json.partial")
+    tmp.unlink(missing_ok=True)
+    tmp.touch(0o600)        # it holds the owner's tokens: on Linux no other user of the PC may read it
     tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, path)
 

@@ -101,6 +101,11 @@ def test_cpu_power_limit_file_system_and_mesa_are_read_without_the_host():
     assert c.mesa_version("linux", run=lambda cmd: "driverInfo = Mesa 25.0.1" if cmd[0] == "vulkaninfo"
                           else (_ for _ in ()).throw(FileNotFoundError())) == "25.0.1"
     assert c.mesa_version("win32") is None
+    # 2026-12-27: neither tool there (Ubuntu 26.04, Fedora 45): the installed package says it
+    said = {"rpm": "package mesa-dri-drivers is not installed", "dpkg-query": "26.0.3-1ubuntu1", "pacman": ""}
+    assert c.mesa_version("linux", run=lambda cmd: said[cmd[0]], maker=lambda: "intel") == "26.0.3"
+    assert c.mesa_version("linux", run=lambda cmd: {"pacman": "mesa 1:26.1.0-1"}[cmd[0]], maker=lambda: "amd") == "26.1.0"
+    assert c.mesa_version("linux", run=lambda cmd: said[cmd[0]], maker=lambda: "nvidia") is None     # installed, not used
     out = REAL_TIMED_CHECK(idle=lambda: None, screen=lambda: None, power_limit=lambda: {"long_w": 55.0},
                            fs=lambda: "NTFS", mesa=lambda: None, temps=lambda: {})
     assert out["cpu_power_limit"] == {"long_w": 55.0} and out["data_file_system"] == "NTFS" and "mesa" not in out

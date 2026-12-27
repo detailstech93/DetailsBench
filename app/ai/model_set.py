@@ -22,8 +22,7 @@ fit with every layer on the card fails to load and the run says so (no score). l
 gpt2 tokenizer on every PC (--tokenizer gpt2: the identifier is not a Hugging Face name, and the same tokenizer
 everywhere keeps the counts comparable). Real runs on this computer 2026-10-19 (Gemma 4 12B): first with the NVIDIA
 card "lost" (nvidia-smi), so on the CPU (8.6 tok/s, not a score); after a restart on the RTX 5090 Laptop GPU: loaded in
-9.8 s, pp 1,664.7 tok/s, tg 83.8 tok/s, unloaded after. Only Gemma 4 12B is marked verified (the others' downloads
-and loads have not been seen here yet).
+9.8 s, pp 1,664.7 tok/s, tg 83.8 tok/s, unloaded after.
 
 The owner is not bound to these three: "AI models..." on the Tests screen adds any LM Studio model and quantization
 (kept in settings.json, "ai_fixed_models"); each becomes its own test with the same fixed settings, and can be
@@ -360,7 +359,7 @@ def memory_short(title: str, size: str, free_gb: Callable[[], Optional[float]] =
 
 
 class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
-    VERIFIED = ("llama_benchy_gemma4_12b",)     # a real run on this computer (2026-10-19, RTX 5090 Laptop GPU)
+    VERIFIED = ("llama_benchy_gemma4_12b", "llama_benchy_qwen35_4b", "llama_benchy_qwen38_27b")     # real scores in the results library (read 2026-12-27)
     asks_settings = False             # fixed model and settings: the free test's dialog is not shown
     unload_jit = False                # its own copy is unloaded by run() below
     unload_all_first = False          # run() below unloads every model before it loads its own

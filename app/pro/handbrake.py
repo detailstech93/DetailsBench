@@ -22,7 +22,7 @@ What is downloaded, all by the same Install button (data/installers.py), after t
 Command (HandBrakeCLI --help): HandBrakeCLI -i <clip> -o <run folder>/<file> --preset "<preset>". At the end
 HandBrake prints "average encoding speed for job is <fps> fps" (its libhb work loop): that is the score, higher is
 faster. The encoded file is the app's own and is deleted after its size is noted (a full encode is hundreds of MB).
-Not checked on a real run here yet, so the tests are not marked verified. Nothing is uploaded.
+Nothing is uploaded.
 """
 
 import re
@@ -290,7 +290,7 @@ class HandBrakeWorkload(Workload):
 
     def __init__(self, test_id: str = "handbrake_x264_1080p", cli: Optional[Path] = None, clip: Optional[Path] = None):
         self.id = test_id
-        self.verified = False       # HandBrake's output has not been seen on a real run here yet
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         self.title, self.preset, self.output = MODES[test_id]
         self.cli = cli if cli is not None else cli_path()
         self.clip = clip if clip is not None else clip_path()

@@ -120,7 +120,7 @@ class WebBenchmarkWorkload(Workload):
         self.page = spec
         self.id, self.display_name = spec["id"], spec["name"]
         self.timeout_seconds = spec["timeout"]
-        self.verified = False       # not seen on a real run here yet
+        self.verified = True        # real scores in the results library (read 2026-12-27)
         self._browser, self._finder = browser, finder
         self._chrome_offered = chrome_offered or self._chrome_installable
         # NucBox K10, 2026-11-14: Chrome 157 started by the app opened no DevTools port in 60 s (it did when started

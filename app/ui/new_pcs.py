@@ -35,7 +35,7 @@ def waiting(data_dir: Path, sleep: Callable = time.sleep) -> tuple:
 def check_later(window, data_dir: Path, start: Callable = None) -> None:
     """In the background (the NAS can be slow), then one window for each PC that does not block the app; none while
     a test runs."""
-    from PySide6.QtCore import QObject, Signal
+    from PySide6.QtCore import QObject, Qt, Signal
 
     class Post(QObject):
         found = Signal(object, object)
@@ -49,6 +49,7 @@ def check_later(window, data_dir: Path, start: Callable = None) -> None:
         from PySide6.QtWidgets import QMessageBox
         pc = pcs[0]
         box = QMessageBox(QMessageBox.Question, "Approve this PC?", question(pc, names), QMessageBox.NoButton, window)
+        box.setTextFormat(Qt.PlainText)         # the names come from the library: shown as written, never as HTML
         yes = box.addButton("Approve", QMessageBox.AcceptRole)
         box.setDefaultButton(box.addButton("Later", QMessageBox.RejectRole))
         box.setModal(False)
