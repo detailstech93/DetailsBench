@@ -558,3 +558,31 @@ def test_a_run_whose_numbers_have_no_unit_does_not_end_the_plan():
             for s in (170000.0, 171000.0, 170500.0)]
     label, margin = least_sure("sevenzip_benchmark", runs)
     assert 0 < margin < 5
+
+
+CLOSED = "the game closed before its benchmark ended"
+
+
+def test_a_game_that_closes_twice_in_a_row_gets_no_more_runs(db, tmp_path):
+    """Session 276, 2026-12-27: Cyberpunk 2077 crashed at all 4 starts. The warm-up is tried again too."""
+    database, sid = db
+    wl = Scripted("cyber", [bad(CLOSED), bad(CLOSED), ok(1.0), ok(2.0)])
+    nxt = Scripted("stress", [ok(3.0)])
+    progress = []
+    summary = AutomationRunner(database, sid, [PlanItem(wl, repetitions=2, warmup_runs=1, retries=1),
+                                               PlanItem(nxt, repetitions=1, warmup_runs=0)],
+                               tmp_path / "o", on_progress=progress.append).run()
+    assert len(wl.contexts) == 2 and len(nxt.contexts) == 1
+    runs = database.get_runs(sid, "cyber", include_test=True)
+    assert [(r["run_index"], r["is_warmup"], r["status"]) for r in runs] == [(0, 1, "failed")] * 2
+    assert CLOSED + " (2 tries in a row)" in runs[1]["note"]
+    assert summary.records[1].run_dir != summary.records[0].run_dir
+    assert any("2 tries in a row" in p and "not started" in p for p in progress)
+
+
+def test_closes_with_a_good_run_between_them_are_only_repeated(db, tmp_path):
+    database, sid = db
+    wl = Scripted("cyber", [bad(CLOSED), ok(1.0), bad(CLOSED), ok(10.0), bad(CLOSED), ok(11.0)])
+    AutomationRunner(database, sid, [PlanItem(wl, repetitions=2, warmup_runs=1, retries=1)], tmp_path / "o").run()
+    assert [(r["run_index"], r["status"]) for r in database.get_runs(sid, "cyber", include_test=True)] == \
+        [(0, "failed"), (0, "completed"), (1, "failed"), (1, "completed"), (2, "failed"), (2, "completed")]

@@ -43,6 +43,7 @@ from typing import Callable, Dict, Iterable, List, Optional, Tuple
 from app.automation import awake
 from app.automation.diagnostics import write_snapshot
 from app.automation.journal import INTERRUPTED_ERROR
+from app.frames import game_closed
 from app.library.failures import TOO_LONG
 from app.automation.workload import RunContext, Workload, WorkloadResult
 from app.stats import AVERAGE_WITHIN
@@ -650,6 +651,11 @@ class AutomationRunner:
                                         duration_seconds=result.duration_seconds, command=result.command,
                                         exit_code=result.exit_code, stdout_path=result.stdout_path,
                                         stderr_path=result.stderr_path)
+            closed = result.status == "failed" and game_closed.is_closed(result.error)
+            before = next((r.result for r in reversed(summary.records) if r.workload_id == wl.id), None)
+            twice = closed and before is not None and game_closed.is_closed(before.error)
+            if twice:
+                result.error += game_closed.TWICE
             record = RunRecord(wl.id, run_index, is_warmup, result, None, run_dir)
             if result.status != "completed" and not skipping:
                 record.diagnostics = write_snapshot(
@@ -703,6 +709,11 @@ class AutomationRunner:
                                      f"({result.error}); its other runs are not started")
                     self.on_step(position + 1, len(schedule), f"{wl.display_name}: stopped, not run again")
                 continue
+            if twice:                           # one crash may be chance, two in a row are not (owner 2026-12-27)
+                if self._drop_rest(schedule, position, item, skip=False):
+                    self.on_progress(f"{wl.display_name}: {result.error}; its other runs are not started")
+                    self.on_step(position + 1, len(schedule), f"{wl.display_name}: stopped, not run again")
+                continue
             if is_warmup and result.status == "timed_out" and wl.benchmark_type == "ai":
                 # its other runs do the same work, so each would reach the limit too (a game's may not: its first
                 # start builds the shaders)
@@ -717,13 +728,15 @@ class AutomationRunner:
                 summary.stopped = True
                 summary.not_started = len(schedule) - position - 1
                 break
-            if is_warmup or self.stop_event.is_set():
+            if (is_warmup and not closed) or self.stop_event.is_set():
                 continue
             if should_retry(result) and tries < item.retries:
                 retried[(wl.id, run_index)] = tries + 1
-                schedule.insert(position + 1, (item, run_index, False,
+                schedule.insert(position + 1, (item, run_index, is_warmup,
                                                f"Retry after a failed try ({result.status}: {result.error or '-'})"))
                 self.on_progress(f"{wl.display_name}: {label} {result.status}; it is run once more")
+                continue
+            if is_warmup:
                 continue
             later = any(s[0] is item for s in schedule[position + 1:])
             if not later and extra.get(wl.id, 0) < item.max_extra_runs:

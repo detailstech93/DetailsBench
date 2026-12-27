@@ -1502,3 +1502,88 @@ def test_bl3_options_page_on_linux_is_known_by_any_of_its_words(tmp_path):
     p.run()
     assert p.problem is None
     assert [e[1] for e in desk.events if e[0] in ("press", "up")][-1] == parse_chord("e")
+
+
+def closing_bench(tmp_path, fakes, closes, mark_after=30, extra=None):
+    """The game closes by itself 20 s into its benchmark on the launches named in `closes` (0, 1, ...)."""
+    plain = fakes.folder_procs
+
+    def folder_procs():
+        found = plain()
+        started = getattr(fakes, "steps", None)
+        if found and started is not None and fakes.run in closes and fakes.now[0] >= started.t + mark_after + 20:
+            return dict(extra or {})
+        return found
+
+    def player(st):
+        fakes.steps = FakeSteps(fakes, mark_after=mark_after)
+        return fakes.steps
+
+    def launcher(*a, **kw):
+        fakes.steps = None
+        return fakes.launcher(*a, **kw)
+    s = spec(install_path=str(fakes.install), steps=[{"see": "stop", "within": 60, "mark": True}],
+             benchmark_seconds=60)
+    b = GameBenchmark(s, tmp_path / "run", None, lambda m: None, linux=False, elevated_runner=fakes.elevated,
+                      launcher=launcher, snapshot=lambda: [], clock=fakes.clock, sleep=fakes.sleep,
+                      folder_procs=folder_procs, closer=fakes.closer,
+                      desktop=SimpleNamespace(foreground_pid=lambda: 100 + fakes.run),
+                      exe_lister=lambda folder: ["Game.exe"], step_player=player,
+                      own_result=lambda app_id, since: {"avg": 48.0})
+    b.alive = lambda info: False                    # the fakes' processes are not this PC's
+    b.close_named = lambda names, *a, **kw: ""
+    return b
+
+
+def test_a_game_that_closes_in_its_benchmark_is_run_once_more_and_goes_on(tmp_path):
+    """Owner, 2026-12-27: all five games. One close may be chance: that run is repeated and the others are run."""
+    fakes = PassFakes(tmp_path)
+    cap = closing_bench(tmp_path, fakes, closes={1}).run()
+    assert fakes.launches == 4                                                  # warm-up, run 1 twice, run 2
+    assert [w.result.status for w in cap.windows] == ["completed"] * 3, [w.result.error for w in cap.windows]
+    assert (tmp_path / "run" / "run_1_after_close").is_dir()
+
+
+def test_a_game_that_closes_twice_in_a_row_is_not_started_again(tmp_path):
+    fakes = PassFakes(tmp_path)
+    cap = closing_bench(tmp_path, fakes, closes={1, 2}).run()
+    assert fakes.launches == 3
+    assert [w.result.status for w in cap.windows] == ["completed", "invalid", "invalid"]
+    bad = cap.windows[1].result
+    assert bad.score is None and bad.error.startswith("the game closed before its benchmark ended (2 tries in a row)")
+    assert cap.windows[2].result.error == "not run: an earlier run did not complete"
+
+
+def test_closes_with_a_good_run_between_them_do_not_end_the_game(tmp_path):
+    fakes = PassFakes(tmp_path)
+    cap = closing_bench(tmp_path, fakes, closes={0, 2, 4}).run()                # each run's first try
+    assert fakes.launches == 6 and [w.result.status for w in cap.windows] == ["completed"] * 3
+
+
+def test_a_closed_game_is_called_crashed_only_with_its_crash_window():
+    from app.frames.game_close import ProcInfo
+    from app.frames import game_closed as gc
+    game, reporter, window = (ProcInfo(n, 1.0, f"C:\\g\\{e}.exe") for n, e in
+                              enumerate(("Game", "REDEngineErrorReporter", "CrashReporter")))
+    started = {1: game, 2: reporter}
+    assert not gc.game_ended(started, lambda i: i is game) and not gc.game_ended({2: reporter}, lambda i: False)
+    assert gc.game_ended(started, lambda i: i is reporter)
+    assert gc.closed_text(started, lambda i: i is reporter) == gc.CLOSED
+    assert gc.closed_text({**started, 3: window}, lambda i: i is not game) == gc.CRASHED
+    launcher = ProcInfo(9, 1.0, "C:\\g\\Launcher.exe")                          # RDR2's own launcher stays open
+    assert gc.game_ended({1: game, 9: launcher}, lambda i: i is launcher, "game.exe")
+
+
+def test_a_short_gap_between_two_processes_of_the_game_is_no_close(tmp_path):
+    """Under the grace: the process is back before 10 s have passed."""
+    fakes = PassFakes(tmp_path)
+    b = closing_bench(tmp_path, fakes, closes=set())
+    plain = b.folder_procs
+
+    def folder_procs():
+        s = getattr(fakes, "steps", None)
+        away = s is not None and s.t + 50 <= fakes.now[0] < s.t + 57
+        return {} if away else plain()
+    b.folder_procs = folder_procs
+    cap = b.run()
+    assert fakes.launches == 3 and [w.result.status for w in cap.windows] == ["completed"] * 3

@@ -33,6 +33,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.frames import game_closed
 from app.frames.admin_helper import run_presentmon
 from app.frames.presentmon import CSV_NAME, START_MARGIN_SECONDS, capture_game_args, workload_id_for
 from app.frames.presentmon_csv import parse_presentmon_csv, summarize_processes
@@ -260,6 +261,7 @@ class GameCapture:
     telemetry_unavailable: dict = field(default_factory=dict)
     display_mode: Optional[str] = None            # the screen's mode at the end of the benchmark ("1920x1080 at 60 Hz")
     on_cpu: bool = False                          # the game drew on a CPU renderer (llvmpipe): another card may be tried
+    ended: Optional[str] = None                   # the game closed or crashed before its benchmark ended (Linux run)
 
 
 def presentmon_text(out, ended_after: Optional[float]) -> str:
@@ -376,6 +378,9 @@ class GameBenchmark:
         self.shaders_busy = steam_shaders_busy
         self.closer = closer or game_close.close_game
         self.close_named = None                 # tests: ends programs by name after a crash
+        self.alive = game_close.is_alive        # tests pass a fake
+        self._game_exe: Optional[str] = None    # the program that owned the game's window, once its menus were read
+        self._gone_since: Optional[float] = None
         self._before: Optional[dict] = None
         self._started: dict = {}
         self._desktop = desktop                 # app/simulation/desktop.py; made on the first key
@@ -550,6 +555,48 @@ class GameBenchmark:
         for pid, info in self.folder_procs().items():
             if pid not in self._before:
                 self._started[pid] = info
+
+    def _gone(self) -> bool:
+        """The game's own process has ended (app/frames/game_closed.py)."""
+        if not game_closed.game_ended(self._started, self.alive, self._game_exe):
+            return False                        # the usual case: no scan of the PC's processes while frames are measured
+        now = self.folder_procs()
+        return game_closed.game_ended(self._started, lambda i: i in now.values(), self._game_exe)
+
+    def _game_ended(self, steps) -> bool:
+        """The game closed or crashed before its benchmark ended. Watched from its first menu word on: until then its
+        launcher may still start it again (Far Cry 6's first process ends after about 5 s, 2026-10-23), and a game that
+        ends that early is said when its menu steps give up. In 312 runs of four games on the owner's laptop
+        (2026-11-12 to 2026-12-27) one process drew each run from its first frame to its close."""
+        if steps.mark_time is None and not any(n.startswith("saw ") for n in getattr(steps, "notes", ())):
+            return False
+        if self._game_exe is None:
+            try:
+                info = self._started.get(self._desk().foreground_pid())
+            except Exception:
+                info = None
+            if info is not None and not game_closed.is_helper(info):
+                self._game_exe = game_closed.exe_name(info)
+        if getattr(steps, "result_shot", None) or not self._gone():
+            self._gone_since = None
+            return False
+        if self._gone_since is None:
+            self._gone_since = self.clock()
+        return self.clock() - self._gone_since >= game_closed.GRACE_SECONDS
+
+    def _ended_text(self) -> str:
+        """Why the game is gone, with what the screen shows kept: RDR2's own window says it ran out of memory."""
+        try:
+            reader = self.screen_reader
+            if reader is None:
+                from app.frames.screen_text import read_screen as reader
+            lines, _ = reader(self._desk(), self.shots_dir / "after_the_game_closed.png")
+            if "out of memory" in ", ".join(lines).lower():
+                self.results_missing = ", ".join(lines)[:200]
+                return OUT_OF_MEMORY
+        except Exception:                       # only says more: the run is over either way
+            logger.exception("Could not read the screen after the game closed")
+        return game_closed.closed_text(self._started, self.alive)
 
     def _close_game(self) -> str:
         if self._before is None:
@@ -1010,6 +1057,14 @@ class GameBenchmark:
             label = ("the warm-up run (not counted)" if k < spec.warmup_runs else
                      f"run {k - spec.warmup_runs + 1} of {spec.repetitions}")
             done = self._one_pass(k, label)
+            if game_closed.is_closed(done["error"]) and not self.stop_event.is_set() and thread.is_alive():
+                first = done                    # once more, whichever run it was; a second one in a row ends the game
+                self.on_progress(f"{spec.game_name}, {label}: {first['error']}; it is started once more")
+                self.sleep(PASS_GAP_SECONDS)
+                done = self._one_pass(k, label + ", second try", folder=f"run_{k}_after_close")
+                done["notes"] = f"first try: {first['error']}; {first['notes']}; second try: {done['notes']}"
+                if game_closed.is_closed(done["error"]):
+                    done["error"] += game_closed.TWICE
             # one missed click ended the whole game (RDR2's Graphics, 2026-11-11): the game is started once more,
             # once per game. Only for menus that missed: a game that did not start is not started again
             if (done["error"] == MENUS_MISSED and not tried_again and not self.stop_event.is_set()
@@ -1103,7 +1158,10 @@ class GameBenchmark:
                                               "the game in this run", command=command))
         if scene_error and result.status == "completed":
             result = WorkloadResult(status="invalid", command=command, error=scene_error)
-        if done["error"] == OUT_OF_MEMORY:
+        if game_closed.is_closed(done["error"]):
+            result = WorkloadResult(status="invalid", command=command, error=(
+                f"{done['error']} (the frames measured {result.score or 0:.1f} FPS until then; not stored)"))
+        elif done["error"] == OUT_OF_MEMORY:
             result = WorkloadResult(status="invalid", command=command, error=(
                 f"{OUT_OF_MEMORY} (the screen showed: {done['no_results']}; the frames measured "
                 f"{result.score or 0:.1f} FPS until then; not stored)"))
@@ -1199,6 +1257,7 @@ class GameBenchmark:
         self.shots_dir = self.run_dir / (folder or f"run_{k}")
         self.shots_dir.mkdir(parents=True, exist_ok=True)
         self.result_shot, self.key_notes, self._started, self.result_lines = None, [], {}, []
+        self.results_missing = self._game_exe = self._gone_since = None
         self._before = self.folder_procs()
         since = time.time()
         rewritten, problem = self.settings_guard.rewrite() if self.settings_guard is not None else ("", None)
@@ -1234,6 +1293,10 @@ class GameBenchmark:
                     else:
                         self.sleep(self.poll_seconds)
                         continue
+                if self._game_ended(steps):
+                    done["t_mark"] = steps.mark_time
+                    done["error"] = self._ended_text()
+                    break
                 if done["t_mark"] is None:
                     if steps.mark_time is not None:
                         done["t_mark"] = steps.mark_time
@@ -1268,7 +1331,12 @@ class GameBenchmark:
             if steps is not None:
                 steps.stop.set()
                 steps.join(5)
-        if done["t_mark"] is not None and not done["stopped"]:
+        if done["error"] == MENUS_MISSED and self._gone():
+            done["error"] = self._ended_text()
+        ended = game_closed.is_closed(done["error"]) or done["error"] == OUT_OF_MEMORY
+        if ended:
+            done["crashed"], done["no_results"] = True, self.results_missing
+        elif done["t_mark"] is not None and not done["stopped"]:
             try:
                 self.display_mode = self.screen_mode()
             except Exception:
@@ -1371,15 +1439,23 @@ class GameBenchmark:
         for k in range(spec.count):
             if self.stop_event.is_set():
                 break
-            self.shots_dir = self.run_dir / f"run_{k}"
-            self.shots_dir.mkdir(parents=True, exist_ok=True)
-            self.result_shot, self.key_notes, self._started, self.result_lines = None, [], {}, []
-            self.results_missing = None
-            rewritten, problem = guard.rewrite() if guard is not None else ("", None)
+            rewritten, problem = self._fresh_run(f"run_{k}")
             if problem:
                 notes.append(f"run {k}: {problem}")
                 break
             last = self._run_mangohud(pass_index=k)
+            if game_closed.is_closed(last.ended) and not self.stop_event.is_set():      # as on Windows: once more
+                notes.append(f"run {k}, first try: " + "; ".join(x for x in [rewritten, last.message] if x))
+                self.on_progress(f"{spec.game_name}: {last.ended}; it is started once more")
+                self.sleep(PASS_GAP_SECONDS)
+                rewritten, problem = self._fresh_run(f"run_{k}_after_close")
+                if problem:
+                    notes.append(f"run {k}: {problem}")
+                    break
+                last = self._run_mangohud(pass_index=k)
+                if game_closed.is_closed(last.ended):
+                    last.message = last.message.replace(last.ended, last.ended + game_closed.TWICE, 1)
+                    last.ended += game_closed.TWICE
             while last.on_cpu and card is not None and not self.stop_event.is_set():
                 number = card.next_number()
                 if number is None:
@@ -1420,15 +1496,24 @@ class GameBenchmark:
         if not out:
             return GameCapture("cancelled" if stopped else (last.status if last else "failed"),
                                tail or "no run", command=last.command if last else None)
-        reached = len(out)
+        reached, ended = len(out), last.ended if last else None
         for k in range(len(out), spec.count):
             is_warmup = k < spec.warmup_runs
             out.append(WindowOutcome(is_warmup, k if is_warmup else k - spec.warmup_runs + 1, WorkloadResult(
                 status="cancelled" if stopped else "invalid",
-                error="stopped by user" if stopped else "not run: an earlier run did not complete")))
+                error="stopped by user" if stopped else ended if ended and k == reached else
+                "not run: an earlier run did not complete")))
         return GameCapture("recorded", f"{reached} of {spec.count} runs reached the benchmark; {tail}",
                            process=last.process, windows=out, command=last.command,
                            telemetry_unavailable=last.telemetry_unavailable, display_mode=self.display_mode)
+
+    def _fresh_run(self, folder: str) -> Tuple[str, Optional[str]]:
+        """Nothing of the last start is left over; the game's settings are written again: (what was, the problem)."""
+        self.shots_dir = self.run_dir / folder
+        self.shots_dir.mkdir(parents=True, exist_ok=True)
+        self.result_shot, self.key_notes, self._started, self.result_lines = None, [], {}, []
+        self.results_missing = self._game_exe = self._gone_since = None
+        return self.settings_guard.rewrite() if self.settings_guard is not None else ("", None)
 
     def _run_mangohud(self, pass_index: Optional[int] = None) -> GameCapture:
         """One launch. pass_index: one run of a whole built-in benchmark (_run_mangohud_passes)."""
@@ -1514,6 +1599,7 @@ class GameBenchmark:
         steps = None                    # menu step player, started when the game is in front (as on Windows)
         t_mark = None                   # clock() when the steps saw the benchmark start
         menus_missed = False
+        ended = None                    # a whole benchmark: the game closed or crashed before its end
         device = self.drawing_device = None     # what the game draws on, from MangoHud's first line
         try:
             own_exes = self.exe_lister(spec.install_path) or None      # its logs only, not another game's
@@ -1529,7 +1615,10 @@ class GameBenchmark:
                     if software_renderer(device):
                         break           # Fedora 2026-11-20: RDR2 on llvmpipe filled RAM and swap for 20 min
                 if mh.logging_done(shared_logs, since - 2, settle=5):
-                    break               # log_duration reached: MangoHud wrote its summary
+                    # log_duration reached, or the game ended: MangoHud wrote its summary
+                    if whole and not getattr(steps, "result_shot", None) and self._gone():
+                        ended = self._ended_text()
+                    break
                 elapsed = self.clock() - t0
                 if elapsed >= limit:
                     break
@@ -1549,6 +1638,9 @@ class GameBenchmark:
                         continue
                 if spec.steps and steps is None:
                     steps = self._steps().start()
+                if whole and steps is not None and self._game_ended(steps):
+                    ended = self._ended_text()
+                    break
                 if steps is not None:
                     if t_mark is None and steps.mark_time is not None:
                         t_mark = steps.mark_time
@@ -1604,10 +1696,12 @@ class GameBenchmark:
                 except Exception as e:
                     player.problem = player.problem or f"keys could not be released: {e}"
         own = None
-        if whole and t_mark is not None and not stopped and not software_renderer(device):
+        if whole and not ended and not stopped and (menus_missed or t_mark is None) and self._gone():
+            ended = self._ended_text()
+        if whole and not ended and t_mark is not None and not stopped and not software_renderer(device):
             own = self._after_whole_benchmark(steps, since)
         stop_note = ""
-        if t_mark is not None and not stopped and not mh.logging_done(shared_logs, since - 2):
+        if t_mark is not None and not stopped and not ended and not mh.logging_done(shared_logs, since - 2):
             stop_note = self._stop_mangohud_log(shared_logs, since - 2)
         closed = self._close_game() + stop_note
         if self.key_notes:
@@ -1622,6 +1716,8 @@ class GameBenchmark:
         if software_renderer(device) and not stopped:
             return GameCapture("failed", f"the game drew on the CPU ({device}), not on the graphics card: stopped "
                                "as soon as MangoHud named it; nothing kept" + closed, command=command, on_cpu=True)
+        if ended and not stopped:
+            return GameCapture("failed", ended + closed, command=command, ended=ended)
         if steps is not None and t_mark is None and not stopped:
             return GameCapture("failed", "the app did not reach the game's benchmark" + closed, command=command)
         best = mh.best_log(logs, since - 2)

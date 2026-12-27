@@ -48,6 +48,7 @@ from typing import Callable, Dict, List, Optional, Tuple
 
 from app.automation.tool_spec import expand_vars, resolve_executable
 from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.frames import game_closed
 from app.simulation.desktop import default_desktop, parse_chord
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[2] / "data" / "scripts"
@@ -403,19 +404,24 @@ class ScriptRun:
             if ended_since is not None and self.clock() - ended_since >= ENDED_GRACE_SECONDS:
                 if gone:
                     raise StepError("failed", f"the window was closed before {what} happened")
+                if self.before is not None:
+                    try:
+                        self.desktop.screenshot(self.out / "after_the_game_closed.png")
+                    except Exception as e:      # evidence only
+                        self.note(f"screenshot failed: {e}")
+                    raise StepError("failed", game_closed.closed_text(self.started, self.steam.alive))
                 raise StepError("failed", f"the program ended before {what} happened (closed or crashed)")
             if self.clock() > end:
                 raise StepError("timed_out", f"{what} did not happen within {timeout:.0f} s")
             self.pause(POLL_SECONDS)
 
     def program_ended(self) -> bool:
-        """Every process the script started has ended (a Steam game: every new one in its folder)."""
+        """Every process the script started has ended (a Steam game: every new one in its folder but its crash window
+        and reporters; Cyberpunk 2077, session 276: its crash window kept the app waiting 10 min)."""
         self.pids()
         if self.root is not None and self.procs:
             return not any(p.is_running() for p in self.procs.values())
-        if self.before is not None and self.started:
-            return not any(self.steam.alive(info) for info in self.started.values())
-        return False
+        return self.before is not None and game_closed.game_ended(self.started, self.steam.alive)
 
     def window_matching(self, step):
         cls, title = step.get("class"), step.get("title")

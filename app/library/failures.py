@@ -18,6 +18,7 @@ NOT_SUPPORTED = ("found no GPU it can render on", "found no NVIDIA GPU", "graphi
 NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the screen was locked", "not answered", "declined",
                   "stopped answering in",                   # not run: another test hung the card
                   "did not happen within", "brought to the front", "happened (closed or crashed)",      # app/simulation
+                  "before its benchmark ended",             # a game closed by hand looks the same as one that crashed
                   "DevTools", "browser connection", "too briefly to measure",
                   "printed no scores, only its result page", "only on its result page")      # the score waits to be typed
 TIMEOUT = re.compile(r"^(?:timeout after|no score within) ([\d.]+) s\b.*", re.S)

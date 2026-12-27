@@ -186,7 +186,25 @@ def test_game_closed_before_its_result_fails_at_once(tmp_path, monkeypatch):
                                 find_game=lambda appid: "Z:/g", steam_hooks=steam)
     monkeypatch.setattr(sim.ScriptRun, "pause", lambda self, s: steam.procs.pop(51, None) and None)
     result = wl.run(RunContext(output_dir=tmp_path / "run", timeout_seconds=600))
-    assert result.status == "failed" and "the program ended before" in result.error   # ... then the user quits
+    assert result.status == "failed" and result.error == "the game closed before its benchmark ended"    # ... then the user quits
+
+
+def test_a_game_whose_crash_window_stays_open_fails_at_once(tmp_path, monkeypatch):
+    """Session 276, 2026-12-27: Cyberpunk 2077 crashed at every start and the app waited 10 min each time, because
+    the game's CrashReporter.exe was still open."""
+    monkeypatch.setattr(sim, "ENDED_GRACE_SECONDS", 0)
+    monkeypatch.setattr(sim, "POLL_SECONDS", 0.01)
+    steam = FakeSteam(None)
+    wl = sim.SimulationWorkload(GAME, env={"USERPROFILE": str(tmp_path)}, desktop=GameDesktop(),
+                                find_game=lambda appid: "Z:/g", steam_hooks=steam)
+
+    def crash(self, seconds):
+        if steam.procs.pop(50, None):
+            steam.procs.update({60: "REDEngineErrorReporter.exe", 61: "CrashReporter.exe"})
+    monkeypatch.setattr(sim.ScriptRun, "pause", crash)
+    result = wl.run(RunContext(output_dir=tmp_path / "run", timeout_seconds=5))
+    assert (result.status, result.score) == ("failed", None)
+    assert result.error == "the game crashed before its benchmark ended"
 
 
 def test_cancel_timeout_and_not_installed(tmp_path, monkeypatch):

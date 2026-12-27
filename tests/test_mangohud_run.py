@@ -435,3 +435,37 @@ def test_a_game_that_opens_its_graphics_again_is_not_taken_for_the_logs_end(tmp_
     os.utime(tmp_path / "RDR2_19-32-35_summary.csv", (200.0, 200.0))
     assert logging_done(tmp_path, 50.0, settle=5, now=lambda: 206.0)
     assert logging_done(tmp_path, 50.0, now=lambda: 200.0)                    # no settle: at once
+
+
+def test_a_linux_game_that_closes_in_its_benchmark_is_run_once_more_then_ended(tmp_path):
+    """Owner, 2026-12-27: as on Windows, for a game that closes 20 s into its benchmark at every start."""
+    from types import SimpleNamespace
+    from tests.test_menu_steps import FakeSteps
+    fakes = Fakes(tmp_path, writes_log=False)
+    current = [None]
+
+    def folder_procs():
+        s = current[0]
+        return {} if s is not None and fakes.now[0] >= s.t + 60 else Fakes.folder_procs(fakes)
+
+    def player(st):
+        current[0] = FakeSteps(fakes, mark_after=40)
+        return current[0]
+
+    def closer(started):
+        fakes.closed.append(sorted(started))
+        current[0] = fakes.started = None
+        return "the game was already closed"
+    s = GameBenchmarkSpec(game_name="Game", app_id="123", install_path=str(fakes.install), discovered_appids=["123"],
+                          presentmon_path="/usr/bin/mangohud", warmup_runs=1, repetitions=2, benchmark_seconds=60,
+                          steps=[{"see": "stop", "within": 60, "mark": True}])
+    b = GameBenchmark(s, tmp_path / "run", None, lambda m: None, linux=True, mangohud_hooks=fakes, clock=fakes.clock,
+                      sleep=fakes.sleep, folder_procs=folder_procs, closer=closer, remote_session=lambda: False,
+                      desktop=SimpleNamespace(foreground_pid=lambda: 7, key_down=lambda c: None,
+                                              key_up=lambda c: None),
+                      own_result=lambda app_id, since: None, step_player=player)
+    b.alive = lambda info: False
+    b.screen_reader = lambda desk, path: ([], None)
+    cap = b.run()
+    assert len(fakes.closed) == 2 and cap.status == "failed"
+    assert "the game closed before its benchmark ended (2 tries in a row)" in cap.message
