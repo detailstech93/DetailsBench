@@ -170,6 +170,9 @@ class IdlePowerWorkload(Workload):
         watts = [w for _, w in points]
         if len(watts) < max(1, ENOUGH * tries):
             return ended("failed", f"{words} answered only {len(watts)} of {tries} times")
+        after = self.brightness() if bright is not None else None
+        if after is not None and after != bright:       # automatic brightness, or changed by hand
+            notes = [n.replace(f"{bright}% bright", f"{bright}% to {after}% bright") for n in notes]
         mean = sum(watts) / len(watts)
         if mean <= 0:
             return ended("failed", f"{words} read 0 W: is this PC on that plug?")

@@ -210,6 +210,30 @@ def speculative_issue(name: str, before: Mapping, now: Mapping) -> Optional[dict
     return {"level": "block", "code": "speculative", "message": f"Different MTP: {a} -> {b}."}
 
 
+BRIGHT = re.compile(r"Built-in screen: on, ([\d% to]+) bright")
+
+
+def screen_brightness(runs: List[Mapping]) -> Optional[str]:
+    """The built-in screen's brightness in the measured runs of the idle power test, from their notes ("44%", or
+    "30% / 44%" when it changed between them); None when not recorded or without such a screen."""
+    found = {m.group(1) for r in runs if r.get("status") == "completed" and not r.get("is_warmup")
+             for m in [BRIGHT.search(str(r.get("note") or ""))] if m}
+    return " / ".join(sorted(found, key=lambda t: int(t.split("%")[0]))) or None
+
+
+def brightness_issue(name: str, before: Mapping, now: Mapping) -> Optional[dict]:
+    """The screen's watts are in the idle power result: 4.46 W at 30% stood against 5.08 W at 44% as a "real"
+    difference (StarLite, owner 2026-12-27). Another brightness, or one that changed in the test, is not compared."""
+    if name != "idle_power":
+        return None
+    a, b = screen_brightness(before.get("runs") or []), screen_brightness(now.get("runs") or [])
+    if a == b and (a is None or a.count("%") == 1):
+        return None
+    return {"level": "block", "code": "screen_brightness",
+            "message": f"screen brightness {a or 'not recorded'} then, {b or 'not recorded'} now, "
+                       "and its watts are in the result"}
+
+
 def _unit(runs: List[Mapping]) -> str:
     units = [r.get("unit") for r in runs if r.get("status") == "completed" and r.get("unit")]
     return units[-1] if units else ""
@@ -405,7 +429,8 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             if mode and now_mode[name] and "changed" not in (mode, now_mode[name]) and mode != now_mode[name]:
                 continue                    # another power mode (Balanced vs Best performance)
             issue = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
-                     or ai_settings_issue(name, side, now_sides[name]) or {})
+                     or ai_settings_issue(name, side, now_sides[name])
+                     or brightness_issue(name, side, now_sides[name]) or {})
             if issue.get("code") == "game_settings_unknown":
                 continue                    # its settings were not recorded: it says nothing beside any (owner 2026-12-27)
             if run_again(db, other_manifest, group):
@@ -440,6 +465,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         result = compare_benchmark(name, before, now_sides[name])
         for issue in [i for i in (issues[latest["session_id"]],
                                   ai_settings_issue(name, before, now_sides[name]),
+                                  brightness_issue(name, before, now_sides[name]),
                                   speculative_issue(name, before, now_sides[name])) if i]:
             result["issues"].append(issue)
             if issue["level"] == "block":

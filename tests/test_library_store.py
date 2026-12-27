@@ -742,3 +742,11 @@ def test_memory_is_named_as_ram_and_unread_modules_stay_with_their_device(tmp_pa
     names = [p["name"] for p in view.parts(index.results(), {})["memory"]]
     assert names == ["RAM 15 GB usable (Dell Inc. One)", "RAM 15 GB usable (Dell Inc. Two)",
                      "RAM 16 GB 3200 MT/s (2 x 8 GB)"]          # the same modules in two PCs are one part
+
+
+def test_an_idle_package_keeps_the_screen_brightness():
+    note = "Measured from: the battery; Built-in screen: on, 44% bright, its watts are in the result"
+    p, = pk.build_packages(export(runs=[run("idle_power", "idle", 5.08, unit="W", note=note)]))[0]
+    assert p["run"]["screen_brightness"] == "44%"
+    p, = pk.build_packages(export(runs=[run("idle_power", "idle", 5.08, unit="W", note="Measured from: the plug")]))[0]
+    assert "screen_brightness" not in p["run"]

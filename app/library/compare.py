@@ -454,6 +454,13 @@ def run_notes(present: List[Mapping]) -> List[str]:
             notes.append(f"another {label}: " + " / ".join(known))
         elif known and None in values:
             notes.append(f"{label} not recorded for some (older results)")
+    if group == "idle":                 # the built-in screen's watts are in the result; a desktop has no such screen
+        bright = [(p.get("run") or {}).get("screen_brightness") for p in present
+                  if (p.get("run") or {}).get("screen_brightness")
+                  or ((p.get("pc") or {}).get("device") or {}).get("kind") == "laptop"]
+        if len(set(bright)) > 1 or None in bright:
+            notes.append("screen brightness (its watts are in the result): "
+                         + " / ".join(sorted({b or "not recorded for some" for b in bright})))
     modes = sorted({p["result"].get("power_mode") for p in present if p.get("result")} - {None, "", "changed"})
     if len(modes) > 1:
         notes.append("another power mode: " + " / ".join(modes))

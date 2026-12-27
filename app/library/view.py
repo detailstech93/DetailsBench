@@ -158,6 +158,8 @@ def ran_with(pkg: Mapping) -> List[str]:
     if screen.get("width") and pkg["attribution"].get("part") in ("gpu", "system"):
         hz = f" {screen['refresh_hz']:g} Hz" if screen.get("refresh_hz") else ""
         out.append(f"screen {screen['width']}x{screen['height']}{hz}")
+    if run.get("screen_brightness"):
+        out.append(f"built-in screen {run['screen_brightness']} bright")
     if run.get("drawn_at"):
         out.append(f"drawn at {run['drawn_at']}")
     room = (((pkg.get("result") or {}).get("metrics") or {}).get("tel_room_temperature_avg") or {}).get("mean")

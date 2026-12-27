@@ -248,3 +248,23 @@ def test_a_busy_cpu_is_not_idle_power(load, threads, said):
 def test_an_old_idle_result_says_both_verdicts():
     said = view.then_said({"trust": "Use with care: the CPU was 9% busy, not at rest", "trust_then": "Trusted"})
     assert said == "when measured: Trusted (rule changed 2026-12-26)"
+
+
+def test_a_brightness_that_changed_during_the_reading_is_said(tmp_path):
+    values = iter([30, 44])
+    _, r = _go(tmp_path, charger=False, battery=Source("battery_power", 6.3), brightness=lambda: next(values))
+    assert "Built-in screen: on, 30% to 44% bright" in r.note
+
+
+def test_the_library_says_another_screen_brightness():
+    a, b, desktop = pkg("a", "idle_power", 4), pkg("b", "idle_power", 5), pkg("c", "idle_power", 9)
+    for p, kind in ((a, "laptop"), (b, "laptop"), (desktop, "desktop")):
+        p["test"]["group"], p["pc"]["device"] = "idle", {"kind": kind}
+    a["run"], b["run"] = {"screen_brightness": "30%"}, {"screen_brightness": "44%"}
+    said = "screen brightness (its watts are in the result): "
+    assert said + "30% / 44%" in compare.run_notes([a, b, desktop])
+    assert "built-in screen 30% bright" in view.ran_with(a)
+    b["run"] = {"screen_brightness": "30%"}
+    assert not [n for n in compare.run_notes([a, b, desktop]) if "bright" in n]
+    b["run"] = {}
+    assert said + "30% / not recorded for some" in compare.run_notes([a, b])

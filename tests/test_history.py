@@ -407,3 +407,42 @@ def test_a_reports_own_table_names_what_changed_and_remote_desktop_is_no_change(
     one("cpu", "2", rtx)                                    # a CPU test: the graphics driver is no reason, the BIOS is
     page = one("cpu", "3", dict(rtx, driver="621.47"))[1]
     assert "Changed since the last session:<br>BIOS 2 -&gt; 3<" in page
+
+
+def test_idle_power_is_compared_only_at_the_same_screen_brightness(tmp_path):
+    """StarLite, owner 2026-12-27: 4.46 W at 30% bright stood against 5.08 W at 44% as a "real" difference."""
+    from app.test_report import render_test_report
+    db = Database(str(tmp_path / "m.db"))
+
+    def idle(watts, bright):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        for i in (1, 2, 3):
+            said = f"; Built-in screen: on, {bright} bright, its watts are in the result" if bright else ""
+            db.create_result(sid, "idle_power", "idle", watts + i / 100, "W", run_index=i,
+                             note="Measured from: the battery" + said)
+        db.save_session_manifest(sid, manifest())
+        time.sleep(1.05)
+        return sid, earlier_comparisons(db, next(s for s in db.search_sessions() if s["id"] == sid),
+                                        db.get_session_manifest(sid), db.get_runs(sid))
+    first, _ = idle(4.46, "30%")
+    other, (row,) = idle(5.08, "44%")
+    said = "screen brightness 30% then, 44% now, and its watts are in the result"
+    assert row["compare"]["status"] == "not_comparable" and said in [i["message"] for i in row["compare"]["issues"]]
+    page = render_test_report(build_session_export(db, other))
+    assert said in page and "not compared" in page and "% less power" not in page.split("On this PC before")[1][:900]
+    from app.compare import compare_sessions                # the Compare screen
+    row, = compare_sessions(db.get_runs(first), db.get_runs(other), manifest(), manifest())
+    assert row["status"] == "not_comparable" and said in [i["message"] for i in row["issues"]]
+    _, (row,) = idle(4.47, "30%")           # the one at 44% is newer, and passed over
+    assert [e["session_id"] for e in row["earlier"]] == [first] and row["compare"]["status"] != "not_comparable"
+    assert idle(4.5, None)[1][0]["compare"]["status"] == "not_comparable"       # not recorded: not guessed
+    assert idle(4.5, "30% to 44%")[1][0]["compare"]["status"] == "not_comparable"
+    assert idle(4.5, "30% to 44%")[1][0]["compare"]["status"] == "not_comparable"   # changed in both: not the same
+
+
+def test_a_pc_without_a_built_in_screen_is_compared_as_before(tmp_path):
+    from app.history import brightness_issue
+    run = {"status": "completed", "note": "Measured from: the smart plug"}
+    assert brightness_issue("idle_power", {"runs": [run]}, {"runs": [run]}) is None
+    lit = {"status": "completed", "note": "Built-in screen: on, 44% bright, its watts are in the result"}
+    assert brightness_issue("glmark2", {"runs": [run]}, {"runs": [lit]}) is None

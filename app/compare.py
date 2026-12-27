@@ -124,7 +124,7 @@ def sides_for_session(runs: List[Mapping], manifest: Optional[Mapping], is_test:
     for name, group in grouped.items():
         sides[name] = {"summary": summarize_runs(group, include_test=True),
                        "version": used_version(group),
-                       "manifest": manifest, "is_test": bool(is_test)}
+                       "manifest": manifest, "is_test": bool(is_test), "runs": group}
     return sides
 
 
@@ -135,8 +135,18 @@ def compare_sessions(runs_a: List[Mapping], runs_b: List[Mapping],
     sides_a = sides_for_session(runs_a, manifest_a, is_test_a)
     sides_b = sides_for_session(runs_b, manifest_b, is_test_b)
     empty = {"summary": {"included": 0, "stats": {}}, "version": None, "manifest": None, "is_test": False}
-    return [compare_benchmark(name, sides_a.get(name, empty), sides_b.get(name, empty))
+    from app.history import brightness_issue
+    return [_with(compare_benchmark(name, sides_a.get(name, empty), sides_b.get(name, empty)),
+                  brightness_issue(name, sides_a[name], sides_b[name]) if name in sides_a and name in sides_b else None)
             for name in sorted(set(sides_a) | set(sides_b))]
+
+
+def _with(result: dict, block: Optional[dict]) -> dict:
+    """The comparison with one more reason not to make it."""
+    if block:
+        result["issues"].append(block)
+        result["status"] = "not_comparable"
+    return result
 
 
 def _issue(level: str, code: str, message: str) -> Dict[str, str]:

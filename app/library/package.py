@@ -21,6 +21,7 @@ from app.library import failures
 from app.library.attribution import attribute, flags_of, system_part
 from app.environment.driver_settings import for_test
 from app.report_set import scores as each_score
+from app.history import screen_brightness
 from app.trust import by_average, corrections, is_typed, power, uneven, verdict
 
 FORMAT = "detailsbench.library.package"
@@ -295,6 +296,9 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                        "metrics": (export.get("metric_summaries") or {}).get(test_id) or {},
                        "efficiency": _efficiency(group, unit, measured) or None},     # plan 3.2
         }
+        bright = screen_brightness(measured) if test_id == "idle_power" else None
+        if bright:                                  # the screen's watts are in the result
+            pkg["run"]["screen_brightness"] = bright
         if is_typed(measured):                      # said beside the verdict
             pkg["result"]["typed"] = True
         fixed = [part for r in measured for part in corrections(r.get("note"))]
