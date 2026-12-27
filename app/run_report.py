@@ -15,6 +15,7 @@ from collections.abc import Mapping
 from datetime import datetime, timedelta
 from typing import Dict, Optional
 
+from app.problem_report import main_reason
 from app.report import esc
 from app.stats import MIN_RUNS, REAL, difference, difference_text
 from app.test_report import (NO_GPU_KINDS, STYLE, _earlier_means, _fonts, _pc, _Test, faster_percent, outside_percent, run_tiles,
@@ -306,7 +307,7 @@ def render_run_report(export, files: Optional[Dict[str, str]] = None, failed=())
         if t.verdict["level"] != "trusted":
             groups.setdefault(("stopped" if _stopped(t) else t.verdict["level"], _reason(t)), []).append(t)
     for f in failed:                            # a game that stored no run: its name and why
-        why = str(f.get("result") or "").replace("FAILED: ", "").replace("FAILED. Why: ", "")
+        why = main_reason(str(f.get("result") or "").replace("FAILED: ", "").replace("FAILED. Why: ", ""))
         groups.setdefault(("none", why), []).append(f)
     check = "".join(
         f'<li><span class="{_group_word(level)[0]}t"><b>{_group_word(level)[1]}</b></span> <span class="sub">{esc(reason)}</span><br>'

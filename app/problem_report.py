@@ -67,6 +67,12 @@ def scrub(text: str, home: Optional[str] = None, names: Optional[Iterable[str]] 
     return text
 
 
+def main_reason(text) -> str:
+    """A game's reason without its runs' notes ("; run 0: menu steps: ..."): those stay in its run folder (owner's PC,
+    2026-12-27: a paragraph of menu steps in the general report)."""
+    return re.split(r"; run \d+[:,] ", str(text or ""), maxsplit=1)[0]
+
+
 def clean_settings(settings: Mapping) -> dict:
     """settings.json without values whose key looks secret (passwords, tokens, the remote pairing code)."""
     out = {}

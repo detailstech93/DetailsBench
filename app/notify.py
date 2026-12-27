@@ -123,8 +123,8 @@ def flush(seconds: float = WAIT) -> None:
 
 
 def _reason(text) -> str:
-    from app.problem_report import scrub
-    text = " ".join(scrub(LINK.sub("", str(text or "no reason given"))).split())
+    from app.problem_report import main_reason, scrub
+    text = " ".join(scrub(LINK.sub("", main_reason(text) or "no reason given")).split())
     return text if len(text) <= MAX_REASON else text[:MAX_REASON - 1].rstrip() + "…"
 
 

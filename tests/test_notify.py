@@ -222,9 +222,12 @@ def test_a_game_that_failed_and_one_that_was_stopped(qapp, sent, tmp_path):
     p._on_finished("failed: the settings were refused; the game was not started")
     assert texts(sent) == [("DetailsBench: run ended",
                             "RDR2: failed: the settings were refused; the game was not started")]
+    p._on_finished("failed: the game closed before its benchmark ended (2 tries in a row); run 0: first try: the game "
+                   "closed before its benchmark ended; menu steps: saw 'options' at 49 s")
+    assert texts(sent)[1][1] == "RDR2: failed: the game closed before its benchmark ended (2 tries in a row)"
     p.worker.stop()
     p._on_finished("stopped: stopped by you")
-    assert len(texts(sent)) == 1
+    assert len(texts(sent)) == 2
 
 
 def test_a_plan_started_from_advanced_ends_with_a_note(qapp, sent, tmp_path):

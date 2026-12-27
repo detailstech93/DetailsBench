@@ -265,7 +265,8 @@ def test_a_line_of_games_gets_a_general_report_of_all_its_sessions(tmp_path):
         export["session"]["created_at"] = f"2026-11-04T15:{30 + len(exports)}:00"
         exports.append(export)
     failed = [{"title": "Far Cry 6", "passed": False, "skipped": "", "runs": "no run stored",
-               "result": "FAILED: the UAC prompt was not answered within 120 s", "time": "", "seconds": None}]
+               "result": "FAILED: the UAC prompt was not answered within 120 s; run 0: menu steps: saw 'options' at 49 s",
+               "time": "", "seconds": None}]
     path = rs.write_line_summary(exports, tmp_path / "reports", failed)
     folder = tmp_path / "reports" / "2026-11-04_15-30-00_games"
     assert path == folder / "Summary_2026-11-04_15-30-00.html"
@@ -277,6 +278,7 @@ def test_a_line_of_games_gets_a_general_report_of_all_its_sessions(tmp_path):
     assert 'href="cyberpunk2077_builtin_benchmark_2026-11-04_15-30-00.html"' in text and "<h2>Tests</h2>" in text
     assert '<details class="part" open><summary>Games' in text          # a line of games: open (owner 2026-12-07)
     assert "Far Cry 6" in text and "the UAC prompt was not answered" in text and "FAILED" not in text  # named, why
+    assert "menu steps" not in text                     # its runs' notes stay in the run folder (2026-12-27)
 
 
 def test_a_failed_test_says_why_in_plain_words():
