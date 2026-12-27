@@ -43,6 +43,7 @@ def main(files: list) -> int:
         return 1
     print("\n".join(f"{name} {v}: https://osv.dev/vulnerability/{a}" for name, v, a in found)
           or f"No known vulnerability in {len(wanted)} library versions")
+    print("OSV does not hold Qt's own list: read https://www.qt.io/security-advisories for the PySide6 versions")
     return 1 if found else 0
 
 

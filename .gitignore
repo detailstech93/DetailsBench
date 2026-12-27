@@ -6,6 +6,8 @@ __pycache__/
 # Python virtual environments
 .venv/
 venv/
+# its own Python on an old Linux (install.sh)
+.python/
 
 # Local databases and SQLite files
 *.db

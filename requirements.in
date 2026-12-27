@@ -4,7 +4,11 @@
 #   uv pip compile requirements.in --universal --python-version 3.11 --exclude-newer <date> --generate-hashes --no-header -o requirements.txt
 #   uv pip compile requirements.in requirements-dev.in -c requirements.txt --universal --python-version 3.11 --exclude-newer <date> --generate-hashes --no-header -o requirements-dev.txt
 #   python scripts/check_libraries.py       (known vulnerabilities; also before every release)
-PySide6>=6.5.0
+# Look too for a newer Python 3.11 for install.sh (python-build-standalone: its date, version and two SHA-256).
+# ARM boards with an old system (Ubuntu 22.04, Debian 12: glibc under 2.39) can only take Qt 6.8.0; a line here cannot
+# ask for glibc, so Python 3.11 stands for them: Debian 12 has it, install.sh brings it to Ubuntu 22.04.
+PySide6==6.8.0.2 ; sys_platform == 'linux' and platform_machine == 'aarch64' and python_version < '3.12'
+PySide6>=6.10 ; sys_platform != 'linux' or platform_machine != 'aarch64' or python_version >= '3.12'
 pefile>=2024.8.26
 psutil>=5.9.0
 numpy>=1.24

@@ -12,7 +12,9 @@
 #      nothing is installed on the system: it already has Python and the window libraries; git comes from Homebrew
 #      when it is missing, and the tests that need a package are installed later in a distrobox by the app.
 #   2. downloads the app into ~/detailsbench (PCBM_DIR=... for another folder), or updates it there.
-#   3. makes its own Python environment (.venv in that folder) and installs the Python libraries in it.
+#   3. makes its own Python environment (.venv in that folder) and installs the Python libraries in it. When the
+#      system's Python is older than 3.11 (Ubuntu 22.04), it downloads one into .python in that folder first, checks
+#      its SHA-256 and uses it for the app only; the system's own Python stays as it is.
 #   4. adds "DetailsBench" to the applications menu and the command detailsbench, then starts it
 #      (--no-start: do not start it).
 # It changes no system setting. Remove everything: delete the folder, ~/.local/bin/detailsbench and
@@ -97,8 +99,6 @@ main() {
 
     command -v git >/dev/null || fail "git is missing."
     command -v python3 >/dev/null || fail "python3 is missing."
-    python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
-        || fail "Python 3.11 or newer is needed; this one is $(python3 -V 2>&1)."
 
     # ---- 2. the app ---------------------------------------------------------------------------------------------
     if [ -d "$dir/.git" ]; then
@@ -112,11 +112,38 @@ main() {
     fi
 
     # ---- 3. Python environment -------------------------------------------------------------------------------------
+    local python=python3 new_enough='import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)'
+    if ! python3 -c "$new_enough"; then
+        # python-build-standalone (the builds uv uses): needs only glibc 2.17; the version is renewed with the libraries
+        local py=3.11.18 build=20261211 sum=""
+        case "$(uname -m)" in
+            aarch64) sum=630da9792f196ded530f8a4f97155e703f6eac6f116938e02857eaa90107123e ;;
+            x86_64) sum=b1b490d2bd4345cf064f50dbaca19ada9a98b226beb8f3c2a17d39196c1e080a ;;
+            *) fail "Python 3.11 or newer is needed; this one is $(python3 -V 2>&1)." ;;
+        esac
+        python="$dir/.python/$py-$build/python/bin/python3.11"
+        if [ ! -x "$python" ]; then
+            say "This system has $(python3 -V 2>&1): downloading Python $py for the app only (28 MB, in $dir/.python)"
+            local tmp name="cpython-$py+$build-$(uname -m)-unknown-linux-gnu-install_only_stripped.tar.gz"
+            tmp="$(mktemp -d)"
+            curl -fsSL --retry 3 -o "$tmp/python.tar.gz" \
+                "https://github.com/astral-sh/python-build-standalone/releases/download/$build/${name/+/%2B}" \
+                || fail "could not download Python $py. Run this again to retry."
+            echo "$sum  $tmp/python.tar.gz" | sha256sum -c --quiet - || fail "the downloaded Python is not the expected file; it was not used."
+            mkdir -p "$dir/.python/$py-$build"
+            tar -xzf "$tmp/python.tar.gz" -C "$dir/.python/$py-$build"
+            rm -r "$tmp"
+        fi
+    fi
+
     say "Installing the Python libraries (in $dir/.venv, nothing system-wide)"
-    [ -x "$dir/.venv/bin/python" ] || python3 -m venv "$dir/.venv"
+    # none yet, or one of a Python older than the libraries need: made (anew; it holds only those libraries)
+    if [ ! -x "$dir/.venv/bin/python" ] || "$dir/.venv/bin/python" -c 'import sys; sys.exit(0 if sys.version_info < (3, 11) else 1)'; then
+        "$python" -m venv --clear "$dir/.venv"
+    fi
     # the system's Python moved on (Fedora 44 -> 45: 3.14 -> 3.15, owner 2026-12-12): the old .venv lost its libraries
     # and its pip; it is moved to the new Python in place (nothing deleted) and pip comes back from Python itself
-    "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { python3 -m venv --upgrade "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
+    "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { "$python" -m venv --upgrade "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
     "$dir/.venv/bin/python" -m pip install --upgrade pip
     "$dir/.venv/bin/python" -m pip install -r "$dir/requirements.txt"
 
@@ -128,7 +155,7 @@ export PATH="\$HOME/.local/bin:\$PATH:/home/linuxbrew/.linuxbrew/bin"     # dist
 # after a system update that changed Python (Fedora 45: 3.14 -> 3.15) the app's libraries are put back first
 if ! "$dir/.venv/bin/python" -c "import PySide6, psutil" 2>/dev/null; then
     command -v notify-send >/dev/null && notify-send "DetailsBench" "Python changed with a system update: reinstalling the app's libraries (a few minutes)"
-    "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { python3 -m venv --upgrade "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
+    "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { "$python" -m venv --upgrade "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
     "$dir/.venv/bin/python" -m pip install -q -r "$dir/requirements.txt"
 fi
 exec "$dir/.venv/bin/python" "$dir/scripts/main.py" "\$@"

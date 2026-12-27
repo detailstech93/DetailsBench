@@ -38,3 +38,25 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1
       - run: 'pip install --only-binary :all: -r requirements-dev.txt'     # ready files only, nothing built here
       - run: python -X faulthandler -m pytest -v -p no:cacheprovider --capture=sys
+
+  old-linux:          # boards sold with Ubuntu 22.04 (Python 3.10): the real install.sh, then the tests in what it made
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04-arm, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUNBUFFERED: "1"
+      PCBM_DIR: /tmp/detailsbench
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: PCBM_REPO="file://$GITHUB_WORKSPACE" PATH="/usr/bin:$PATH" bash install.sh --no-start
+      - run: PCBM_REPO="file://$GITHUB_WORKSPACE" PATH="/usr/bin:$PATH" bash install.sh --no-start     # again, as an update
+      - run: |
+          cd "$PCBM_DIR"
+          .venv/bin/python -c "import sys, PySide6; print(sys.version, PySide6.__version__)"
+          .venv/bin/python -c "from app.system_certs import use_system_certificates as u; import urllib.request; assert u(); print(urllib.request.urlopen('https://api.github.com/zen', timeout=30).status)"
+          .venv/bin/python -m pip install --only-binary :all: -r requirements-dev.txt
+          .venv/bin/python -X faulthandler -m pytest -v -p no:cacheprovider --capture=sys
