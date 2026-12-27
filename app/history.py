@@ -8,7 +8,8 @@ comparison: it is named next to it, so the difference can be put down to it (own
 from 14.8 to 9.4 GB when its graphics memory went to 6 GB, and every memory-heavy test dropped). For each test of this session the earlier sessions with completed
 runs of it are listed, newest first (at most HISTORY_LIMIT); the newest is compared with this one through
 app/compare.py, so a different major version, architecture, runtime or emulation still says "not comparable".
-A session whose test is marked "Run again" is left out (owner 2026-12-23: it made this PC's "normal" range wider).
+A session whose test is marked "Run again" is left out (owner 2026-12-23: it made this PC's "normal" range wider), and
+so is a game's session whose settings were not recorded (owner 2026-12-27).
 Test sessions are only compared with test sessions. Nothing is changed in the database.
 """
 
@@ -403,6 +404,10 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             mode = mode_label(_driver_shares(db, group, MODE_KEY))
             if mode and now_mode[name] and "changed" not in (mode, now_mode[name]) and mode != now_mode[name]:
                 continue                    # another power mode (Balanced vs Best performance)
+            issue = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
+                     or ai_settings_issue(name, side, now_sides[name]) or {})
+            if issue.get("code") == "game_settings_unknown":
+                continue                    # its settings were not recorded: it says nothing beside any (owner 2026-12-27)
             if run_again(db, other_manifest, group):
                 left_out[name].append({"session_id": s["id"], "driver": _driver_shares(db, group)})
                 continue
@@ -410,8 +415,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             # a game: only its sessions with these settings, when there are any (RDR2 with DLSS had its earlier range
             # from the runs without it too, 2026-12-22); the others take no place, or a line of several settings
             # would push the same ones out
-            block = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
-                     or ai_settings_issue(name, side, now_sides[name]) or {}).get("level") == "block"
+            block = issue.get("level") == "block"
             if block and len(others[name]) >= HISTORY_LIMIT:
                 continue
             (others if block else found)[name].append({"session_id": s["id"], "name": s.get("name"), "created_at": s.get("created_at"),

@@ -142,6 +142,26 @@ def test_a_game_that_names_its_version_in_its_result_and_no_percent_against_othe
     assert "version" in [i["code"] for i in patched["earlier"][0]["compare"]["issues"]]
 
 
+def test_a_game_session_without_recorded_settings_is_not_compared(tmp_path):
+    """Owner 2026-12-27: Far Cry 6 of 23 October (117.5 FPS, no settings kept) stood as "24.9% slower" beside Medium
+    without ray tracing, and beside Ultra with it."""
+    db = Database(str(tmp_path / "u.db"))
+
+    def game(score, note=None):
+        sid = db.create_session(f"s{len(db.search_sessions())}")
+        for i in (1, 2, 3):
+            db.create_result(sid, "farcry6_builtin_benchmark", "game", score, "FPS", run_index=i, note=note)
+        db.save_session_manifest(sid, manifest())
+        time.sleep(1.05)
+        return sid, build_session_export(db, sid)["earlier"]
+    medium = "Settings used: Quality preset: Medium, Ray traced shadows: Off"
+    game(117.5)
+    assert game(156.5, medium)[1] == []                     # nothing to compare with, and nothing said
+    known = game(156.0, medium)
+    assert [e["mean"] for e in known[1][0]["earlier"]] == [156.5]
+    assert game(150.0)[1] == []                             # the new one's own settings not recorded: the same
+
+
 def test_game_scores_are_compared_only_with_the_same_settings():
     from app.history import effective_game_settings, game_settings_issue
 
