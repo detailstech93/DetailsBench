@@ -107,7 +107,8 @@ class Item:
         if self.package is not None:
             p = self.package
             return (f"- {self.entry.name}: {p.name} {p.version} by {p.publisher or 'unknown publisher'}, "
-                    f"{winget.size_text(p.size_bytes)}, from {p.url} (SHA256 {p.sha256[:16]}...)")
+                    f"{winget.size_text(p.size_bytes)}, from {p.url} (SHA256 {p.sha256[:16]}...)"
+                    + (f". {winget.compat_pack.TEXT}" if p.compat_pack else ""))
         if self.plan.get("fetch") == "chrome":
             from app.install.chrome_linux import SERVER, TERMS_URL
             return (f"- {self.entry.name}: Google Chrome (stable), the newest from {SERVER}, kept only if size and "
@@ -669,7 +670,8 @@ class RunAllFlow(QObject):
                     ok = out.ok
                     lines.append(out.message)
                 elif item.package is not None:
-                    out = self.install_fn(item.package)
+                    out = self.install_fn(next((i.package for i in items if install_key(i) == key and i.package
+                                                and i.package.compat_pack), item.package))   # Geekbench CPU + GPU
                     ok = out.ok
                     lines.append(out.message)
                 else:

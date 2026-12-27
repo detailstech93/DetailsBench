@@ -286,3 +286,11 @@ def _no_real_signing(monkeypatch, request):
     if not request.module.__name__.endswith("test_library_signing"):
         from app.library import signing
         monkeypatch.setattr(signing, "tool", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _compat_pack_there(monkeypatch, request):
+    """Microsoft's compatibility pack (Windows ARM) counts as installed; tests of it say otherwise themselves."""
+    from app.install import compat_pack
+    if not request.module.__name__.endswith("test_compat_pack"):
+        monkeypatch.setattr(compat_pack, "present", lambda names=None: True)

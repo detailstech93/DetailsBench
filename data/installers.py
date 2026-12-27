@@ -234,8 +234,12 @@ _GEEKBENCH_LINUX_ARM = {
 }
 INSTALLERS["geekbench_6"]["linux"] = {"arch": ["x64", "arm64"], "zip_by_arch": {    # the Geekbench 6 tests share it
     "x64": _GEEKBENCH_LINUX[6], "arm64": _GEEKBENCH_LINUX_ARM[6]}}
+# Windows ARM: the OpenCL and Vulkan tests' Install brings Microsoft's compatibility pack where the graphics driver has
+# neither (app/install/compat_pack.py, 2026-12-28)
+INSTALLERS["geekbench6_gpu_vulkan"] = {**INSTALLERS["geekbench_6"], "windows": {
+    **INSTALLERS["geekbench_6"]["windows"], "compat_pack": ["arm64"]}}
 # Linux: its OpenCL test's Install brings the card's OpenCL driver too, as Geekbench 7's below (2026-12-27)
-INSTALLERS["geekbench6_gpu_opencl"] = {**INSTALLERS["geekbench_6"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
+INSTALLERS["geekbench6_gpu_opencl"] = {**INSTALLERS["geekbench6_gpu_vulkan"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
     "x64": {**_GEEKBENCH_LINUX[6], "then": "opencl"}, "arm64": {**_GEEKBENCH_LINUX_ARM[6], "then": "opencl"}}}}
 INSTALLERS["geekbench_7"] = {"linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
     "x64": _GEEKBENCH_LINUX[7], "arm64": _GEEKBENCH_LINUX_ARM[7]}}}
@@ -245,8 +249,10 @@ INSTALLERS["geekbench_7"]["windows"] = {"winget": "PrimateLabs.Geekbench.7", "ho
                                         "arch": ["x64", "arm64"]}
 for _id in ("geekbench7_cpu", "geekbench7_gpu_opencl", "geekbench7_gpu_vulkan", "geekbench7_gpu_cuda"):
     INSTALLERS[_id] = INSTALLERS["geekbench_7"]
+INSTALLERS["geekbench7_gpu_vulkan"] = {**INSTALLERS["geekbench_7"], "windows": {
+    **INSTALLERS["geekbench_7"]["windows"], "compat_pack": ["arm64"]}}
 # Linux: the OpenCL test's Install also puts in Mesa's OpenCL driver when none is there (owner, 2026-11-19)
-INSTALLERS["geekbench7_gpu_opencl"] = {**INSTALLERS["geekbench_7"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
+INSTALLERS["geekbench7_gpu_opencl"] = {**INSTALLERS["geekbench7_gpu_vulkan"], "linux": {"arch": ["x64", "arm64"], "zip_by_arch": {
     "x64": {**_GEEKBENCH_LINUX[7], "then": "opencl"}, "arm64": {**_GEEKBENCH_LINUX_ARM[7], "then": "opencl"}}}}
 # Geekbench AI 1.8.0 for Linux x64 (linked on geekbench.com/ai/download, 2026-12-24). No checksum is published: size and
 # SHA-256 pinned from the download here (owner said yes); 1,225,556,375 bytes unpacked. Windows: winget has only 1.5.0

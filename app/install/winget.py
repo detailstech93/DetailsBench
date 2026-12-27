@@ -20,6 +20,7 @@ from dataclasses import dataclass, field
 from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
+from app.install import compat_pack
 from app.short_text import with_details
 
 from data.installers import INSTALLERS
@@ -47,6 +48,7 @@ class Package:
     size_bytes: Optional[int] = None
     problem: Optional[str] = None          # set: the install is refused, with the reason
     architecture: str = ""                 # set: this architecture's build, run emulated (data/installers.py)
+    compat_pack: bool = False              # Windows ARM: Geekbench's GPU tests may need it (app/install/compat_pack.py)
 
 
 @dataclass
@@ -150,6 +152,7 @@ def describe(test_id: str, run: Runner = subprocess.run, size_of: Optional[Calla
         return Package(test_id, package_id, problem=f"winget did not answer within {SHOW_TIMEOUT_SECONDS} s")
     pkg = parse_show(done.stdout or "", test_id, package_id, entry.get("hosts", []), entry.get("path_prefix", ""))
     pkg.architecture = architecture
+    pkg.compat_pack = host_arch in entry.get("compat_pack", [])
     if pkg.problem is None and done.returncode != 0:
         pkg.problem = f"winget show ended with code {done.returncode}"
     if pkg.problem is None:
@@ -183,7 +186,8 @@ def confirm_text(pkg: Package) -> str:
             + (f"{size_text(pkg.size_bytes)} from {host}." if pkg.size_bytes else
                f"From {host}, which does not say its size.")
             + (f" {emulated}" if emulated else "")
-            + " Windows may ask for administrator rights (UAC). By installing you accept the program's license.",
+            + " Windows may ask for administrator rights (UAC). By installing you accept the program's license."
+            + (f"\n\n{compat_pack.TEXT}" if pkg.compat_pack else ""),
             f"Publisher: {pkg.publisher or 'not given'}\n"
             f"Downloaded from: {pkg.url}\n"
             f"Size: {size_text(pkg.size_bytes)}\n"
@@ -193,6 +197,16 @@ def confirm_text(pkg: Package) -> str:
 
 
 def install(pkg: Package, run: Runner = subprocess.run, on_line: Callable[[str], None] = lambda s: None) -> Outcome:
+    outcome = _install(pkg, run, on_line)
+    if outcome.ok and pkg.compat_pack:
+        from app.pro import geekbench
+        if geekbench.pack_missing(pkg.test_id, run):
+            ok, text = compat_pack.install(run)
+            return Outcome(ok, f"{outcome.message} {text}", outcome.output)
+    return outcome
+
+
+def _install(pkg: Package, run: Runner, on_line: Callable[[str], None]) -> Outcome:
     if pkg.problem:
         return Outcome(False, f"Not installed: {pkg.problem}")
     try:

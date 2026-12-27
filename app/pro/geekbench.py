@@ -34,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
+from app.install import compat_pack
 from app.pro import opencl
 
 from app.automation.process import run_process
@@ -88,6 +89,32 @@ def windows_arm() -> bool:
         return False
     from app.frames.provision import native_arch
     return native_arch() == "arm64"
+
+
+def pack_missing(test_id: str, run: Callable = subprocess.run) -> bool:
+    """Windows ARM: Geekbench lists no card for OpenCL or for Vulkan, and Microsoft's compatibility pack is not here."""
+    if not windows_arm() or compat_pack.present():
+        return False
+    major = MAJORS.get(test_id, MAJOR)
+    exe = program_path(major=major)
+    return bool(exe) and any(lists_none(exe, api, run) for api in ("OpenCL", "Vulkan"))
+
+
+_LISTS: dict = {}       # shortcut: asked once per app start; another graphics driver put in meanwhile needs a restart
+
+
+def lists_none(exe: str, api: str, run: Callable = subprocess.run) -> bool:
+    """Geekbench's own --gpu-list names no real card for this API. False when it did not answer."""
+    if exe not in _LISTS:
+        try:
+            done = run([exe, "--gpu-list"], capture_output=True, text=True, timeout=60,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except (OSError, subprocess.SubprocessError):
+            return False
+        if done.returncode != 0:
+            return False
+        _LISTS[exe] = parse_gpu_list(done.stdout or "")
+    return not [r for r in _LISTS[exe].get(api, []) if not software_gpu.software_renderer(r[2])]
 
 
 def warning_for(major: int) -> str:
@@ -356,6 +383,10 @@ class GeekbenchWorkload(Workload):
             return False, blocked
         if not self.exe:
             return False, f"Geekbench {self.major} is not installed (geekbench{self.major} not found)"
+        if (self.options[1:] in (["OpenCL"], ["Vulkan"]) and windows_arm() and not compat_pack.present()
+                and lists_none(self.exe, self.options[1], self._run)):
+            return False, (f"the graphics driver has no {self.options[1]}, and {compat_pack.NAME}, which brings it, is "
+                           "not installed: press Install")
         if self._opencl_linux and not self._opencl_present() and not self._opencl_plan().prefix:
             package = " and ".join(opencl.packages(_family()))
             if not package:
@@ -516,6 +547,8 @@ class GeekbenchWorkload(Workload):
         if ran:
             chosen = f" ({self._plan.why})" if self._plan and self._plan.why else ""
             parts.append(f"OpenCL driver: {ran}{chosen}")
+        if self.gpu and windows_arm() and compat_pack.present():
+            parts.append(f"{compat_pack.NAME} is on this PC: {self.options[1]} may run through Direct3D 12")
         url = RESULT_URL.findall(text)
         parts.append(f"Result online: {url[-1]}" if url else "Result online: no link printed")
         parts.append("uploaded to the Geekbench Browser (the free version always uploads; allowed by the owner)")
