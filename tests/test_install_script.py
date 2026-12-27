@@ -22,12 +22,26 @@ def test_an_old_system_gets_its_own_checked_python_in_the_apps_folder():
     """Owner 2026-12-27: a board that comes with Ubuntu 22.04 (Python 3.10) is tested as it is sold."""
     text = SCRIPT.read_text(encoding="utf-8")
     assert "sha256sum -c" in text and '"$dir/.python/' in text
-    assert len(re.findall(r"sum=[0-9a-f]{64} ;;", text)) == 2          # ARM and x86
+    assert len(re.findall(r"sum=[0-9a-f]{64} ;;", text)) == 1          # x86; ARM: the next test
     assert text.index("sha256sum -c") < text.index("tar -xzf") < text.index('"$python" -m venv --clear')
     ignored = (SCRIPT.parent / ".gitignore").read_text(encoding="utf-8")
     assert ".python/" in ignored
+
+
+def test_an_old_arm_system_gets_the_same_qt_with_every_file_checked():
+    """PyPI's last Qt for ARM with glibc under 2.39 is 6.8.0, which crashed in the tests: conda-forge's is used there."""
+    text = SCRIPT.read_text(encoding="utf-8")
+    assert text.index("micromamba\" | sha256sum -c") < text.index('chmod +x "$tmp/micromamba"')
+    lines = (SCRIPT.parent / "requirements-old-arm.txt").read_text(encoding="utf-8").splitlines()
+    files = lines[lines.index("@EXPLICIT") + 1:]
+    assert len(files) > 50
+    for line in files:
+        assert re.fullmatch(r"https://conda\.anaconda\.org/conda-forge/(linux-aarch64|noarch)/[^/#]+#sha256:[0-9a-f]{64}", line), line
     locked = (SCRIPT.parent / "requirements.txt").read_text(encoding="utf-8")
-    assert re.search(r"^pyside6==6\.8\.0\.2 ; python_full_version < '3\.12' and platform_machine == 'aarch64'", locked, re.M)
+    versions = re.findall(r"^pyside6==(\S+) ; (.+?) \\", locked, re.M)
+    assert len(versions) == 1                                          # one Qt for every system
+    assert "python_full_version >= '3.12' or platform_machine != 'aarch64'" in versions[0][1]
+    assert any(f"/pyside6-{versions[0][0]}-py311" in line for line in files)
 
 
 def test_shell_scripts_keep_lf_endings():
