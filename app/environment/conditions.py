@@ -97,6 +97,13 @@ def battery_item(read=None) -> Optional[dict]:
     return _item("Power", "plugged in", True)
 
 
+def battery_is_the_test(items: list) -> list:
+    """Idle power measures the battery's drain: "on battery" is what it needs, not a thing to fix (owner 2026-12-27,
+    StarLite s17: "plug the charger in", after which it could not measure)."""
+    return [{**i, "ok": True, "advice": ""} if i.get("name") == "Power" and str(i.get("value")).startswith("on battery")
+            else i for i in items]
+
+
 def windows_plan_item(run=None) -> Optional[dict]:
     try:
         if run is None:

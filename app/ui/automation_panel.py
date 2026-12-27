@@ -665,6 +665,8 @@ class AutomationPanel(QGroupBox):
                 from app.ui.tests_page import RestStopped, resting
                 try:
                     now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
+                    if workloads and all(wl.id == "idle_power" for wl in workloads):
+                        now["items"] = pc_now.battery_is_the_test(now["items"])
                 except RestStopped:               # Stop during the rest check: nothing is run
                     now, confirmed = None, False
                 except Exception:                 # a check that fails must never stop a run

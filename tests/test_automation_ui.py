@@ -379,6 +379,23 @@ def test_asked_before_the_rest_check_and_a_check_asks_again(qapp, tmp_path, monk
     assert check_dialog.phone_text(seen[0], 1).startswith("⚠ Background load: 5% CPU in use\n→ Close other programs")
 
 
+def test_idle_power_on_battery_is_not_asked_about_the_charger(qapp, tmp_path, monkeypatch):
+    """Owner 2026-12-27 (StarLite): the battery's drain is what it measures; any other test is asked as before."""
+    from app.environment import conditions
+    from app.ui import check_dialog
+    said = {"name": "Power", "value": "on battery (94%)", "ok": False, "advice": "plug the charger in"}
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: {"read_at": "t", "items": [said]})
+    panel, db = make_panel(tmp_path, [workload("idle_power", "print('SCORE=1')"),
+                                      workload("selftest_a", "print('SCORE=1')")])
+    asked = []
+    panel.ask_check = lambda items: asked.append(items) or check_dialog.CANCEL
+    panel.set_checked("idle_power")
+    assert panel.start_plan() is True and asked == []
+    finish(qapp, panel)
+    panel.set_checked("selftest_a")
+    assert panel.start_plan() is False and len(asked) == 1
+
+
 def test_the_password_comes_before_the_rest_check_and_ends_with_a_cancel(qapp, tmp_path, monkeypatch):
     """Owner 2026-12-25 (G2 Plus): the password window came after the 30 s rest check, with nobody at the PC."""
     from app.environment import conditions

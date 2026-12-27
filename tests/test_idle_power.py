@@ -206,6 +206,19 @@ def test_old_checks_are_one_value_per_session_each_system_apart():
     assert view.rest_checks(results, "cpu:x") == []
 
 
+def test_the_report_does_not_ask_for_the_charger_when_the_battery_is_measured():
+    """Owner 2026-12-27 (StarLite s17): "on battery: Check, plug the charger in" in a test of the battery's drain."""
+    from app.test_report import render_test_report
+    said = {"name": "Power", "value": "on battery (94%)", "ok": False, "advice": "plug the charger in: many laptops"}
+    export = _idle_export(1.0, 8)
+    export["manifest"]["conditions"] = {"items": [said]}
+    page = render_test_report(export)
+    assert "on battery (94%)" in page and "all 1 checks OK" in page and "plug the charger in" not in page
+    for r in export["runs"]:                                    # any other test: said as before
+        r["benchmark_type"] = "cpu"
+    assert "plug the charger in" in render_test_report(export)
+
+
 def _idle_export(load, threads):
     runs = []
     for i in range(4):
