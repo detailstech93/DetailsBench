@@ -112,7 +112,8 @@ def started_since(before: float) -> List[int]:
     found = []
     for child in psutil.Process().children():
         try:
-            if child.name().lower() == Path(sys.executable).name.lower() and child.create_time() >= before - 1:
+            # 2 s: Linux gives a start up to 1.01 s early (its boot time is in whole seconds)
+            if child.name().lower() == Path(sys.executable).name.lower() and child.create_time() >= before - 2:
                 found.append(child.pid)
         except psutil.Error:
             pass

@@ -268,3 +268,15 @@ def test_the_app_started_again_is_not_ended_by_the_old_window_closing(way, monke
             if child.poll() is None:
                 child.kill()
             child.wait(timeout=15)
+
+
+def test_the_new_app_is_known_when_linux_reads_its_start_early(monkeypatch):
+    """GitHub, 2026-12-27: Linux keeps its boot time in whole seconds, so a program's start is read up to 1.01 s early
+    (measured in WSL: early by the boot time's fraction of a second)."""
+    import psutil
+
+    def child(pid, started):
+        return SimpleNamespace(pid=pid, name=lambda: Path(sys.executable).name, create_time=lambda: started)
+    monkeypatch.setattr(psutil, "Process", lambda: SimpleNamespace(
+        children=lambda: [child(1, 97.4), child(2, 98.98)]))
+    assert elevation.started_since(100.0) == [2]
