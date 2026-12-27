@@ -30,12 +30,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import List, Optional, Tuple
 
-# AMD's supported list (rocm.docs.amd.com system requirements, ROCm 7.14, read 2026-12-15) by gfx target, plus
-# gfx1151 (Ryzen AI Max, "ROCm on Radeon and Ryzen"). Look at it at each release.
-# 2026-12-27: the list for ROCm 10.2 adds gfx1102, gfx1103, gfx1150, gfx1152 and gfx1153. Not added here: the app
-# installs the distribution's ROCm (Ubuntu 26.04: 7.1.0), and nothing says that one covers them.
-ROCM_OK = {"gfx950", "gfx942", "gfx90a", "gfx908", "gfx1201", "gfx1200", "gfx1101", "gfx1100", "gfx1030",
-           "gfx1151"}
+# AMD's supported cards by gfx target, with the first ROCm version whose list, as read, has them (rocm.docs.amd.com:
+# compatibility matrix 7.1.0; "ROCm on Radeon and Ryzen" 7.2.1; matrix 10.2.0, read 2026-12-27). Look at it at each
+# release. The distributions carry their own version (Ubuntu 26.04 7.1.0, Fedora 45 7.2.2), so it is read here.
+ROCM_OK = {**dict.fromkeys(("gfx950", "gfx942", "gfx90a", "gfx908", "gfx1201", "gfx1200", "gfx1101", "gfx1100",
+                            "gfx1030"), (0,)),
+           **dict.fromkeys(("gfx1150", "gfx1151"), (7, 2, 1)),
+           **dict.fromkeys(("gfx1102", "gfx1103", "gfx1152", "gfx1153"), (10, 2))}
 KFD_NODES = "/sys/class/kfd/kfd/topology/nodes"
 DRM = "/sys/class/drm"
 ICD_DIRS = ("/etc/OpenCL/vendors", "/usr/share/OpenCL/vendors")
@@ -139,6 +140,30 @@ def _nvidia_here(family: Optional[str]) -> tuple:
     return tuple(nvidia_packages(family, nvidia_version()))
 
 
+def rocm_version(family: Optional[str], ask=_ask) -> tuple:
+    """The version of the distribution's ROCm OpenCL, installed or offered: (7, 1, 0); () when it cannot be read.
+    shortcut: AMD's own repository beside the distribution's is not looked at; Advanced can still choose ROCm."""
+    name = ROCM_PACKAGES.get(family or "", ("",))[0]
+    asks = {"debian": (["apt-cache", "policy", name],),
+            "arch": (["pacman", "-Q", name], ["pacman", "-Si", name]),
+            "fedora": (["rpm", "-q", "--qf", "Version: %{version}", name],
+                       ["dnf", "-q", "-C", "repoquery", "--qf", "Version: %{version}", name])}
+    found = {"debian": r"^\s*(?:Installed|Candidate): (?:\d+:)?(\d+(?:\.\d+)+)",
+             "arch": rf"^(?:{re.escape(name)}|Version\s*:) (?:\d+:)?(\d+(?:\.\d+)+)",
+             "fedora": r"^Version: (\d+(?:\.\d+)+)"}
+    for command in asks.get(family or "", ()):
+        m = re.search(found[family], ask(command), re.M)
+        if m:
+            return tuple(int(n) for n in m.group(1).split("."))
+    return ()
+
+
+@lru_cache(maxsize=None)
+def _rocm_here() -> tuple:
+    from app.install.plans import this_host
+    return rocm_version(this_host().family)
+
+
 def _chosen_for_amd() -> str:
     from app.paths import get_data_dir, load_settings
     return decide(load_settings(get_data_dir())[0], amd_targets())[0]
@@ -163,7 +188,7 @@ def packages(family: Optional[str], maker=None, boxed: Optional[bool] = None, ha
     return [p for p in own.get(family, ()) if family != "debian" or has(p)] or mesa
 
 
-def decide(settings: dict, targets: List[str]) -> Tuple[str, str]:
+def decide(settings: dict, targets: List[str], version=_rocm_here) -> Tuple[str, str]:
     """("rocm" | "rusticl" | "system", why) for these AMD cards."""
     if not targets:
         return "system", ""
@@ -177,6 +202,12 @@ def decide(settings: dict, targets: List[str]) -> Tuple[str, str]:
     unlisted = [t for t in targets if t not in ROCM_OK]
     if unlisted:
         return "rusticl", f"{', '.join(unlisted)} is not on AMD's ROCm supported list"
+    first = max(ROCM_OK[t] for t in targets)
+    if first > (0,) and version() < first:
+        needs = ", ".join(t for t in targets if ROCM_OK[t] == first)
+        has = ".".join(map(str, version()))
+        return "rusticl", (f"AMD lists {needs} from ROCm {'.'.join(map(str, first))}; this system has "
+                           f"{has or 'a version the app could not read'}")
     return "rocm", "on AMD's ROCm supported list"
 
 

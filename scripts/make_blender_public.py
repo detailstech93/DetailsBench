@@ -78,7 +78,9 @@ def groups(lines, version=BLENDER_VERSION):
 
 def download(path):
     part = path.with_name(path.name + ".part")
-    with urllib.request.urlopen(URL, timeout=60) as answer, part.open("wb") as out:
+    # the site answers 403 to Python's own client name (2026-12-27); this script says what it is
+    ask = urllib.request.Request(URL, headers={"User-Agent": "DetailsBench"})
+    with urllib.request.urlopen(ask, timeout=60) as answer, part.open("wb") as out:
         shutil.copyfileobj(answer, out)
         size = answer.headers.get("Content-Length")
     if size and int(size) != part.stat().st_size:

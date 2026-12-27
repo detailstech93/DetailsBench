@@ -159,3 +159,25 @@ def test_a_test_that_hung_the_card_on_rusticl_is_not_run_there_again(tmp_path):
     assert "hung this graphics card (gfx1013) here on 2026-12-15, Mesa Rusticl" in why
     assert opencl.test_hung("geekbench7_gpu_opencl", settings, ["gfx1100"]) is None
     assert opencl.test_hung("geekbench6_gpu_opencl", settings, ["gfx1013"]) is None
+
+
+def test_a_newer_card_gets_rocm_only_from_the_version_whose_list_has_it():
+    """Ubuntu 26.04 installs ROCm 7.1.0; AMD lists gfx1151 from 7.2.1 and gfx1103 from 10.2 (2026-12-27)."""
+    assert opencl.decide({}, ["gfx1103"], lambda: (7, 1, 0)) == (
+        "rusticl", "AMD lists gfx1103 from ROCm 10.2; this system has 7.1.0")
+    assert opencl.decide({}, ["gfx1151"], lambda: (7, 1, 0))[0] == "rusticl"
+    assert opencl.decide({}, ["gfx1151"], lambda: (7, 2, 2))[0] == "rocm"
+    assert opencl.decide({}, ["gfx1103"], lambda: (10, 2, 0))[0] == "rocm"
+    assert "could not read" in opencl.decide({}, ["gfx1100", "gfx1103"], lambda: ())[1]
+    assert opencl.decide({}, ["gfx1100"], lambda: 1 / 0)[0] == "rocm"       # listed in every version: nothing is asked
+
+
+def test_rocm_version_is_read_from_each_family():
+    apt = "rocm-opencl-icd:\n  Installed: (none)\n  Candidate: 7.1.0-0ubuntu2\n  Version table:\n"
+    assert opencl.rocm_version("debian", lambda c: apt) == (7, 1, 0)
+    assert opencl.rocm_version("fedora", lambda c: "Version: 7.2.2" if c[0] == "dnf" else
+                               "package rocm-opencl is not installed") == (7, 2, 2)
+    assert opencl.rocm_version("arch", lambda c: "rocm-opencl-runtime 7.2.0-1\n" if c[1] == "-Q" else "") == (7, 2, 0)
+    assert opencl.rocm_version("arch", lambda c: "Name            : x\nVersion         : 10.2.0-1\n"
+                               if c[1] == "-Si" else "") == (10, 2, 0)
+    assert opencl.rocm_version("suse", lambda c: 1 / 0) == () == opencl.rocm_version("debian", lambda c: "")
