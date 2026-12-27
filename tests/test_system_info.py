@@ -30,3 +30,34 @@ def test_processor_name_without_powershell_comes_from_cpuinfo(monkeypatch, caplo
     monkeypatch.setattr(si.subprocess, "run", no_powershell)
     monkeypatch.setattr(si, "_read", lambda p: "model name\t: AMD Ryzen 9 9950X\n" if p == "/proc/cpuinfo" else "")
     assert si.get_cpu_brand() == "AMD Ryzen 9 9950X" and "failed" not in caplog.text
+
+
+def _asked(monkeypatch, stdout, code=0):
+    from types import SimpleNamespace
+    from app import system_info as si
+    asked = []
+
+    def run(command, **k):
+        asked.append(" ".join(command))
+        return SimpleNamespace(returncode=code, stdout=stdout if "Win32_Processor" in asked[-1] else "", stderr="")
+    monkeypatch.setattr(si.subprocess, "run", run)
+    monkeypatch.setattr(si, "get_gpu_names", lambda: ["GPU"])
+    return si, asked
+
+
+def test_windows_summary_asks_for_the_processor_once_and_never_for_its_load(monkeypatch):
+    """The whole Win32_Processor measures the load (1 s): asked four times, the window came 5 s late."""
+    si, asked = _asked(monkeypatch, "Intel(R) Core(TM) Ultra 9 275HX|24|24\n")
+    info = si.get_system_summary("win32")
+    assert (info["cpu_brand"], info["cpu_model"], info["core_count"], info["thread_count"]) == (
+        "Intel(R) Core(TM) Ultra 9 275HX", "Intel(R) Core(TM) Ultra 9 275HX", 24, 24)
+    cpu = [c for c in asked if "Win32_Processor" in c]
+    assert len(cpu) == 1 and "-Property Name,NumberOfCores,NumberOfLogicalProcessors" in cpu[0]
+
+
+def test_windows_summary_without_an_answer_keeps_the_fallbacks(monkeypatch):
+    si, _ = _asked(monkeypatch, "", code=1)
+    monkeypatch.setattr(si.platform, "processor", lambda: "Intel64 Family 6")
+    monkeypatch.setattr(si.os, "cpu_count", lambda: 8)
+    info = si.get_system_summary("win32")
+    assert (info["cpu_brand"], info["core_count"], info["thread_count"]) == ("Intel64 Family 6", 8, 8)

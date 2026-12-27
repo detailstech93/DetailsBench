@@ -37,6 +37,9 @@ if len(sys.argv) > 1 and sys.argv[1] == "--askpass":
 
 def main():
     """Main entry point."""
+    import logging
+    import time
+    began = time.monotonic()
     from app.quiet_children import hide_console_windows
     hide_console_windows()          # no black windows from the scan's commands (app/quiet_children.py)
     from app.system_certs import use_system_certificates
@@ -84,12 +87,11 @@ def main():
         window = MainWindow(db, system_info)
         errors.append(window.error_seen.emit)       # queued to the window's thread, from any thread
         window.show()           # on every system (it was Windows only: Linux ran with no window)
+        logging.getLogger("app").info("Window shown %.1f s after the start", time.monotonic() - began)
         from PySide6.QtCore import QTimer
         QTimer.singleShot(8000, window.update_flow.at_start)   # a newer version? (at most once a day, can be off)
 
         qt_app.exec()
-        import logging
-        import time
         left = time.monotonic()         # what still runs after the window (threads, helpers): its time in the log
         import atexit
         atexit.register(lambda: logging.getLogger("app").info("Closing: Python ended %.1f s after the window",

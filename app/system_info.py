@@ -1,5 +1,6 @@
 """System information gathering module."""
 
+import os
 import subprocess
 import platform
 import re
@@ -13,138 +14,41 @@ logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
 
 
-def get_cpu_brand() -> Optional[str]:
-    """Get CPU brand/model from Windows System Information or WMI."""
+def get_processor() -> Optional[Tuple[str, Optional[int], Optional[int]]]:
+    """(name, cores, threads) of the processor on Windows, or None.
+
+    Only these fields are asked for: the whole Win32_Processor also measures the load, which takes a second each
+    time, and four such questions held the window back 5 s at every start (measured 2026-12-27)."""
+    result = subprocess.run(
+        ['powershell', '-NoProfile', '-Command',
+         'Get-CimInstance Win32_Processor -Property Name,NumberOfCores,NumberOfLogicalProcessors | '
+         'ForEach-Object { $_.Name + "|" + $_.NumberOfCores + "|" + $_.NumberOfLogicalProcessors }'],
+        capture_output=True, text=True, timeout=10
+    )
+    for line in result.stdout.splitlines() if result.returncode == 0 else []:
+        name, *counts = [part.strip() for part in line.split("|")]
+        if name and len(counts) == 2:
+            cores, threads = (int(c) if c.isdigit() else None for c in counts)
+            return name, cores, threads
+    return None
+
+
+def _processor_or_fallback() -> Tuple[Optional[str], Optional[int], Optional[int]]:
+    found = None
     try:
-        # Try PowerShell command for accurate info
-        result = subprocess.run(
-            ['powershell', '-Command', '(Get-WmiObject -Class Win32_Processor).Name'],
-            capture_output=True, text=True, timeout=10
-        )
-        
-        if result.returncode == 0:
-            output = result.stdout.strip()
-            # Parse PowerShell output - look for actual values after property name
-            lines = output.split('\n')
-            for line in lines:
-                line = line.strip()
-                # Skip empty lines and headers
-                if not line or line.startswith('Name'):
-                    continue
-                # Look for actual CPU model strings (typically longer than 5 chars)
-                if len(line) > 5 and not line.startswith('@{'):
-                    return line
-        
+        found = get_processor()
     except FileNotFoundError:               # no PowerShell (Linux): the processor's name is in /proc/cpuinfo
         name = parse_cpuinfo_model(_read("/proc/cpuinfo"))
-        if name:
-            return name
+        found = (name, None, None) if name else None
     except Exception as e:
-        logger.warning(f"PowerShell CPU brand detection failed: {e}")
-
-    # Fallback to platform module for basic info
-    try:
-        processor = platform.processor()
-        if processor and processor != 'unknown':
-            return processor
-    except Exception as e:
-        logger.warning(f"Platform CPU detection failed: {e}")
-    
-    return None
+        logger.warning(f"PowerShell CPU detection failed: {e}")
+    name, cores, threads = found or (None, None, None)
+    return name or platform.processor() or None, cores or os.cpu_count(), threads or os.cpu_count()
 
 
-def get_cpu_model() -> Optional[str]:
-    """Get detailed CPU model information."""
-    try:
-        result = subprocess.run(
-            ['powershell', '-Command', '(Get-WmiObject -Class Win32_Processor).Name'],
-            capture_output=True, text=True, timeout=10
-        )
-        
-        if result.returncode == 0:
-            output = result.stdout.strip()
-            for line in output.split('\n'):
-                line = line.strip()
-                # Skip headers and empty lines
-                if line and not line.startswith('Name') and len(line) > 5:
-                    return line
-        
-    except Exception as e:
-        logger.warning(f"PowerShell CPU model detection failed: {e}")
-    
-    return get_cpu_brand()
-
-
-def get_core_count() -> Optional[int]:
-    """Get number of physical cores."""
-    try:
-        result = subprocess.run(
-            ['powershell', '-Command', '(Get-WmiObject -Class Win32_Processor).NumberOfCores'],
-            capture_output=True, text=True, timeout=10
-        )
-        
-        if result.returncode == 0 and result.stdout.strip():
-            output = result.stdout.strip()
-            # Parse the numeric value from output
-            lines = output.split('\n')
-            for line in lines:
-                line = line.strip()
-                # Skip headers and empty lines
-                if not line or line.startswith('NumberOfCores'):
-                    continue
-                # Try to extract numeric value
-                try:
-                    return int(float(line))  # Handle both int and float strings
-                except ValueError:
-                    continue
-    
-    except Exception as e:
-        logger.warning(f"PowerShell core count detection failed: {e}")
-    
-    # Fallback to platform module
-    try:
-        import multiprocessing
-        return multiprocessing.cpu_count()
-    except Exception as e:
-        logger.warning(f"Multiprocessing core count fallback failed: {e}")
-    
-    return None
-
-
-def get_thread_count() -> Optional[int]:
-    """Get number of threads."""
-    try:
-        result = subprocess.run(
-            ['powershell', '-Command', '(Get-WmiObject -Class Win32_Processor).NumberOfLogicalProcessors'],
-            capture_output=True, text=True, timeout=10
-        )
-        
-        if result.returncode == 0 and result.stdout.strip():
-            output = result.stdout.strip()
-            # Parse the numeric value from output
-            lines = output.split('\n')
-            for line in lines:
-                line = line.strip()
-                # Skip headers and empty lines
-                if not line or line.startswith('NumberOfLogicalProcessors'):
-                    continue
-                # Try to extract numeric value
-                try:
-                    return int(float(line))  # Handle both int and float strings
-                except ValueError:
-                    continue
-    
-    except Exception as e:
-        logger.warning(f"PowerShell thread count detection failed: {e}")
-    
-    # Fallback to platform module
-    try:
-        import multiprocessing
-        return multiprocessing.cpu_count()  # This returns logical cores
-    except Exception as e:
-        logger.warning(f"Multiprocessing thread count fallback failed: {e}")
-    
-    return None
+def get_cpu_brand() -> Optional[str]:
+    """The processor's name."""
+    return _processor_or_fallback()[0]
 
 
 def get_ram_size() -> Optional[Tuple[int, str]]:
@@ -369,7 +273,6 @@ def _linux_gpus(run=subprocess.run, soc=_soc_gpus) -> List[str]:
 def linux_summary(read=_read, run=subprocess.run) -> dict:
     """The same summary on Linux (no PowerShell there): /proc/cpuinfo, psutil, nvidia-smi / lspci, os-release."""
     from app.environment.linux_parsers import is_wsl, parse_os_release
-    import os
     try:
         import psutil
         cores, threads = psutil.cpu_count(logical=False), psutil.cpu_count()
@@ -391,11 +294,12 @@ def get_system_summary(platform: Optional[str] = None) -> dict:
     if (platform or sys.platform).startswith("linux"):
         return linux_summary()
     ram_info = get_ram_size()
+    cpu, cores, threads = _processor_or_fallback()
     return {
-        'cpu_brand': get_cpu_brand(),
-        'cpu_model': get_cpu_model(),
-        'core_count': get_core_count(),
-        'thread_count': get_thread_count(),
+        'cpu_brand': cpu,
+        'cpu_model': cpu,
+        'core_count': cores,
+        'thread_count': threads,
         'ram_size_gb': ram_info[0] if ram_info else None,
         # All physical GPUs (integrated + discrete); the single-name lookup is the fallback
         'gpu_name': ", ".join(get_gpu_names() or []) or get_gpu_name(),
