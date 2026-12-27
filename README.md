@@ -62,7 +62,8 @@ different computers can be compared, and each session ends with an HTML report.
 | GPU | Blender (GPU), V-Ray (GPU and RTX), PassMark 2D and 3D, Geekbench 6 and 7 (OpenCL, Vulkan; 7 also CUDA), GravityMark (Vulkan, OpenGL, Direct3D 12), vkmark, glmark2 |
 | Games | Built-in benchmarks of Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2, Shadow of the Tomb Raider, measured whole with the game's own number next to the app's; other Steam games with frame capture |
 | Storage | DiskSpd (Windows), fio |
-| AI | MLPerf Client (Phi-4 mini, Llama 3.1 8B, Phi-4 reasoning, Qwen3 8B), llama-benchy with LM Studio (Qwen3.5 4B, Gemma 4 12B, Qwen3.8 27B, plus any model you add) |
+| AI | MLPerf Client (Phi-4 mini, Llama 3.1 8B, Phi-4 reasoning, Qwen3 8B), llama-benchy with LM Studio (Qwen3.5 4B, Gemma 4 12B, Qwen3.8 27B, plus any model you add), Geekbench AI (CPU, DirectML, Intel GPU and NPU) |
+| Power | Idle power (the whole PC at rest, from a smart plug in Home Assistant or the battery's drain) |
 | Web | Speedometer 3.1, JetStream 3.0 |
 | Stress | CPU, GPU, CPU + GPU, memory (RAM), drive (write, read, check), whole system |
 
@@ -189,6 +190,8 @@ must stay under the same license, with its source. The benchmark programs the ap
 - **التحكم عن بُعد**: مفتاح تشغيل وإيقاف في شاشة الاختبارات. عند تشغيله، يفتح الهاتف أو أي حاسوب آخر على الشبكة
   المحلية نفسها العنوان الذي يعرضه التطبيق، ويكتب الرمز المؤقت، فيرى جميع الاختبارات ويشغّلها، ويتابع كل اختبار
   وكل جولة مع نتائجها والوقت المتبقي، ويوقفها ويقرأ التقرير مباشرة. هذا الوضع متوقف افتراضيًا، ولا يستخدم الإنترنت.
+- **إشعارات الهاتف**: إشعار عند فشل اختبار وعند انتهاء التشغيل، عبر تطبيق Home Assistant أو ntfy. متوقفة
+  افتراضيًا (Advanced).
 - **مجلد التقارير**: يسألك التطبيق مرة واحدة في المرة الأولى عن مكان حفظ التقارير، ثم تُحفظ جميعها فيه.
 - **المستشعرات**: درجات الحرارة، والترددات، والطاقة أثناء التشغيل، إذا كانت القطع توفّرها.
 - **اختبارات الإجهاد**: المعالج، وبطاقة الرسوميات، والاثنان معًا، والذاكرة، والقرص، والجهاز كاملًا، مع الثبات
@@ -206,7 +209,8 @@ must stay under the same license, with its source. The benchmark programs the ap
 | بطاقة الرسوميات | Blender (GPU)، و V-Ray (GPU و RTX)، و PassMark 2D و 3D، و Geekbench 6 و 7 (OpenCL و Vulkan، و CUDA في الإصدار 7)، و GravityMark (Vulkan و OpenGL و Direct3D 12)، و vkmark، و glmark2 |
 | الألعاب | الاختبار المدمج في Borderlands 3 و Cyberpunk 2077 و Far Cry 6 و Red Dead Redemption 2 و Shadow of the Tomb Raider، يُقاس كاملًا مع رقم اللعبة نفسها بجانب رقم التطبيق؛ وبقية ألعاب Steam مع التقاط الإطارات |
 | التخزين | DiskSpd (ويندوز)، و fio |
-| الذكاء الاصطناعي | MLPerf Client (Phi-4 mini، و Llama 3.1 8B، و Phi-4 reasoning، و Qwen3 8B)، و llama-benchy مع LM Studio (Qwen3.5 4B، و Gemma 4 12B، و Qwen3.8 27B، وأي نموذج تضيفه) |
+| الذكاء الاصطناعي | MLPerf Client (Phi-4 mini، و Llama 3.1 8B، و Phi-4 reasoning، و Qwen3 8B)، و llama-benchy مع LM Studio (Qwen3.5 4B، و Gemma 4 12B، و Qwen3.8 27B، وأي نموذج تضيفه)، و Geekbench AI (المعالج، و DirectML، ورسوميات Intel ووحدة NPU منها) |
+| الطاقة | استهلاك الخمول Idle power (الجهاز كاملًا دون حمل، من مقبس ذكي في Home Assistant أو من تفريغ البطارية) |
 | الويب | Speedometer 3.1، و JetStream 3.0 |
 | اختبارات الإجهاد | المعالج، وبطاقة الرسوميات، والاثنان معًا، والذاكرة (RAM)، والقرص (كتابة وقراءة وتحقق)، والجهاز كاملًا |
 

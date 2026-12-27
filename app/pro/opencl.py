@@ -31,7 +31,9 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 # AMD's supported list (rocm.docs.amd.com system requirements, ROCm 7.14, read 2026-12-15) by gfx target, plus
-# gfx1151 (Ryzen AI Max, "ROCm on Radeon and Ryzen"). Update at each release.
+# gfx1151 (Ryzen AI Max, "ROCm on Radeon and Ryzen"). Look at it at each release.
+# 2026-12-27: the list for ROCm 10.2 adds gfx1102, gfx1103, gfx1150, gfx1152 and gfx1153. Not added here: the app
+# installs the distribution's ROCm (Ubuntu 26.04: 7.1.0), and nothing says that one covers them.
 ROCM_OK = {"gfx950", "gfx942", "gfx90a", "gfx908", "gfx1201", "gfx1200", "gfx1101", "gfx1100", "gfx1030",
            "gfx1151"}
 KFD_NODES = "/sys/class/kfd/kfd/topology/nodes"
