@@ -87,8 +87,8 @@ Include mocked tests for:
 
 ## Environment & Compatibility
 
-- **Python 3.10 compatibility**: All code must run on Python 3.10. Do not use features
-  introduced after 3.10 without a compatibility shim.
+- **Python 3.11 compatibility**: All code must run on Python 3.11. Do not use features
+  introduced after 3.11 without a compatibility shim.
 - **Never read `.venv` or `venv`**: Do not inspect, modify, list, or execute anything
   inside `.venv/` or `venv/`. The virtual environment is managed externally. Running the
   venv interpreter (`python` from within the venv) is allowed.
@@ -162,7 +162,7 @@ Include mocked tests for:
 - Default queries exclude `is_test` rows (`WHERE is_test = 0`).
 - Channel-boundary tests feed fake registry/filesystem data into real channel functions (clearly labeled as mocks).
 - Web benchmark URL verification (`scripts/verify_web_urls.py`) uses real network calls and is NOT part of the pytest suite.
-- Test-only packages belong in `requirements-dev.txt`; runtime packages in `requirements.txt`.
+- Test-only packages belong in `requirements-dev.in`; runtime packages in `requirements.in`. The two `.txt` lists are made from them (see `requirements.in`).
 
 ## GUI Rule (General)
 

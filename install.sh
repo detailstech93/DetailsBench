@@ -90,15 +90,15 @@ main() {
                 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
                 libxcb-keysyms1 libxcb-render-util0 ;;
         *)
-            echo "Unknown distribution: install git, Python 3.10+ (with venv and pip) and the Qt 6 xcb libraries"
+            echo "Unknown distribution: install git, Python 3.11+ (with venv and pip) and the Qt 6 xcb libraries"
             echo "yourself, then run this again. Going on with what is there."
             ;;
     esac
 
     command -v git >/dev/null || fail "git is missing."
     command -v python3 >/dev/null || fail "python3 is missing."
-    python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)' \
-        || fail "Python 3.10 or newer is needed; this one is $(python3 -V 2>&1)."
+    python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)' \
+        || fail "Python 3.11 or newer is needed; this one is $(python3 -V 2>&1)."
 
     # ---- 2. the app ---------------------------------------------------------------------------------------------
     if [ -d "$dir/.git" ]; then

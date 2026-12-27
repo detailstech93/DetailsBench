@@ -1,0 +1,13 @@
+# What DetailsBench itself needs. requirements.txt is made from this file: exact versions of everything, each with its
+# SHA-256, for every system and Python 3.11+. pip refuses a file that differs.
+# To renew both lists (uv from PyPI; a date two weeks back leaves out files too new to be trusted):
+#   uv pip compile requirements.in --universal --python-version 3.11 --exclude-newer <date> --generate-hashes --no-header -o requirements.txt
+#   uv pip compile requirements.in requirements-dev.in -c requirements.txt --universal --python-version 3.11 --exclude-newer <date> --generate-hashes --no-header -o requirements-dev.txt
+#   python scripts/check_libraries.py       (known vulnerabilities; also before every release)
+PySide6>=6.5.0
+pefile>=2024.8.26
+psutil>=5.9.0
+numpy>=1.24
+wgpu==0.31.0
+truststore>=0.10.5     # HTTPS checks certificates with the system's store (app/system_certs.py)
+llama-benchy==0.4.0     # AI tests through LM Studio (app/ai/llama_benchy.py)

@@ -28,7 +28,7 @@ function Install-DetailsBench {
         $env:Path = [Environment]::GetEnvironmentVariable("Path", "Machine") + ";" +
                     [Environment]::GetEnvironmentVariable("Path", "User")
     }
-    function Find-Python {     # a real Python 3.10+, never the Microsoft Store stub in WindowsApps
+    function Find-Python {     # a real Python 3.11+, never the Microsoft Store stub in WindowsApps
         $candidates = @()
         if (Get-Command py -ErrorAction SilentlyContinue) {
             try { $candidates += (& py -3 -c "import sys; print(sys.executable)" 2>$null) } catch {}
@@ -40,7 +40,7 @@ function Install-DetailsBench {
                        ForEach-Object { $_.FullName }
         foreach ($exe in $candidates) {
             if (-not $exe -or -not (Test-Path $exe)) { continue }
-            & $exe -c "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)" 2>$null
+            & $exe -c "import sys; sys.exit(0 if sys.version_info >= (3, 11) else 1)" 2>$null
             if ($LASTEXITCODE -eq 0) { return $exe }
         }
         return $null
@@ -131,8 +131,13 @@ function Install-DetailsBench {
     # ---- 3. Python environment ----------------------------------------------------------------------------------
     Say "Installing the Python libraries (in $dir\.venv, nothing system-wide)"
     $venv = Join-Path $dir ".venv\Scripts\python.exe"
-    if (-not (Test-Path $venv)) {
-        & $python -m venv (Join-Path $dir ".venv")
+    $old = $false     # made with a Python older than the libraries need: made anew (it holds only those libraries)
+    if (Test-Path $venv) {
+        & $venv -c "import sys; sys.exit(3 if sys.version_info < (3, 11) else 0)" 2>$null
+        $old = $LASTEXITCODE -eq 3
+    }
+    if ($old -or -not (Test-Path $venv)) {
+        & $python -m venv --clear (Join-Path $dir ".venv")
         if ($LASTEXITCODE -ne 0) { Fail "could not make the Python environment." }
     }
     & $venv -m pip install --upgrade pip

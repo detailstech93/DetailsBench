@@ -6,24 +6,35 @@ on:
   pull_request:
     branches: [master]
 
+permissions:
+  contents: read
+
 jobs:
   tests:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
+        include:          # the versions users have; 3.11 is the oldest the libraries take
+          - {os: windows-latest, python: "3.12"}      # install.ps1 installs this one
+          - {os: windows-latest, python: "3.14"}
+          - {os: windows-11-arm, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.11"}
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.14"}
+          - {os: ubuntu-latest, python: "3.15"}       # Fedora 45
+          - {os: ubuntu-24.04-arm, python: "3.13"}    # Raspberry Pi
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
       QT_QPA_PLATFORM: offscreen
       PYTHONUNBUFFERED: "1"
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065  # v5.6.0
         with:
-          python-version: "3.10"
+          python-version: ${{ matrix.python }}
       - name: Qt system libraries
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libegl1 libxkbcommon0 libgl1
-      - run: pip install -r requirements-dev.txt
+      - run: 'pip install --only-binary :all: -r requirements-dev.txt'     # ready files only, nothing built here
       - run: python -X faulthandler -m pytest -v -p no:cacheprovider --capture=sys

@@ -6,7 +6,7 @@ Nothing is installed: copy the folder anywhere (a portable SSD too) and run the 
 
 ## Build
 
-PyInstaller 6.16 refuses pefile 2024.8.26, the version in `requirements.txt`, so the build uses its own
+PyInstaller 6.16 refuses pefile 2024.8.26, the version in `requirements.in`, so the build uses its own
 environment and the app's `.venv` stays as it is:
 
 ```

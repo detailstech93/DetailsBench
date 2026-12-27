@@ -89,7 +89,7 @@ Also WSL2 on Windows 11. Not tried yet: other Linux distributions and separate A
 - Windows 10/11 (x64 or ARM64) or Linux (x64 or ARM64: Debian/Ubuntu, Fedora, Arch, openSUSE; the app has not
   been tested on every Linux distribution yet). On ARM64 fewer tests run: many benchmark programs have no ARM
   build (the Tests screen says which).
-- Python 3.10 or newer (the Windows and Linux installers below install it when it is missing).
+- Python 3.11 or newer (the Windows and Linux installers below install it when it is missing).
 
 ### Install and run
 
@@ -109,7 +109,7 @@ By hand (PowerShell):
 ```powershell
 git clone https://github.com/detailstech93/DetailsBench.git
 cd DetailsBench
-py -3.10 -m venv .venv
+py -3.12 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe scripts\main.py
 ```
@@ -238,7 +238,7 @@ must stay under the same license, with its source. The benchmark programs the ap
 - ويندوز 10 أو 11 (x64 أو ARM64)، أو لينكس (x64 أو ARM64: Debian/Ubuntu و Fedora و Arch و openSUSE؛ لم يُختبر
   التطبيق على جميع توزيعات لينكس بعد). على ARM64 تعمل اختبارات أقل، لأن كثيرًا من برامج الاختبار لا تملك إصدارًا
   لمعمارية ARM (تبيّن شاشة الاختبارات أيّها).
-- يتطلب Python 3.10 أو أحدث (تثبّته أدوات التثبيت أدناه إن لم يكن موجودًا).
+- يتطلب Python 3.11 أو أحدث (تثبّته أدوات التثبيت أدناه إن لم يكن موجودًا).
 
 ### التثبيت والتشغيل
 

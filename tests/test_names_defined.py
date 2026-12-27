@@ -6,7 +6,8 @@ import symtable
 from pathlib import Path
 
 APP = Path(__file__).resolve().parent.parent
-KNOWN = set(dir(builtins)) | {"__file__", "__path__", "__annotations__"}
+KNOWN = set(dir(builtins)) | {"__file__", "__path__", "__annotations__",
+                               "__conditional_annotations__"}      # the compiler's own, Python 3.14
 
 
 def missing(source: str, name: str = "x.py") -> list:
