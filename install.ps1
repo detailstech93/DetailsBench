@@ -86,7 +86,9 @@ function Install-DetailsBench {
         }
         if (-not $python) {
             Say "Installing Python 3.12"
-            winget install --id Python.Python.3.12 --scope user @common
+            # without the shared "py" launcher: an older Python for all users on the PC made its update ask for an
+            # administrator, and the install waited there with no word (2026-12-27); nothing here needs it
+            winget install --id Python.Python.3.12 --scope user --custom "Include_launcher=0 InstallLauncherAllUsers=0" @common
             Refresh-Path
             $python = Find-Python
             if (-not $python) { Fail "Python did not install (see winget's message above)." }
