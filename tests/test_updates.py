@@ -198,3 +198,29 @@ def test_beta_versions_are_on_by_default_and_the_check_at_start_includes_them(qa
     tab.beta.setChecked(False)                       # unticked: remembered, the default no longer applies
     _, _, tab2 = _flow(tmp_path, updater.Check(None, "x"))
     assert not tab2.beta.isChecked()
+
+
+def test_opening_the_updates_screen_checks_again(qapp, tmp_path):
+    """Olares, 2026-12-27: the app was open since 15:17, a version came out at 18:30, and Updates still showed the
+    answer of 15:17 with no Update button."""
+    from app.ui.update_ui import UpdateBar, UpdateFlow, UpdatesTab
+    answers = [updater.Check(message="newest")]
+    bar, tab = UpdateBar(), UpdatesTab()
+    flow = UpdateFlow(None, bar, tab, data_dir=tmp_path, check=lambda beta=False: answers[-1],
+                      update=lambda r, progress=None: updater.Outcome(True, "Updated."),
+                      ask=lambda *a: True, start_thread=lambda fn: fn(), relaunch=lambda: None)
+    flow.at_start()
+    assert tab.status.text() == "newest"
+    answers.append(updater.Check(release=updater.Release("9.9", "v9.9", "u"), message="9.9 is out"))
+    tab.show()
+    assert tab.status.text() == "9.9 is out" and not tab.update_btn.isHidden() and not bar.isHidden()
+    flow._on_updated(updater.Outcome(True, "Updated."))
+    tab.hide()
+    tab.show()
+    assert tab.status.text() == "Updated."          # not offered again before the restart
+    tab.hide()
+    tab.daily.setChecked(False)                     # turned off: opening the screen asks nothing
+    fresh = UpdatesTab()
+    UpdateFlow(None, UpdateBar(), fresh, data_dir=tmp_path, check=lambda beta=False: 1 / 0)
+    fresh.show()
+    assert fresh.status.text() == ""

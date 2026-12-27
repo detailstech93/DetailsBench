@@ -49,11 +49,18 @@ class UpdateBar(QFrame):
 
 
 class UpdatesTab(QWidget):
+    opened = Signal()           # the user opened this screen
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not event.spontaneous():         # not the window coming back from the taskbar
+            self.opened.emit()
+
     def __init__(self, parent=None):
         super().__init__(parent)
         box = QVBoxLayout(self)
         box.addWidget(QLabel(f"<b>DetailsBench {__version__}</b>"))
-        self.daily = QCheckBox("Check for a new version when the app opens")
+        self.daily = QCheckBox("Check for a new version when the app or this screen opens")
         self.beta = QCheckBox("Include beta versions")
         self.check_btn = QPushButton("Check now")
         self.update_btn = QPushButton("Update")
@@ -100,6 +107,7 @@ class UpdateFlow(QObject):
         tab.beta.setChecked(bool(settings.get(updater.BETA_KEY, updater.BETA_DEFAULT)))
         tab.daily.toggled.connect(lambda on: self._save(updater.CHECK_KEY, bool(on)))
         tab.beta.toggled.connect(lambda on: self._save(updater.BETA_KEY, bool(on)))
+        tab.opened.connect(self.at_start)       # an app left open showed the answer from its start (owner, 2026-12-27)
         tab.check_btn.clicked.connect(lambda: self.check(asked=True))
         tab.update_btn.clicked.connect(self.start_update)
         bar.update_btn.clicked.connect(self.start_update)
@@ -214,6 +222,7 @@ class UpdateFlow(QObject):
             self.warn(self.window, "Update", outcome.message)
             return
         self.bar.hide()
+        self.tab.blockSignals(True)     # no more "opened": the version just installed would be offered again
         if self.ask(self.window, "Update", outcome.message + "\n\nRestart now?"):
             self.relaunch()
 
