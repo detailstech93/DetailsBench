@@ -1,5 +1,7 @@
 """Owner 2026-12-12: each start, a picked library or reports folder that cannot be reached is said, with the fix."""
 
+from types import SimpleNamespace
+
 import pytest
 
 from app.paths import save_setting
@@ -43,10 +45,47 @@ def test_the_check_runs_away_from_the_window_and_says_it(tmp_path):
     save_setting(tmp_path, "library_folder", str(tmp_path / "share" / "Database"))
     window = QWidget()
     window.status_label = QLabel()
-    folder_check.check_later(window, tmp_path, start=lambda fn: fn())
+    window.frame_panel = SimpleNamespace(data_dir=tmp_path)
+    folder_check.check_later(window, start=lambda fn: fn())
     assert window._folder_box.isVisible() and not window._folder_box.isModal()
     assert "cannot be reached" in window.status_label.text()
-    window._folder_box.close()
+    box = window._folder_box
+    (tmp_path / "share" / "Database").mkdir(parents=True)
+    folder_check.check_later(window, start=lambda fn: fn())             # back: its window goes too
+    assert not box.isVisible() and window.folders_missing == []
+
+
+def test_a_missing_folder_reaches_the_phone_and_leaves_once_it_is_back(tmp_path, monkeypatch):
+    """Owner 2026-12-27 (G2 Plus): its reports share was gone after a restart; the PC said so, the phone did not."""
+    monkeypatch.setattr(folder_check, "_thread", lambda fn: fn())
+    window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path))
+    assert folder_check.for_phone(window, idle=True) == []               # not looked yet
+    save_setting(tmp_path, "reports_folder", str(tmp_path / "share" / "Reports"))
+    folder_check.look(window)
+    [said] = folder_check.for_phone(window, idle=True)
+    assert said["name"] == "Reports" and said["folder"].endswith("Reports") and "saved on the PC" in said["until"]
+    (tmp_path / "share").mkdir()
+    window._folder_looked -= folder_check.AGAIN
+    assert folder_check.for_phone(window, idle=False)                    # a run goes on: not looked for
+    folder_check.for_phone(window, idle=True)
+    assert folder_check.for_phone(window, idle=True) == []
+
+
+def test_every_run_looks_for_the_folders(monkeypatch):
+    from app.ui import run_tests
+
+    class Looked(Exception):
+        pass
+
+    def look(window):
+        raise Looked()
+    monkeypatch.setattr(folder_check, "look", look)
+    idle = SimpleNamespace(is_running=lambda: False)
+    window = SimpleNamespace(automation_panel=idle, frame_panel=idle)
+    with pytest.raises(Looked):
+        run_tests.launch(window, [], None)
+    with pytest.raises(Looked):
+        run_tests.start_other(window, None)
 
 
 def test_as_administrator_the_folders_network_drive_is_connected_again(monkeypatch):

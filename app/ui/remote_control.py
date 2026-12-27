@@ -648,6 +648,8 @@ class RemoteApi:
         out = self._state_core()
         out["battery"] = battery_line(self.window)
         out["kde_input"] = kde_line()
+        from app.ui import folder_check
+        out["folders"] = folder_check.for_phone(self.window, idle=not out["running"])
         return out
 
     def _state_core(self) -> dict:
@@ -807,6 +809,11 @@ class RemoteApi:
             return False, "That question is no longer on the PC's screen."
         logger.info("Windows question over the game: %s tapped on the phone page", choice)
         return True, f"{choice}: clicking it on the PC..."
+
+    def check_folders(self) -> str:
+        from app.ui import folder_check
+        folder_check.look(self.window)
+        return "Checking the folders..."
 
     def set_shutdown(self, on: bool) -> Tuple[bool, str]:
         def run():
@@ -1159,6 +1166,9 @@ class RemoteDialog(QDialog):
             reports_folder.choose(self.control.window)     # the first time: where all reports go
             ok, why = self.control.start(self.local_only.isChecked(), self.port.value())
             self.message.setText(why if not ok else "")
+            if ok:                      # now, while the owner is at the PC
+                from app.ui import folder_check
+                folder_check.check_later(self.control.window)
         self.refresh()
         return self.control.running()
 

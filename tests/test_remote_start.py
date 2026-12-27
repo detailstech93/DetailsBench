@@ -361,7 +361,10 @@ def test_answers_are_made_on_the_qt_thread(qapp):
     assert out == {"same": True, "error": True}
 
 
-def test_the_switch_window_shows_a_new_code(tmp_path, qapp):
+def test_the_switch_window_shows_a_new_code(tmp_path, qapp, monkeypatch):
+    from app.ui import folder_check
+    looked = []
+    monkeypatch.setattr(folder_check, "check_later", looked.append)     # its folders, while the owner is at the PC
     from app.ui.remote_control import RemoteControl, RemoteDialog
     window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path),
                              automation_panel=SimpleNamespace(output_root=str(tmp_path / "runs")),
@@ -380,7 +383,7 @@ def test_the_switch_window_shows_a_new_code(tmp_path, qapp):
     assert d.minimumHeight() >= needed.height() > 0 and d.minimumWidth() >= 500   # never squashed (Wayland)
     first = control.server.code
     assert not d.toggle() and d.code.text() == ""
-    assert d.toggle() and control.server.code != first
+    assert d.toggle() and control.server.code != first and looked == [window, window]
     control.stop()
     saved = json.loads((tmp_path / "settings.json").read_text(encoding="utf-8"))["remote_start"]
     assert set(saved) == {"port", "local_only", "phone"}            # the server's "on" is never stored
@@ -968,6 +971,15 @@ def test_a_windows_question_is_answered_from_the_page(served):
     assert seen == ["Allow", "Cancel"]
     page = call(base + "/")[2].decode()
     assert "showWindowsQuestion(s.windows_question)" in page and "/api/windows" in page
+
+
+def test_check_again_for_the_folders_from_the_page(served):
+    api, server, base = served
+    seen = []
+    api.check_folders = lambda: seen.append(1) or "Checking"
+    assert call(base + "/api/folders", None, {})[0] == 401 and not seen
+    assert call(base + "/api/folders", "ABCD2345", {})[0] == 200 and seen == [1]
+    assert "showFolders(s.folders || [])" in call(base + "/")[2].decode()
 
 
 def test_the_windows_question_reaches_the_page_and_only_its_buttons_answer_it():

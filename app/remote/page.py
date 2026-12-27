@@ -30,6 +30,8 @@ section { background:var(--card); border:1px solid var(--line); border-radius:10
 .hidden { display:none !important; }
 .shutdown { color:var(--stop); font-weight:600; font-size:1.1em; }
 .winq { border:2px solid var(--stop); border-radius:12px; padding:12px; margin:12px 0; }
+.folders { border:2px solid var(--amber); }
+.folders p { margin:0 0 10px; overflow-wrap:anywhere; }
 input[type=text], input[type=number], select { font:inherit; padding:8px; border:1px solid var(--line);
   border-radius:6px; background:var(--field); color:var(--text); width:100%; }
 button, .btn { font:inherit; padding:9px 14px; border-radius:6px; border:1px solid var(--line); background:var(--field);
@@ -146,6 +148,10 @@ input[type=checkbox] { accent-color:var(--amber); }
 </div>
 
 <div id="app" class="hidden">
+  <section id="folders" class="folders hidden">
+    <div id="foldersText"></div>
+    <button id="foldersAgain">Check again</button>
+  </section>
   <section>
     <h2>Now</h2>
     <div id="stateText" class="big">...</div>
@@ -890,6 +896,21 @@ function showWindowsQuestion(q) {
   try { navigator.vibrate && navigator.vibrate([400, 150, 400]); } catch (e) {}
 }
 
+function showFolders(found) {
+  $("folders").classList.toggle("hidden", !found.length);
+  $("foldersText").replaceChildren(...found.map((f) => {
+    const p = el("p");
+    p.append(el("b", f.name + " folder cannot be reached"), el("br"), el("span", f.folder, "muted"), el("br"), f.until);
+    return p;
+  }));
+}
+$("foldersAgain").onclick = async () => {
+  $("foldersAgain").disabled = true;
+  $("foldersAgain").textContent = "Checking...";
+  try { await call("/api/folders", {}); } catch (e) {}
+  setTimeout(() => { $("foldersAgain").disabled = false; $("foldersAgain").textContent = "Check again"; refresh(); }, 4000);
+};
+
 function showState(s) {
   running = s.running;
   $("pill").textContent = s.running ? "running" : "idle";
@@ -914,6 +935,7 @@ function showState(s) {
   }
   $("battery").textContent = s.battery || "";
   $("kdeInput").textContent = s.kde_input || "";
+  showFolders(s.folders || []);
   showPlan(s.tests);
   showQueueNext(s.can_queue);
   showWindowsQuestion(s.windows_question);

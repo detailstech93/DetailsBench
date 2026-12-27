@@ -350,7 +350,7 @@ def _handler(server: "RemoteServer"):
                 return
             path = self.path.split("?")[0]
             if path not in ("/api/start", "/api/stop", "/api/skip", "/api/question", "/api/act", "/api/queue",
-                            "/api/unqueue", "/api/shutdown", "/api/windows", "/api/settings"):
+                            "/api/unqueue", "/api/shutdown", "/api/windows", "/api/settings", "/api/folders"):
                 self._json(404, {"error": "not found"})
                 return
             try:
@@ -370,6 +370,9 @@ def _handler(server: "RemoteServer"):
             try:
                 if path == "/api/stop":
                     self._json(200, {"ok": True, "text": server.api.stop()})
+                    return
+                if path == "/api/folders":
+                    self._json(200, {"ok": True, "text": server.api.check_folders()})
                     return
                 if path == "/api/skip":
                     self._json(200, {"ok": True, "text": server.api.skip()})

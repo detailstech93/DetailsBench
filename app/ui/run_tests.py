@@ -1574,7 +1574,8 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
     """Start the plan of automatic tests; the report is written (and opened) when it ends. shown: the game settings
     it runs with, for the line's progress."""
     panel = window.automation_panel
-    from app.ui import reports_folder
+    from app.ui import folder_check, reports_folder
+    folder_check.look(window)           # owner 2026-12-27: a share lost since the start is said on the phone
     folder = reports_folder.folder(window)
     result: dict = {}
     if getattr(choice, "shutdown_after", False):
@@ -2041,6 +2042,8 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
     if window.automation_panel.is_running() or window.frame_panel.is_running():
         QMessageBox.information(window, "Run tests", "A run is already going on; wait for it or stop it first.")
         return False
+    from app.ui import folder_check
+    folder_check.look(window)
     if entry.source == "steam":
         game = entry.ref if isinstance(entry.ref, dict) and entry.ref.get("store") == "steam" else None
         frame = window.frame_panel
