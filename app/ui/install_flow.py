@@ -528,6 +528,9 @@ class InstallFlow(QObject):
         if not outcome.ok and not outcome.message:
             outcome.message = "The install failed (see the log)."
         cut = self.cancel.is_set()          # Stop or Skip: no message box for it
+        # a first try on the GEEKOM ended and nothing told why afterwards (owner 2026-12-27)
+        logger.log(logging.INFO if outcome.ok or cut else logging.WARNING, "Install ended%s: %s",
+                   " (stopped)" if cut else "", outcome.message)
         model, self.after_lmstudio = self.after_lmstudio, None
         if outcome.ok and model is not None and not self.stopping:   # LM Studio is in: now its model
             self._end(outcome.message)

@@ -947,3 +947,14 @@ def test_two_blinking_tests_do_not_pull_the_list_back_on_every_tick(qapp, monkey
     for _ in range(4):
         page.show_marks({"fio": "installing", "cinebench": "installing"})
     assert len(scrolls) == 1 and page.scrolled_to == "fio"
+
+
+def test_the_log_says_how_an_install_ended(qapp, monkeypatch, caplog):
+    """GEEKOM, owner 2026-12-27: a first try ended, the second worked, and nothing said why afterwards."""
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox, "warning", lambda *a: None)
+    for outcome, level in ((winget.Outcome(False, "disk full"), "WARNING"), (winget.Outcome(True, "it is in"), "INFO")):
+        caplog.clear()
+        with caplog.at_level("INFO", logger="app.ui.install_flow"):
+            flow_for(qapp, [], lambda tid: pkg, lambda p: outcome)[0]._on_finished(outcome)
+        assert [(r.levelname, r.getMessage()) for r in caplog.records] == [(level, f"Install ended: {outcome.message}")]
