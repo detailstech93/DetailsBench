@@ -248,10 +248,17 @@ def test_the_short_code():
 
 def test_twins_carry_part_of_their_unit_id():
     from app.ui.new_pcs import days, pc_names
-    pc = lambda unit, system: {"pc": {"unit_id": unit, "os": {"name": system},
+    pc = lambda unit, system, **more: {"signed_code": "SHA256:" + unit, **more, "pc": {"unit_id": unit, "os": {"name": system},
                                       "device": {"maker": "GMKtec", "model": "G2"}}}
     assert pc_names([pc("aaaa1", "Ubuntu"), pc("bbbb2", "Fedora"), pc("cccc3", "Windows 11")], {}) == {
         "aaaa1": "GMKtec G2 (aaaa)", "bbbb2": "GMKtec G2 (bbbb)", "cccc3": "GMKtec G2"}
+    # an imported device of the same name, signed for by a, is not a second PC; its result has no date
+    signer = pc("aaaa1", "Ubuntu", created_at="2026-12-02T10:00:00")
+    imported = pc("import", "Linux", signed_by=signer["pc"], signed_code=signer["signed_code"])
+    assert pc_names([signer, imported], {}) == {"aaaa1": "GMKtec G2"}
+    for results in ([signer, imported], [imported, signer]):
+        assert [(w["results"], w["first"], w["last"]) for w in signing.waiting(results, "", {})] == [
+            (2, "2026-12-02T10:00:00", "2026-12-02T10:00:00")]
     assert days("2026-11-02T10:00:00", "2026-12-28T10:00:00") == "2 Nov – 28 Dec 2026"
     assert days("2025-12-28T10:00:00", "2026-01-02T10:00:00") == "28 Dec 2025 – 2 Jan 2026"
     assert days("2026-12-28T10:00:00", "2026-12-28T20:00:00") == "28 Dec 2026" and days("", "") == ""

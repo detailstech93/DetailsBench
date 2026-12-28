@@ -133,5 +133,7 @@ def waiting(results: List[Mapping], own: str, approved: Mapping) -> List[dict]:
             at = p.get("created_at") or ""
             row = out.setdefault((unit, code), {"unit": unit, "code": code, "pc": pc, "results": 0, "first": at,
                                                 "last": at})
-            row.update(results=row["results"] + 1, first=min(row["first"], at), last=max(row["last"], at))
+            # an imported result has no date
+            row.update(results=row["results"] + 1, first=min(filter(None, (row["first"], at)), default=""),
+                       last=max(row["last"], at))
     return list(out.values())

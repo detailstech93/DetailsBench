@@ -45,12 +45,12 @@ def _system(pc: Mapping) -> str:
 
 
 def pc_names(results: List[Mapping], names: Mapping) -> dict:
-    """{unit id: its name}; two with the same name and system: 4 characters of the unit id follow, as on the reports."""
+    """{unit id: its name} of the PCs that signed; two with the same name and system: 4 characters of the unit id follow, as on the reports."""
     pcs = {}
     for r in results:
-        for pc in (r["pc"], r.get("signed_by")):
-            if pc and pc.get("unit_id"):
-                pcs[pc["unit_id"]] = (_name(pc, names), _system(pc))
+        pc = r.get("signed_by") or r["pc"]
+        if str(r.get("signed_code")).startswith("SHA256:") and pc.get("unit_id"):
+            pcs[pc["unit_id"]] = (_name(pc, names), _system(pc))
     same = list(pcs.values())
     return {u: f"{who[0]} ({u[:4]})" if same.count(who) > 1 else who[0] for u, who in pcs.items()}
 
@@ -127,10 +127,11 @@ class ApprovePCs(QDialog):
             item = QTreeWidgetItem([found["names"].get(pc["unit"]) or _name(pc["pc"], {}), _system(pc["pc"]),
                                     str(pc["results"]), days(pc["first"], pc["last"]), ""])
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
+            item.setToolTip(0, item.text(0))
             item.setCheckState(0, Qt.Unchecked)
             self.tree.addTopLevelItem(item)
             self.rows.append((pc, item))
-        for column, width in enumerate((190, 78, 64, 172)):
+        for column, width in enumerate((228, 76, 60, 168)):
             self.tree.setColumnWidth(column, width)
         self.tree.setFixedHeight(40 + 31 * min(max(n, 2), 12))
         box.addWidget(self.tree)
