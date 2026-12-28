@@ -298,6 +298,7 @@ def test_the_report_shows_single_core_next_to_multi_core(tmp_path):
     html = render_session_report(build_session_export(db, sid))
     assert "CPU, Multi-Core</div><div class=\"value\">20,232 <span>points" in html
     assert "CPU, Single-Core</div><div class=\"value\">2,042 <span>points" in html
+    assert html.index("CPU, Single-Core</div>") < html.index("CPU, Multi-Core</div>")     # as on Geekbench's page
 
 
 @pytest.mark.parametrize("version", ["6", "7"])
@@ -320,15 +321,17 @@ def test_the_report_shows_every_score_and_every_run_of_it(tmp_path, version):
         {"mean": 2649.7, "created_at": "2026-12-01T10:00:00", "scores": {"Multi-Core": [2649.7], "Single-Core": [1100.0]}}]}]
     t = _Test(one_test(export, name))
     top = _header(t)
-    multi, single = top.split('<div class="lab">')[1:]
+    single, multi = top.split('<div class="lab">')[1:]        # as on Geekbench's page (owner 2026-12-28)
     assert multi.startswith("Multi-Core<") and "2,700<small> points" in multi and "Last session 2,650, 1.9% slower" in multi
     assert single.startswith("Single-Core<") and "1,150<small> points" in single and "Last session 1,100, 4.3% slower" in single
     assert "Runs differ <b>1.2%" in multi and "Runs differ <b class=warn>4.3%" in single
     assert t.verdict["reasons"] == ["Single-Core: runs differ 4.3%"] and "Use with care" in top
-    assert 'Multi-Core<br>points</th><th class="n">Single-Core<br>points</th>' in _before(t)
-    multi, single = run_tiles(t).split("Single-Core, average ")
-    assert multi.startswith('<p class="line">Multi-Core, average <b class="mono">2,700 points</b>')
-    assert single.startswith('<b class="mono">1,150 points</b>')
+    before = _before(t)
+    assert 'Single-Core<br>points</th><th class="n">Multi-Core<br>points</th>' in before
+    assert '1,150</td><td class="n">2,700</td>' in before and '1,100</td><td class="n">2,650</td>' in before
+    single, multi = run_tiles(t).split("Multi-Core, average ")
+    assert single.startswith('<p class="line">Single-Core, average <b class="mono">1,150 points</b>')
+    assert multi.startswith('<b class="mono">2,700 points</b>')
     for part, values in ((multi, ("2,665", "2,704", "2,730")), (single, ("1,100", "1,150", "1,200"))):
         assert [f">{v}<" in part for v in values] == [True] * 3
         assert [part.count(f"Run {i}<") for i in (1, 2, 3)] == [1, 1, 1] and part.count("Runs differ") == 1

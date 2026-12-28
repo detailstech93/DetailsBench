@@ -80,7 +80,7 @@ def one_test(export: Mapping, name: str) -> dict:
 STORAGE = [(r"seq1m_q8t1_read_mib_s", "seq. read"), (r"seq1m_q8t1_write_mib_s", "seq. write"),
            (r"rnd4k_q32t1_read_iops", "4K read"), (r"rnd4k_q32t1_write_iops", "4K write")]
 KEY_METRICS = [
-    (r"geekbench\d*_cpu", [(r"multi_core_score", "Multi-Core"), (r"single_core_score", "Single-Core")]),
+    (r"geekbench\d*_cpu", [(r"single_core_score", "Single-Core"), (r"multi_core_score", "Multi-Core")]),
     (r"geekbench_ai_.*", [(r"quantized_score", "Quantized"), (r"half_precision_score", "Half Precision"),
                           (r"single_precision_score", "Single Precision")]),
     (r"diskspd|fio", STORAGE),
@@ -148,8 +148,14 @@ def scores(name: str, runs) -> List[dict]:
     return out if len(out) > 1 else []
 
 
+def shown_order(label: str) -> int:
+    """Geekbench's own page puts Single-Core first, so it is shown first (owner 2026-12-28); the test's score stays
+    Multi-Core. A sort key: every other score keeps its place."""
+    return label != "Single-Core"
+
+
 def key_numbers(export: Mapping, name: str) -> str:
-    """"Multi-Core 19,963 points · Single-Core 2,033 points": a test's main numbers besides its score (the mean of
+    """"Single-Core 2,033 points · Multi-Core 19,963 points": a test's main numbers besides its score (the mean of
     its measured runs), or ""."""
     metrics = (export.get("metric_summaries") or {}).get(name) or {}
     parts = []

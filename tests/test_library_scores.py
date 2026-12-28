@@ -177,3 +177,11 @@ def test_a_result_judged_by_its_average_keeps_that_rule_on_every_line():
         "Sequential write": "Use with care: typed score",
         "4K read": "Use with care: average known only to ±17.8%; typed score",
         "4K write": "Use with care: average known only to ±6.1%; typed score"}
+
+
+def test_single_core_is_listed_before_multi_core():
+    """As on Geekbench's own page (owner 2026-12-28); everything else stays by name."""
+    rows = [{"test": t, "date": ""} for t in ("Geekbench 7 (CPU): Multi-Core", "Speedometer", "7-Zip",
+                                              "Geekbench 7 (CPU): Single-Core")]
+    assert [t for t, _ in view.by_test(rows)] == ["7-Zip", "Geekbench 7 (CPU): Single-Core",
+                                                  "Geekbench 7 (CPU): Multi-Core", "Speedometer"]

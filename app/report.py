@@ -974,13 +974,13 @@ WEB_TESTS = (("speedometer", "Speedometer 3.1", "score"), ("jetstream", "JetStre
 def _geekbench_section(export: Mapping) -> str:
     return _tiles_section(
         export, "Geekbench 7", GEEKBENCH_TESTS,
-        "Geekbench 7's own scores (Primate Labs). Higher is faster. CPU: a Multi-Core and a Single-Core tile, each "
+        "Geekbench 7's own scores (Primate Labs). Higher is faster. CPU: a Single-Core and a Multi-Core tile, each "
         "the average of the measured runs. GPU scores compare only with the same API "
         "(OpenCL, Vulkan, CUDA). Scores compare only with Geekbench 7. Geekbench 7's free version UPLOADED every "
         "result to the Geekbench Browser (allowed by the owner); each run's link is shown.",
         metric_tiles={"geekbench7_cpu": [("single_core_score", "CPU, Single-Core")]}) + _tiles_section(
         export, "Geekbench 6", GEEKBENCH6_TESTS,
-        "Geekbench 6's own scores (Primate Labs). Higher is faster. CPU: a Multi-Core and a Single-Core tile, each "
+        "Geekbench 6's own scores (Primate Labs). Higher is faster. CPU: a Single-Core and a Multi-Core tile, each "
         "the average of the measured runs. GPU scores compare only with the same API (OpenCL, Vulkan). Scores "
         "compare only with Geekbench 6, never with Geekbench 7. Geekbench 6's free version UPLOADED every result to "
         "the Geekbench Browser (allowed by the owner); each run's link is shown.",
@@ -1289,6 +1289,7 @@ def _tiles_section(export: Mapping, heading: str, tests, explanation: str, readi
         mean = (_mapping((_mapping(summaries.get(name)) or {}).get("stats")) or {}).get("mean")
         score = _whole(mean) if not decimals or _whole(mean) is None else float(mean)
         unit = str(done[-1].get("unit") or unit)          # the unit the program printed
+        first = len(tiles)
         tiles.append(f'<div class="tile good"><div class="label">{esc(engine)}</div><div class="value">'
                      + (f"{score:,.{decimals}f} <span>{unit}</span>" if score is not None else "<span>-</span>")
                      + "</div></div>")
@@ -1297,8 +1298,9 @@ def _tiles_section(export: Mapping, heading: str, tests, explanation: str, readi
         for metric, label in (metric_tiles or {}).get(name, []):
             m = _mapping((_mapping(metrics.get(name)) or {}).get(metric)) or {}
             value = _whole(m.get("mean"))
-            if value is not None:
-                tiles.append(f'<div class="tile good"><div class="label">{esc(label)}</div><div class="value">'
+            if value is not None:       # Single-Core stands before Multi-Core, as on Geekbench's page
+                tiles.insert(first if metric == "single_core_score" else len(tiles),
+                             f'<div class="tile good"><div class="label">{esc(label)}</div><div class="value">'
                              f"{value:,} <span>{esc(m.get('unit') or unit)}</span></div></div>")
         details = {}
         for part in str(done[-1].get("note") or "").split("; "):

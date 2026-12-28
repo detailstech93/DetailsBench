@@ -206,7 +206,7 @@ def test_the_summary_shows_each_tests_main_numbers_in_run_order(tmp_path):
                               "gpu_errors": (0, "count"), "stress_minutes": (1.0, "min")})
     export = build_session_export(db, sid)
     assert rs.tested_names(export) == ["geekbench7_cpu", "diskspd", "stress_cpu_gpu"]     # as they ran
-    assert rs.key_numbers(export, "geekbench7_cpu") == "Multi-Core 19,963 points · Single-Core 2,033 points"
+    assert rs.key_numbers(export, "geekbench7_cpu") == "Single-Core 2,033 points · Multi-Core 19,963 points"
     assert rs.key_numbers(export, "diskspd") == ("seq. read 6,791 MiB/s · seq. write 6,188 MiB/s · "
                                                  "4K read 165,681 IOPS · 4K write 153,644 IOPS")
     assert rs.key_numbers(export, "stress_cpu_gpu") == ("CPU stability 97 % · GPU stability 81.25 % · "

@@ -321,6 +321,7 @@ def _header(t: _Test) -> str:
 def _score_cells(t: _Test) -> str:
     """Every result of the test side by side (owner 2026-12-25), each with its own spread and last session; the parts of
     an official total in a second, smaller row."""
+    from app.report_set import shown_order
     from app.stats import difference
     from app.trust import uneven
     earlier = _earlier_means(t)
@@ -346,7 +347,7 @@ def _score_cells(t: _Test) -> str:
                 f'<small> {esc(s["unit"])}</small></div><p class="sub">{"<br>".join(said)}</p></div>')
     out = ""
     for part in (False, True):
-        cells = [cell(s) for s in t.scores if s["part"] == part]
+        cells = [cell(s) for s in sorted(t.scores, key=lambda s: shown_order(s["label"])) if s["part"] == part]
         if cells:
             columns = " three" if len(cells) == 3 else " one" if len(cells) == 1 else ""
             out += f'<div class="scores{columns}{" parts" if part else ""}">{"".join(cells)}</div>'
@@ -519,7 +520,7 @@ def run_tiles(t: _Test) -> str:
     Shared by one test's report and the run's report (app/run_report.py)."""
     import re
     from app.report import failure_reason
-    from app.report_set import key_numbers
+    from app.report_set import key_numbers, shown_order
     last = {}
     for r in t.measured:
         if r.get("status") != "skipped":
@@ -548,14 +549,15 @@ def run_tiles(t: _Test) -> str:
         return ""
     out = f'<div class="tiles runs">{"".join(tiles)}</div>'
     if t.scores and t.mean is not None:
-        out = _score_block(t.scores[0]["label"], "".join(tiles), t.mean, t.unit)
+        blocks = {t.scores[0]["label"]: _score_block(t.scores[0]["label"], "".join(tiles), t.mean, t.unit)}
         for s in t.scores[1:]:
             row = "".join(f'<div class="tile"><div class="k">Run {esc(r.get("run_index"))}</div><div class="v">{esc(number(v))}'
                           f'</div><div class="k">{_than(faster_percent(v, s["mean"], s["lower"])) if len(s["values"]) > 1 else "&nbsp;"}'
                           "</div></div>" for r, v in s["values"])
             if s["cv"] is not None:
                 row += _spread_tile(s["cv"], len(s["values"]), t.average)
-            out += _score_block(s["label"], row, s["mean"], s["unit"])
+            blocks[s["label"]] = _score_block(s["label"], row, s["mean"], s["unit"])
+        out = "".join(blocks[label] for label in sorted(blocks, key=shown_order))
     elif t.mean is not None:
         out += f'<p class="line">Average <b class="mono">{esc(number(t.mean, t.unit))}</b></p>'
     out += "".join(f'<p class="line sub">Warm-up <span class="mono">{esc(number(w["score"], t.unit))}</span>, '
@@ -777,13 +779,16 @@ def _before(t: _Test) -> str:
     def room(v) -> str:
         return (f'<td class="n">{f"{v:.1f} °C" if _num(v) else "-"}</td>') if rooms else ""
 
+    from app.report_set import shown_order
+    order = sorted(range(len(t.scores)), key=lambda i: shown_order(t.scores[i]["label"]))
+
     def results(mean, old=None) -> str:
         """The result's cell, or one cell for each result of a test that gives several."""
         if not t.scores:
             return f'<td class="n">{esc(number(mean, t.unit))}</td>'
         means = [s["mean"] for s in t.scores] if old is None else \
             [mean] + [statistics.mean(old[s["label"]]) if old.get(s["label"]) else None for s in t.scores[1:]]
-        return "".join(f'<td class="n">{esc(number(v))}</td>' for v in means)
+        return "".join(f'<td class="n">{esc(number(means[i]))}</td>' for i in order)
     rows = [f'<tr class="now"><td>{_short_day((t.export.get("session") or {}).get("created_at"))} (this one)</td>'
             f'{results(t.mean)}{room(now_room)}<td class="n">-</td></tr>']
     blocked = ((t.earlier or {}).get("compare") or {}).get("status") == "not_comparable"
@@ -810,7 +815,7 @@ def _before(t: _Test) -> str:
     state = state.split(" (")[0]
     return (f'<details><summary>On this PC before <span class="r">{state}</span></summary><div class="in"><div class="wide"><table>'
             '<tr><th>When</th>'
-            + ("".join(f'<th class="n">{esc(s["label"])}<br>{esc(s["unit"])}</th>' for s in t.scores)
+            + ("".join(f'<th class="n">{esc(s["label"])}<br>{esc(s["unit"])}</th>' for s in (t.scores[i] for i in order))
                or '<th class="n">Result</th>') + ('<th class="n">Room</th>' if rooms else "")
             + f'<th class="n">{esc(t.scores[0]["label"]) + " was" if t.scores else "That session was"}</th></tr>'
             + "".join(rows) + note + "</table></div></div></details>")

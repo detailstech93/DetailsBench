@@ -332,10 +332,16 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
     return out
 
 
+def test_order(name: str) -> str:
+    """A test's place in a list by name; Single-Core stands before Multi-Core, as on Geekbench's page."""
+    return name.lower().replace(": single-core", ": 0")
+
+
 def by_test(rows_: List[dict]) -> List[tuple]:
     """[(test, [its rows, newest first])] by test name: a test run more than once is one line that opens
     (owner, 2026-10-24)."""
     groups: Dict[str, List[dict]] = {}
     for r in rows_:
         groups.setdefault(r["test"], []).append(r)
-    return [(test, sorted(rs, key=lambda r: r["date"], reverse=True)) for test, rs in sorted(groups.items())]
+    return [(test, sorted(rs, key=lambda r: r["date"], reverse=True)) 
+            for test, rs in sorted(groups.items(), key=lambda g: test_order(g[0]))]

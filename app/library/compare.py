@@ -280,7 +280,7 @@ def device_systems(results: List[Mapping], names: Optional[Mapping[str, str]] = 
         device = p["pc"].get("system_key") or devices.get(p["pc"]["unit_id"]) or p["pc"]["unit_id"]
         groups.setdefault((device, p["attribution"]["part_key"]), []).append(p)
     rows = [r for (_, part), mine in groups.items() for r in os_compare(mine, part, names)["rows"] if r["all"]]
-    return sorted(rows, key=lambda r: (r["test"].lower(), games.set_order(r["options"]) if r["options"] else ()))
+    return sorted(rows, key=lambda r: (view.test_order(r["test"]), games.set_order(r["options"]) if r["options"] else ()))
 
 
 def drivers_compare(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> dict:
@@ -530,7 +530,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                      "group": first["test"].get("group") or "", "cells": cells, "best": best, "lead": lead,
                      "no_best": bool(first["test"].get("no_best")),
                      "all": len(valued) == len(parts), "notes": notes})
-    rows.sort(key=lambda r: (not r["all"], r["test"].lower(), r["os"],
+    rows.sort(key=lambda r: (not r["all"], view.test_order(r["test"]), r["os"],
                              games.set_order(r["options"]) if r["options"] else (), r["key"]))
     return rows
 
