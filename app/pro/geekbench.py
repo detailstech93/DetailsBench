@@ -92,12 +92,18 @@ def windows_arm() -> bool:
 
 
 def pack_missing(test_id: str, run: Callable = subprocess.run) -> bool:
-    """Windows ARM: Geekbench lists no card for OpenCL or for Vulkan, and Microsoft's compatibility pack is not here."""
+    """Windows ARM: Geekbench lists no card for Vulkan, and Microsoft's compatibility pack is not here (OpenCL: NO_OPENCL)."""
     if not windows_arm() or compat_pack.present():
         return False
     major = MAJORS.get(test_id, MAJOR)
     exe = program_path(major=major)
-    return bool(exe) and any(lists_none(exe, api, run) for api in ("OpenCL", "Vulkan"))
+    return bool(exe) and lists_none(exe, "Vulkan", run)
+
+
+# Primate Labs' release notes, 6.3.0 (2024-04-11): "Disable OpenCLOn12 on Windows", and no later one brings it back; on the
+# Radxa Dragon Q8B 6.4.0 and 7.1.2 read that platform's name and ask it for no device (2026-12-28)
+NO_OPENCL = ("the graphics driver has no OpenCL of its own, and Geekbench does not use Microsoft's in its place "
+             "(OpenCLOn12, turned off by Primate Labs since Geekbench 6.3.0)")
 
 
 _LISTS: dict = {}       # shortcut: asked once per app start; another graphics driver put in meanwhile needs a restart
@@ -383,9 +389,9 @@ class GeekbenchWorkload(Workload):
             return False, blocked
         if not self.exe:
             return False, f"Geekbench {self.major} is not installed (geekbench{self.major} not found)"
-        if (self.options[1:] in (["OpenCL"], ["Vulkan"]) and windows_arm() and not compat_pack.present()
-                and lists_none(self.exe, self.options[1], self._run)):
-            return False, (f"the graphics driver has no {self.options[1]}, and {compat_pack.NAME}, which brings it, is "
+        if (self.options[1:] == ["Vulkan"] and windows_arm() and not compat_pack.present()
+                and lists_none(self.exe, "Vulkan", self._run)):
+            return False, (f"the graphics driver has no Vulkan, and {compat_pack.NAME}, which brings it, is "
                            "not installed: press Install")
         if self._opencl_linux and not self._opencl_present() and not self._opencl_plan().prefix:
             package = " and ".join(opencl.packages(_family()))
@@ -439,6 +445,8 @@ class GeekbenchWorkload(Workload):
             return None, "Geekbench: " + software_gpu.why(software_gpu.software_renderer(listed[0][2]), self.options[1])
         if self.options[1] == "Vulkan" and without_vulkan(self.exe):
             return None, f"this build of Geekbench {self.major} has no Vulkan test in it (another version may have one)"
+        if self.options[1] == "OpenCL" and windows_arm():
+            return None, NO_OPENCL
         return None, f"Geekbench lists no {self.options[1]} device on this PC"
 
     @staticmethod
@@ -547,8 +555,8 @@ class GeekbenchWorkload(Workload):
         if ran:
             chosen = f" ({self._plan.why})" if self._plan and self._plan.why else ""
             parts.append(f"OpenCL driver: {ran}{chosen}")
-        if self.gpu and windows_arm() and compat_pack.present():
-            parts.append(f"{compat_pack.NAME} is on this PC: {self.options[1]} may run through Direct3D 12")
+        if self.options[1:] == ["Vulkan"] and windows_arm() and compat_pack.present():
+            parts.append(f"{compat_pack.NAME} is on this PC: Vulkan may run through Direct3D 12")
         url = RESULT_URL.findall(text)
         parts.append(f"Result online: {url[-1]}" if url else "Result online: no link printed")
         parts.append("uploaded to the Geekbench Browser (the free version always uploads; allowed by the owner)")

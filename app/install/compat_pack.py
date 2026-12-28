@@ -1,10 +1,11 @@
-"""Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack, for the Geekbench GPU tests on Windows ARM.
+"""Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack, for Geekbench's Vulkan tests on Windows ARM.
 
 Many Windows ARM graphics drivers bring Direct3D 12 only: the Radxa Dragon Q8B's pack does, and Radxa's guide names this
 pack for OpenCL and Vulkan (docs.radxa.com/en/dragon/q8b/other-system/windows-11, read 2026-12-28). It runs them through
 Direct3D 12. It is free, from the Microsoft Store (9NQPSL29BFFF; the Store's catalog, 2026-12-28: package
 Microsoft.D3DMappingLayers, own ARM64 build, 136 MB). Beside a card's own OpenCL driver it comes last (Microsoft's DirectX
-blog), so it is installed only where Geekbench lists no card (app/pro/geekbench.py).
+blog), so it is installed only where Geekbench lists no card for Vulkan. Its OpenCL is of no use to Geekbench, which turned
+it off in 6.3.0 (app/pro/geekbench.py NO_OPENCL).
 """
 
 import subprocess
@@ -17,7 +18,7 @@ PACKAGES_KEY = (r"Software\Classes\Local Settings\Software\Microsoft\Windows\Cur
                 r"\Packages")
 BY_HAND = ("Open the Microsoft Store, search for \"OpenCL, OpenGL, and Vulkan Compatibility Pack\" (by Microsoft), "
            "press Get, then Rescan")
-TEXT = (f"If the graphics driver has no OpenCL or Vulkan of its own, {NAME} comes too (136 MB, free, from the Microsoft "
+TEXT = (f"If the graphics driver has no Vulkan of its own, {NAME} comes too (136 MB, free, from the Microsoft "
         "Store). Yes also accepts the Store's terms; winget tells the Store this PC's region.")
 
 

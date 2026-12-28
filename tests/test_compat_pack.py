@@ -1,4 +1,4 @@
-"""Microsoft's compatibility pack for Geekbench's OpenCL and Vulkan tests on Windows ARM (2026-12-28)."""
+"""Microsoft's compatibility pack for Geekbench's Vulkan tests on Windows ARM (2026-12-28)."""
 
 import subprocess
 import threading
@@ -40,14 +40,27 @@ def _state(arm, test_id="geekbench6_gpu_vulkan"):
 
 
 @pytest.mark.parametrize("listed", [NO_CARD, ONLY_WARP])
-def test_without_the_pack_the_gpu_tests_offer_install(arm, listed):
+def test_without_the_pack_the_vulkan_tests_offer_install(arm, listed):
     from app.catalog import MISSING, _workload_state
     arm["list"] = listed
-    ok, why = _state(arm, "geekbench7_gpu_opencl")
-    assert not ok and _workload_state(ok, why)[0] == MISSING and "OpenCL" in why
+    ok, why = _state(arm, "geekbench7_gpu_vulkan")
+    assert not ok and _workload_state(ok, why)[0] == MISSING and "Vulkan" in why
     assert _state(arm, "geekbench6_cpu")[0]                     # the processor test needs none
     arm["there"] = True
     assert _state(arm)[0]
+
+
+@pytest.mark.parametrize("pack", [False, True])
+def test_opencl_says_why_geekbench_does_not_use_microsofts_and_stays_not_supported(arm, pack):
+    """The Radxa Dragon Q8B, 2026-12-28: the pack was there and Geekbench still listed no card."""
+    from app.library.failures import NOT_SUPPORTED
+    arm["there"] = pack
+    wl = gb.GeekbenchWorkload("geekbench7_gpu_opencl", exe="gb.exe", runner=arm["run"])
+    assert wl.availability()[0]                                 # no pack is asked for: it would not help
+    device, why = wl._device()
+    assert device is None and "OpenCLOn12" in why and any(x in why for x in NOT_SUPPORTED)
+    arm["list"] = CARD                                          # a driver of the card's own
+    assert wl._device() == ((0, 0, "Adreno 690"), "")
 
 
 def test_a_driver_with_its_own_opencl_and_vulkan_needs_no_pack(arm):
@@ -95,11 +108,11 @@ def test_a_store_that_refuses_is_said_with_the_way_by_hand(arm):
     assert not out.ok and "Microsoft Store" in out.message and "Geekbench 6" in out.message
 
 
-def test_only_the_gpu_tests_on_arm_ask_for_it():
+def test_only_the_vulkan_tests_on_arm_ask_for_it():
     for major in ("6", "7"):
-        for api in ("opencl", "vulkan"):
-            assert INSTALLERS[f"geekbench{major}_gpu_{api}"]["windows"]["compat_pack"] == ["arm64"]
-        assert "compat_pack" not in INSTALLERS[f"geekbench{major}_cpu"]["windows"]
+        assert INSTALLERS[f"geekbench{major}_gpu_vulkan"]["windows"]["compat_pack"] == ["arm64"]
+        for test in ("cpu", "gpu_opencl"):
+            assert "compat_pack" not in INSTALLERS[f"geekbench{major}_{test}"]["windows"]
     assert "compat_pack" not in INSTALLERS["geekbench7_gpu_cuda"]["windows"]
     assert compat_pack.TEXT in winget.confirm_text(_package())
 
