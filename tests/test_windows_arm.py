@@ -3,8 +3,12 @@ Radxa Dragon Q8B, 2026-12-28)."""
 
 import html
 import json
+import threading
 from types import SimpleNamespace
 
+import pytest
+
+from app.telemetry import windows_arm
 from app.telemetry.sampler import TelemetrySampler
 from app.telemetry.sources import LhmSource
 from app.telemetry.windows_arm import WindowsArmSource, card_load, hottest
@@ -23,6 +27,11 @@ VALUES = {"clock": {"_Total": 2716.0}, "meter": {"SYSTEM_TOTAL": 25921.6},
                      "pid_10_luid_0x00000000_0x00000001_phys_0_eng_0_engtype_3D": 90.0},       # another adapter
           "zones": {r"\_SB.TZ0": _tenths(65.2), r"\_SB.TZ2": _tenths(83.5), r"\_SB.TZ5": _tenths(44.2),
                     r"\_SB.TZ35": _tenths(95.0), r"\_SB.TZ20": 0.0, r"\_SB.TZ99": _tenths(84.0)}}
+
+
+@pytest.fixture(autouse=True)
+def _counter_answers(monkeypatch):
+    monkeypatch.setattr(windows_arm, "_silent", threading.Event(), raising=False)       # one app's life each
 
 
 def _source(names=Q8B, lhm=None, values=VALUES):
@@ -139,3 +148,74 @@ def test_the_report_says_the_readings_came_from_windows():
     said = html.unescape(page)
     assert "from Windows' own counters: CPU clock, GPU load, board power" in said and "Power (board's own meter)" in said
     assert "own counters" not in html.unescape(render_test_report(_export([_run(1, 19.3)])))
+
+
+class _StuckZones:
+    """Windows' counters; the temperature one never answers from its `last`-th read on (Dragon Q8B, 2026-12-28)."""
+
+    def __init__(self, last):
+        self.left, self.asked, self.release = last, 0, threading.Event()
+
+    def __call__(self, paths):
+        def read():
+            if "zones" in paths:
+                self.asked += 1
+                self.left -= 1
+                if self.left < 0:
+                    self.release.wait(20)
+            return {k: VALUES[k] for k in paths}
+        return SimpleNamespace(read=read)
+
+
+def _stuck(monkeypatch, last):
+    monkeypatch.setattr(windows_arm, "ZONES_ANSWER_WITHIN", 0.2, raising=False)
+    counters = _StuckZones(last)
+    cards = lambda: [SimpleNamespace(vendor_id=0x4D4F4351, dedicated_total=0, luid=LUID)]
+    return counters, lambda: WindowsArmSource(None, cards, counters, lambda: Q8B)
+
+
+def test_a_temperature_counter_that_stops_answering_costs_only_the_temperature(monkeypatch):
+    counters, new = _stuck(monkeypatch, 2)
+    source, got = new(), []
+
+    def use():
+        source.available()
+        got.extend([source.read(), source.read(), source.read()])
+        later = new()                                   # the next test, and the cooling check before it
+        got.extend([later.available(), later.read(), later.lost])
+    thread = threading.Thread(target=use, daemon=True)
+    thread.start()
+    thread.join(5)
+    counters.release.set()
+    assert not thread.is_alive(), "it waits for Windows for ever"
+    assert got[0]["cpu_temperature_hottest"] == (83.5, "C")
+    rest = {"cpu_clock_avg", "gpu0_load", "board_power"}
+    assert set(got[1]) == set(got[2]) == set(got[4]) == rest
+    assert got[3][0] and "stopped answering" in got[3][1] and got[5].startswith("Temperature: not read, ")
+    assert counters.asked == 3                          # never asked again
+
+
+def test_the_line_goes_on_and_the_run_says_it(monkeypatch, tmp_path):
+    from app.automation.runner import AutomationRunner, PlanItem
+    from app.automation.workload import WorkloadResult
+    from app.environment import conditions
+    from app.telemetry import sources
+    counters, new = _stuck(monkeypatch, 2)
+    monkeypatch.setattr(sources, "default_sources", lambda *a, **k: [new()])
+    stored = []
+    db = SimpleNamespace(create_result=lambda *a, **k: stored.append((a[1], k["note"])) or len(stored),
+                         save_result_series=lambda *a: None, add_metric=lambda *a, **k: None)
+
+    def workload(wid):
+        return SimpleNamespace(id=wid, display_name=wid, benchmark_type="cpu", is_test=False, version=lambda: "1",
+                               run=lambda ctx: ctx.stop_event.wait(0.6) or WorkloadResult("completed", score=1.0))
+    runner = AutomationRunner(db, 1, [PlanItem(workload(w), repetitions=1, warmup_runs=0) for w in ("one", "two")],
+                              tmp_path, telemetry=lambda: TelemetrySampler([new()], interval_seconds=0.1),
+                              cool=lambda stop, say: conditions.cool_down(stop, say))
+    thread = threading.Thread(target=runner.run, daemon=True)
+    thread.start()
+    thread.join(10)
+    counters.release.set()
+    assert not thread.is_alive(), "the line stands still"
+    assert [w for w, _ in stored] == ["one", "two"]
+    assert all("Temperature: not read" in note for _, note in stored)

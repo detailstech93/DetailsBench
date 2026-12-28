@@ -467,12 +467,14 @@ class AutomationRunner:
     def _finish_telemetry(self, sampler, run_dir: Path, window=None) -> dict:
         """Stop sampling; keep telemetry.csv and telemetry.json in the run folder; return summary metrics
         (over the measured window only, when the workload says which seconds were measured)."""
-        self._telemetry_series = {}
+        self._telemetry_series, self._sensor_note = {}, ""
         if sampler is None:
             return {}
         from app.telemetry.sampler import chart_series, summarize, write_csv
         try:
             result = sampler.stop()
+            self._sensor_note = "; ".join(filter(None, (getattr(s, "lost", "") for s in
+                                                        getattr(sampler, "sources", ()))))
             try:
                 self._telemetry_series = chart_series(result)
             except Exception:
@@ -667,8 +669,8 @@ class AutomationRunner:
                 self.session_id, wl.id, wl.benchmark_type, result.score, unit=result.unit or "points",
                 benchmark_version=wl.version(), is_test=wl.is_test, is_manual=False,
                 status=result.status, is_warmup=is_warmup, run_index=run_index,
-                note="; ".join(p for p in (why, result.error or result.note, cooled and f"Before it: {cooled}")
-                               if p) or None,
+                note="; ".join(p for p in (why, result.error or result.note, cooled and f"Before it: {cooled}",
+                                            self._sensor_note) if p) or None,
                 duration_seconds=result.duration_seconds)
             if result.status == "completed" and (result.metrics or telemetry_metrics):
                 self._store_metrics(record.result_id, {**telemetry_metrics, **(result.metrics or {})})
