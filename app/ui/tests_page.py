@@ -312,6 +312,7 @@ class TestsPage(QWidget):
         super().__init__(parent)
         self.entries: List[TestEntry] = []
         self.items: Dict[str, QTreeWidgetItem] = {}
+        self.siblings: Dict[str, List[str]] = {}       # the tests that share a program not installed yet
         self.marks: Dict[str, str] = {}      # the dots of the last plan (show_marks)
         self.scrolled_to: Optional[str] = None   # the running test the list last scrolled to
         from app.ui.links import open_link
@@ -942,20 +943,30 @@ class TestsPage(QWidget):
         elif self.can_queue(entry):
             self.queue_requested.emit(entry)
 
-    def show_queue(self, ids: List[str]):
-        """The downloads waiting in line: their Install button says "Skip (in line n)" (with every other test of the
-        same program); a click takes it out of the line."""
+    def places(self, ids: List[str]) -> Dict[str, int]:
+        """{test: its place in line}: every test of one program has its program's place."""
         place = {}
         for n, test_id in enumerate(ids, 1):
-            for other in getattr(self, "siblings", {}).get(test_id, [test_id]):
+            for other in {test_id: 1, **dict.fromkeys(self.siblings.get(test_id, []))}:
                 place.setdefault(other, n)
-        self.in_line = set(place)
+        return place
+
+    def show_queue(self, ids: List[str], installed: List[str] = ()):
+        """The downloads waiting in line: their Install button says "Skip (in line n)" (with every other test of the
+        same program); a click takes it out of the line. `installed`: done in this line, until the list is read again."""
+        place = self.in_line = self.places(ids)
         for test_id, item in self.items.items():
             button = self.button_of(item)
-            if not isinstance(button, QPushButton) or not (button.text() == "Install"
+            if not isinstance(button, QPushButton) or not (button.text() in ("Install", "Installing...")
                                                            or button.text().startswith(IN_LINE)):
                 continue
-            if test_id in place:            # a click takes it out of the line (owner, 2026-11-19)
+            if test_id in installed:
+                button.setText("Installed")
+                button.setToolTip("")
+                button.setEnabled(False)
+            elif button.text() == "Installing...":      # show_marks writes this one
+                continue
+            elif test_id in place:            # a click takes it out of the line (owner, 2026-11-19)
                 button.setText(f"{IN_LINE}{place[test_id]})")    # like a test in line: Skip (owner, 2026-11-19)
                 button.setToolTip("Waiting in line: click to take it out before it downloads.")
                 button.setEnabled(True)
@@ -1128,10 +1139,10 @@ class TestsPage(QWidget):
         self.marks = dict(marks)
         if order is not None:
             self.order = list(order)        # kept after the run, like the dots
-        places = {wid: n for n, wid in enumerate(getattr(self, "order", []), 1)}
+        places = self.places(getattr(self, "order", []))
         for test_id, mark in list(marks.items()):
             if mark in ("installing", "queued"):
-                for other in getattr(self, "siblings", {}).get(test_id, []):
+                for other in self.siblings.get(test_id, []):
                     self.marks.setdefault(other, mark)
         still = self.marks.get(IDLE_POWER) == "running"
         self.timer.setInterval(STILL_MS if still else TICK_MS)

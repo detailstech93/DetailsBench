@@ -673,9 +673,10 @@ class MainWindow(QMainWindow):
         self.status_label.setText(text)
         return ok, text
 
-    def queued_installs(self):
+    def queued_installs(self) -> dict:
+        """{test: its place in line}, every test of a program with its program's place, as on the Tests screen."""
         flow = self._queueing_flow()
-        return flow.queued_ids() if flow is not None else []
+        return self.tests_page.places(flow.queued_ids()) if flow is not None else {}
 
     def offer_problem_report(self, text: str, session_id: Optional[int] = None):
         """The bar under the header: a test did not complete or the app hit an error. Never a window that waits:

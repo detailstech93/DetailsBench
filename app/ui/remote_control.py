@@ -711,7 +711,7 @@ class RemoteApi:
         out["shutdown_left"] = shutdown_after.seconds_left()    # and shows it (owner, 2026-10-21)
         out["scanning"] = bool(getattr(page, "scanning", False)) and not running
         out["queue_open"] = bool(w.install_queue_open()) if hasattr(w, "install_queue_open") else False
-        out["queued"] = list(w.queued_installs()) if hasattr(w, "queued_installs") else []
+        out["queued"] = dict(w.queued_installs()) if hasattr(w, "queued_installs") else {}
         flow = getattr(w, "run_all_flow", None)     # owner, 2026-11-13: installed ones kept their Install button
         out["installed"] = list(getattr(flow, "installed_ids", [])) if flow is not None and flow.busy() else []
         from app.frames import windows_prompt

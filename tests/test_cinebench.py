@@ -40,7 +40,7 @@ def test_one_zip_per_architecture_and_no_linux():
     x64 = plans.plan_for("cinebench_2026", host=plans.Host("windows", "x64"))
     arm = plans.plan_for("cinebench_2026_single", host=plans.Host("windows", "arm64"))
     assert x64["url"].endswith("Cinebench2026_win_x86_64.zip") and x64["exe"] == "Cinebench.exe"
-    assert arm["url"].endswith("Cinebench2026_win_arm64.zip") and arm["size"] == 783373346
+    assert arm["url"].endswith("Cinebench2026_win_arm64.zip") and arm["size"] == 799662909
     assert plans.plan_for("cinebench_2026", host=plans.Host("windows", "x86")) is None
     assert plans.plan_for("cinebench_2026", host=plans.Host("linux", "x64", "debian")) is None
     for plan in (x64, arm):

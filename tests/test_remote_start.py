@@ -598,7 +598,7 @@ def test_the_page_keeps_install_buttons_out_of_the_grey_and_follows_the_newest_r
     assert '#tests button.act:not(.qn), #installMany, #all, #none' in PAGE and "freeze(frozen);" in PAGE
     # during an install, Install stays for downloads that can wait in line (owner, 2026-10-22)
     assert 'if (what === "install" && t.queueable) b.dataset.queue = t.id;' in PAGE
-    assert '"Skip (in line " + (n + 1) + ")"' in PAGE and "skipInLine(t)" in PAGE and "queueOpen = !!s.queue_open" in PAGE
+    assert '"Skip (in line " + n + ")"' in PAGE and "skipInLine(t)" in PAGE and "queueOpen = !!s.queue_open" in PAGE
     assert 'b.textContent = "Installed"' in PAGE and "installedNow = s.installed || []" in PAGE
     assert '$("skip").textContent = "Skip this " + skipWhat;' in PAGE and "Skip the download going on?" in PAGE
 
@@ -999,15 +999,21 @@ def test_an_install_of_several_tests_takes_more_in_line_and_shows_each_ones_plac
     """Owner, 2026-11-17 (GEEKOM, phone): each one's place shows; 2026-11-19 (Fedora): it takes more in line too."""
     from types import SimpleNamespace
     from app.ui.main_window import MainWindow
+    from app.ui.tests_page import TestsPage
     line = SimpleNamespace(queue_open=lambda: True, queued_ids=lambda: ["cinebench_2026", "handbrake_x264_1080p"])
     w = SimpleNamespace(automation_panel=SimpleNamespace(is_running=lambda: False),
                         install_flow=SimpleNamespace(queue_open=lambda: False), run_all_flow=line)
     w._queueing_flow = lambda: MainWindow._queueing_flow(w)
+    # every test of a program has its program's place, on the phone as at the PC (owner, Dragon Q8B 2026-12-28)
+    both = ["cinebench_2026", "cinebench_2026_single"]
+    page = SimpleNamespace(siblings={t: both for t in both})
+    w.tests_page = SimpleNamespace(places=lambda ids: TestsPage.places(page, ids))
     assert w._queueing_flow() is line                       # Install pressed now waits in that line
-    assert MainWindow.queued_installs(w) == ["cinebench_2026", "handbrake_x264_1080p"]     # "In line (1)", "(2)"
+    assert MainWindow.queued_installs(w) == {"cinebench_2026": 1, "cinebench_2026_single": 1,
+                                              "handbrake_x264_1080p": 2}
     one = SimpleNamespace(queue_open=lambda: True, queued_ids=lambda: ["fio"])     # a single install still takes them
     w.install_flow = one
-    assert w._queueing_flow() is one and MainWindow.queued_installs(w) == ["fio"]
+    assert w._queueing_flow() is one and MainWindow.queued_installs(w) == {"fio": 1}
 
 
 def test_a_long_tests_question_is_answered_at_the_pc_or_on_the_phone(qapp):

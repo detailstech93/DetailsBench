@@ -8,6 +8,9 @@ Two ways, both official:
   the installer (which shows UAC when it needs administrator rights). Nothing runs elevated from the app.
 - Steam: steam://install/<appid> opens Steam's own install dialog (size and folder chosen there).
 
+A package whose winget entry no longer works ("pinned" in data/installers.py: PassMark 11) is downloaded by the app from
+the vendor, checked by its size and SHA256, and its installer started the way winget starts it.
+
 Every command is an argument list with a timeout; no shell. The package agreement is accepted for winget only
 after the owner clicked Install in the dialog that shows the license link (--accept-package-agreements); the
 source agreement is never accepted for them.
@@ -17,6 +20,7 @@ import re
 import subprocess
 import urllib.request
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Callable, List, Optional
 from urllib.parse import urlparse
 
@@ -29,6 +33,7 @@ SHOW_TIMEOUT_SECONDS = 90
 INSTALL_TIMEOUT_SECONDS = 1800
 SIZE_TIMEOUT_SECONDS = 15
 NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+SILENT = {"inno": ["/SP-", "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"]}     # winget's own switches for it
 
 Runner = Callable[..., "subprocess.CompletedProcess"]
 
@@ -48,6 +53,7 @@ class Package:
     size_bytes: Optional[int] = None
     problem: Optional[str] = None          # set: the install is refused, with the reason
     architecture: str = ""                 # set: this architecture's build, run emulated (data/installers.py)
+    pinned: bool = False                   # downloaded by the app, not by winget (data/installers.py)
     compat_pack: bool = False              # Windows ARM: Geekbench's GPU tests may need it (app/install/compat_pack.py)
 
 
@@ -142,6 +148,9 @@ def describe(test_id: str, run: Runner = subprocess.run, size_of: Optional[Calla
     if host_arch is None:
         from app.install.plans import this_host
         host_arch = this_host().arch
+    pinned = entry.get("pinned", {}).get(host_arch)
+    if pinned:
+        return Package(test_id, package_id, pinned=True, **pinned)
     architecture = emulated_arch(entry, host_arch)
     try:
         done = run(show_args(package_id, architecture), capture_output=True, text=True, encoding="utf-8",
@@ -191,9 +200,10 @@ def confirm_text(pkg: Package) -> str:
             f"Publisher: {pkg.publisher or 'not given'}\n"
             f"Downloaded from: {pkg.url}\n"
             f"Size: {size_text(pkg.size_bytes)}\n"
-            f"SHA256 (winget checks it before installing): {pkg.sha256}\n"
+            f"SHA256 ({'checked' if pkg.pinned else 'winget checks it'} before installing): {pkg.sha256}\n"
             + (f"License: {pkg.license_url}\n" if pkg.license_url else "")
-            + "\nWindows Package Manager (winget) downloads it from that address and runs the vendor's installer.")
+            + f"\n{'DetailsBench' if pkg.pinned else 'Windows Package Manager (winget)'} downloads it from that address "
+              "and runs the vendor's installer.")
 
 
 def install(pkg: Package, run: Runner = subprocess.run, on_line: Callable[[str], None] = lambda s: None) -> Outcome:
@@ -206,9 +216,38 @@ def install(pkg: Package, run: Runner = subprocess.run, on_line: Callable[[str],
     return outcome
 
 
+def _install_pinned(pkg: Package, run: Runner, download: Optional[Callable] = None,
+                    folder: Optional[Path] = None) -> Outcome:
+    from app.frames.provision import download_verified
+    from app.install.direct import tools_root
+    setup = Path(folder or tools_root()) / Path(urlparse(pkg.url).path).name
+    try:
+        setup.unlink(missing_ok=True)              # our own leftover: downloaded and checked again
+        why = (download or download_verified)(pkg.url, setup, pkg.size_bytes, pkg.sha256)
+        if why:
+            return Outcome(False, f"{pkg.name} was not installed: {why}.")
+        done = run([str(setup), *SILENT[pkg.installer_type]], capture_output=True, text=True, encoding="utf-8",
+                   errors="replace", timeout=INSTALL_TIMEOUT_SECONDS, creationflags=NO_WINDOW)
+    except subprocess.TimeoutExpired:
+        return Outcome(False, f"{pkg.name}'s installer did not finish within {INSTALL_TIMEOUT_SECONDS // 60} minutes")
+    except OSError as e:
+        return Outcome(False, f"{pkg.name} was not installed: its installer could not start ({e}).")
+    finally:
+        try:
+            setup.unlink(missing_ok=True)
+        except OSError:                            # still open: removed at the next install
+            pass
+    if done.returncode == 0:
+        return Outcome(True, f"{pkg.name} {pkg.version} installed.")
+    return Outcome(False, f"{pkg.name} was not installed: its installer ended with code {done.returncode} (also when "
+                          "Windows' question about administrator rights is declined).")
+
+
 def _install(pkg: Package, run: Runner, on_line: Callable[[str], None]) -> Outcome:
     if pkg.problem:
         return Outcome(False, f"Not installed: {pkg.problem}")
+    if pkg.pinned:
+        return _install_pinned(pkg, run)
     try:
         done = run(install_args(pkg.package_id, pkg.version, pkg.architecture), capture_output=True, text=True,
                    encoding="utf-8",

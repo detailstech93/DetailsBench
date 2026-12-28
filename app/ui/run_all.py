@@ -33,7 +33,7 @@ from app.install import direct, plans, winget
 from app.short_text import with_details
 from app.ui.install_flow import QUEUE_KINDS
 from app.ui.long_question import Card, ask_buttons
-from app.ui.tests_page import RunState, install_plan, text_share, with_install_dot
+from app.ui.tests_page import RunState, install_plan, program_key, text_share, with_install_dot
 
 logger = logging.getLogger(__name__)
 
@@ -52,7 +52,6 @@ def ask_choice(parent, text: str, install_only: bool = False, cards: Sequence[Ca
 def install_key(item) -> tuple:
     """What an install puts on the computer: tests that share a program (PassMark's marks, Cinebench's two runs,
     HandBrake's two encoders) have the same key."""
-    from app.ui.tests_page import program_key
     return program_key(item.plan, item.entry.id)
 
 
@@ -62,6 +61,7 @@ class Item:
     def __init__(self, entry: TestEntry, plan: dict):
         self.entry, self.plan = entry, plan
         self.ids = [entry.id]           # with the tests merged into it (one program for several tests)
+        self.again = False              # put in line again after its program failed or was skipped in this line
         self.package: Optional[winget.Package] = None
         self.commands: List[List[str]] = []
         self.problem: Optional[str] = None
@@ -386,6 +386,7 @@ class RunAllFlow(QObject):
         self.stop_event = threading.Event()
         self.item_cancel = threading.Event()        # the item going on: Stop or Skip ends its download
         self.installed_ids: List[str] = []
+        self.marked: tuple = ()        # (in line, installed) as the buttons last showed them
         self.pending: List[Item] = []               # what is being installed, in order (more can join: enqueue)
         self.position = 0
         self.installing = False
@@ -424,9 +425,15 @@ class RunAllFlow(QObject):
     def _show(self, text: str):
         self.state = RunState(True, 0, None, text)
         page = self.window.tests_page
-        page.watch(lambda: with_install_dot(self.state, (self._current() or None) and self._current().entry.id,
-                                           self.queued_ids()),
-                   self._stop, self._skip, skip_what="download")
+        page.watch(self._shown, self._stop, self._skip, skip_what="download")
+
+    def _shown(self) -> RunState:
+        """What the Tests screen's timer reads. The line moves in the worker, so the buttons are written again here:
+        they kept the numbers of the line's start while the dots moved (owner, Dragon Q8B 2026-12-28)."""
+        if self.marked != (self.queued_ids(), list(self.installed_ids)):
+            self._mark()
+        item = self._current()
+        return with_install_dot(self.state, item and item.entry.id, self.queued_ids())
 
     def _stop(self):
         """Stop (owner, 2026-10-22): a download ends at once; an installer that is running is not cut off (it
@@ -457,25 +464,39 @@ class RunAllFlow(QObject):
         return self.installing and not self.stop_event.is_set()
 
     def queued_ids(self) -> List[str]:
-        return [i.entry.id for i in self.pending[self.position + 1:]] if self.installing else []
+        """One test per program still to come: PassMark's four tests are one install, so one place in line (the dots
+        counted each test and the buttons each program: owner, Dragon Q8B 2026-12-28)."""
+        if not self.installing:
+            return []
+        with self.line_lock:
+            items, position = list(self.pending), self.position
+        seen, out = {install_key(i) for i in items[:position + 1]}, []
+        for item in items[position + 1:]:
+            key = install_key(item)
+            if key not in seen or item.again:
+                out.append(item.entry.id)
+            seen.add(key)
+        return out
 
     def enqueue(self, entry: TestEntry, remote: bool = False) -> Tuple[bool, str]:
         if not self.queue_open():
             return False, "Nothing is installing now: press Install again."
-        if any(entry.id in i.ids for i in self.pending[self.position:]):
-            return False, f"{entry.name} is already in line."
         plan = install_plan(entry, self.window.tests_page.host)
+        key = plan and program_key(plan, entry.id)
+        if any(entry.id in i.ids or install_key(i) == key for i in self.pending[self.position:]):
+            return False, f"{entry.name} is already in line."
         if plan is None or plan["kind"] not in QUEUE_KINDS:
             return False, f"{entry.name} cannot wait in line (its installer needs a prompt at the PC)."
         item = check_items([Item(entry, plan)], self.describe_fn, self.linux_commands)[0]
         if item.problem:
             return False, f"{entry.name} cannot be installed by the app ({item.problem})."
         with self.line_lock:
+            item.again = any(install_key(i) == key for i in self.pending)      # it failed or was skipped before
             self.pending.append(item)
         self._mark()
         if not remote and plan["kind"] == "zip":        # its password now, not at its turn
             self.start_thread(lambda: self._ask_password([item]))
-        return True, f"{entry.name} is in line ({len(self.pending) - self.position - 1}): it downloads after the " \
+        return True, f"{entry.name} is in line ({len(self.queued_ids())}): it downloads after the " \
                      "ones before it."
 
     def dequeue(self, test_id: str) -> Tuple[bool, str]:
@@ -485,14 +506,16 @@ class RunAllFlow(QObject):
             item = next((i for i in waiting if test_id in i.ids), None)
             if item is None:
                 return False, "It is not waiting in line (the one installing now is skipped with Skip this download)."
-            self.pending.remove(item)
+            for other in [i for i in waiting if install_key(i) == install_key(item)]:     # its program's other tests too
+                self.pending.remove(other)
         self._mark()
         return True, f"{item.entry.name} was taken out of the line; nothing of it was downloaded."
 
     def _mark(self):
         mark = getattr(self.window.tests_page, "show_queue", None)
+        self.marked = (self.queued_ids(), list(self.installed_ids))
         if mark is not None:
-            mark(self.queued_ids())
+            mark(*self.marked)
 
     def _end(self, text: str):
         self.state = RunState(False, 0, None, text)
@@ -641,7 +664,7 @@ class RunAllFlow(QObject):
                 self.position = n
             n += 1
             key = install_key(item)
-            if key in done:
+            if key in done and not item.again:
                 continue
             done.add(key)
             if self.stop_event.is_set():

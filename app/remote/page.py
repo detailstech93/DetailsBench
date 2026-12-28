@@ -594,16 +594,16 @@ function showInfo(info) {
 // owner, 2026-10-22: while the PC runs a test, installs or scans, every choice here is greyed out until it ends
 // (an Install pressed during an install was taken but never done)
 // owner, 2026-10-22: during an install, Install still works for downloads that can wait in line ("Skip (in line n)")
-let frozen = false, queueOpen = false, queued = [], installedNow = [];
+let frozen = false, queueOpen = false, queued = {}, installedNow = [];
 function freeze(busy) {
   frozen = busy;
   document.querySelectorAll("#tests button.act:not(.qn), #installMany, #all, #none").forEach((b) => b.disabled = busy);
   document.querySelectorAll("#tests input").forEach((c) => c.disabled = busy || c.dataset.off === "1");
   freezeGames();
   document.querySelectorAll("#tests button[data-queue]").forEach((b) => {
-    const n = queued.indexOf(b.dataset.queue);
-    b.textContent = n >= 0 ? "Skip (in line " + (n + 1) + ")" : "Install";   // a click takes it out (2026-11-19)
-    b.disabled = busy && n < 0 && !queueOpen;
+    const n = queued[b.dataset.queue] || 0;
+    b.textContent = n ? "Skip (in line " + n + ")" : "Install";   // a click takes it out (2026-11-19)
+    b.disabled = busy && !n && !queueOpen;
   });
   // installed in the line going on: no Install button left until the PC checks the tests again (owner, 2026-11-13)
   document.querySelectorAll("#tests button[data-inst]").forEach((b) => {
@@ -954,7 +954,7 @@ function showState(s) {
   noStart = s.running || !!s.scanning;               // nothing starts while the PC scans for tests
   countPicked();
   queueOpen = !!s.queue_open && !s.scanning;
-  queued = s.queued || [];
+  queued = s.queued || {};
   installedNow = s.installed || [];
   freeze(!!(s.running || s.scanning));
   $("pill").textContent = s.running ? "running" : s.shutdown_pending ? "shutting down" :

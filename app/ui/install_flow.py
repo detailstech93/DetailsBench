@@ -30,7 +30,7 @@ from PySide6.QtWidgets import QMessageBox
 from app.catalog import TestEntry
 from app.install import plans, winget
 from app.short_text import add_note, with_details
-from app.ui.tests_page import RunState, install_plan, with_install_dot
+from app.ui.tests_page import RunState, install_plan, program_key, with_install_dot
 
 logger = logging.getLogger(__name__)
 
@@ -464,7 +464,7 @@ class InstallFlow(QObject):
         """Put a download in line behind the install going on (its question was answered already)."""
         if not self.queue_open():
             return False, "Nothing is installing now: press Install again."
-        if entry.id in self.queued_ids() or (self.entry is not None and self.entry.id == entry.id):
+        if any(self._program(e) == self._program(entry) for e in [self.entry, *(e for e, _ in self.queue)] if e):
             return False, f"{entry.name} is already in line."
         self.queue.append((entry, remote))
         self._mark()
@@ -473,9 +473,15 @@ class InstallFlow(QObject):
             self.start_thread(lambda: self._safe(lambda: self._ask_password(entry, plan), winget.Outcome(False, "")))
         return True, f"{entry.name} is in line ({len(self.queue)}): it downloads after the one going on."
 
+    def _program(self, entry: TestEntry) -> tuple:
+        plan = install_plan(entry, self.window.tests_page.host)
+        return program_key(plan, entry.id) if plan else (entry.id,)
+
     def dequeue(self, test_id: str) -> Tuple[bool, str]:
         """A download waiting in line leaves it before it starts (owner, 2026-11-19)."""
-        found = next(((e, r) for e, r in self.queue if e.id == test_id), None)
+        wanted = next((e for e in self.window.tests_page.entries if e.id == test_id), None)
+        key = self._program(wanted) if wanted is not None else None     # any test of the program takes it out
+        found = next(((e, r) for e, r in self.queue if e.id == test_id or self._program(e) == key), None)
         if found is None:
             return False, "It is not waiting in line (the one installing now is skipped with Skip this download)."
         self.queue.remove(found)

@@ -958,3 +958,83 @@ def test_the_log_says_how_an_install_ended(qapp, monkeypatch, caplog):
         with caplog.at_level("INFO", logger="app.ui.install_flow"):
             flow_for(qapp, [], lambda tid: pkg, lambda p: outcome)[0]._on_finished(outcome)
         assert [(r.levelname, r.getMessage()) for r in caplog.records] == [(level, f"Install ended: {outcome.message}")]
+
+
+def test_the_dots_and_the_buttons_of_a_line_say_the_same_place(qapp):
+    """Owner, Dragon Q8B 2026-12-28: the dots counted every test left, the buttons every program at the line's start."""
+    ids = ["passmark_cpu", "passmark_2d", "passmark_memory", "sevenzip_benchmark", "fio"]
+    entries, seen, flow = [entry(i) for i in ids], [], None
+
+    def look():
+        page = flow.window.tests_page
+        page.refresh_progress()
+        seen.append({i: (page.tree.itemWidget(page.items[i], 5).text(), (page.items[i].drawn or (0, 0, 0))[2]) for i in ids})
+
+    def install(pkg):
+        look()
+        return winget.Outcome(pkg.package_id != "7zip.7zip", f"{pkg.package_id} done.")
+    flow, win, asked = run_all_for(qapp, "install", entries, install=install, describe=lambda tid: winget.Package(
+        tid, INSTALLERS[tid]["windows"]["winget"]))
+    flow.ask = lambda parent, text, install_only=False: "install"
+    win.tests_page.host = WIN_X64
+    win.tests_page.can_queue = lambda e=None: True
+    win.tests_page.set_entries(entries)
+    assert flow.start(entries, install_only=True) and len(seen) == 3
+    now, first, second = ("Installing...", None), ("Skip (in line 1)", 1), ("Skip (in line 2)", 2)
+    gone = ("Installed", None)
+    assert seen[0] == dict(zip(ids, [now, now, now, first, second]))
+    assert seen[1] == dict(zip(ids, [gone, gone, gone, now, first]))
+    assert seen[2] == dict(zip(ids, [gone, gone, gone, ("Install", None), now]))      # 7-Zip failed: offered again
+    win.tests_page.timer.stop()
+
+
+def test_one_skip_takes_every_test_of_a_program_out_of_the_line(qapp):
+    from app.ui import run_all
+    flow, win, asked = run_all_for(qapp, "install", [])
+    items = [run_all.Item(entry(i), {"kind": "winget", "winget": w}) for i, w in (
+        ("fio", "fio.fio"), ("passmark_cpu", "PassMark"), ("passmark_2d", "PassMark"), ("diskspd", "DiskSpd"))]
+    flow.pending, flow.position, flow.installing = items, 0, True
+    assert flow.queued_ids() == ["passmark_cpu", "diskspd"]
+    assert flow.dequeue("passmark_2d")[0] and flow.queued_ids() == ["diskspd"] and len(flow.pending) == 2
+
+
+def test_a_program_that_failed_is_tried_again_in_the_same_line(qapp, monkeypatch):
+    from app.ui import run_all
+    tried = []
+    entries = _models(monkeypatch, warn=())[:2]
+    monkeypatch.setattr(run_all, "install_plan", lambda e, host=None: {"kind": "lmstudio", "test_id": e.id})
+    monkeypatch.setattr(run_all, "check_items", lambda items, *a: items)
+    flow = None
+
+    def install(tid, stop=None):
+        tried.append(tid)
+        if tid == entries[1].id:
+            assert flow.enqueue(entries[0])[0] and flow.queued_ids() == [entries[0].id]
+        return winget.Outcome(len(tried) > 1, tid)
+    from app.ai import model_set
+    monkeypatch.setattr(model_set, "install", install)
+    flow, win, asked = run_all_for(qapp, None, entries)
+    flow.ask = lambda parent, text, install_only=False, **kw: run_all.INSTALL
+    assert flow.start(entries, install_only=True)
+    assert tried == [entries[0].id, entries[1].id, entries[0].id]
+
+
+def test_passmark_11_comes_from_its_own_address_and_is_checked(tmp_path):
+    """Dragon Q8B, 2026-12-28: winget's PassMark address gave 404 after V12 came out."""
+    calls = []
+    for arch, name in (("x64", "PerformanceTest_Windows_x86-64_V11.exe"), ("arm64", "PerformanceTest_Windows_ARM_V11.exe")):
+        pkg = winget.describe("passmark_cpu", run=lambda *a, **k: pytest.fail("winget is not asked"), host_arch=arch)
+        assert pkg.problem is None and pkg.url.endswith("/" + name) and len(pkg.sha256) == 64
+        assert "winget" not in winget.confirm_text(pkg) and pkg.sha256 in winget.confirm_text(pkg)
+
+        def download(url, dest, size, sha256):
+            calls.append((url, size, sha256))
+            dest.write_bytes(b"x")
+        out = winget._install_pinned(pkg, lambda a, **k: calls.append(a) or done(), download, tmp_path)
+        assert out.ok and out.message == "PerformanceTest 11 11.1.1014.0 installed."
+        assert calls[-2:] == [(pkg.url, pkg.size_bytes, pkg.sha256), [str(tmp_path / name), *winget.SILENT["inno"]]]
+        assert not list(tmp_path.iterdir())
+    bad = winget._install_pinned(pkg, lambda a, **k: pytest.fail("must not run"), lambda *a: "SHA-256 differs", tmp_path)
+    assert not bad.ok and "SHA-256 differs" in bad.message
+    declined = winget._install_pinned(pkg, lambda a, **k: done(code=2), download, tmp_path)
+    assert not declined.ok and "code 2" in declined.message

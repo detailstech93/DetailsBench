@@ -11,7 +11,8 @@ shows them and asks, refuses a URL whose host is not the vendor's ("hosts", opti
 checks the SHA256 before it runs the installer. "arch" lists the machine architectures winget has an installer
 for, checked with `winget show --architecture <arch>` on 2026-10-18 (fio has no arm64 installer; PassMark none
 for x86). "emulated": {machine arch: installer arch} installs another architecture's build that Windows runs
-emulated (fio's x64 build on Windows on ARM). Another architecture gets the official download page instead.
+emulated (fio's x64 build on Windows on ARM). "pinned": {machine arch: file} is downloaded by the app itself from the
+vendor instead of through winget, checked by its size and SHA256 (app/install/winget.py). Another architecture gets the official download page instead.
 
 Linux: the distribution's own package manager through pkexec (the system asks for the password), the way MangoHud
 is installed (app/frames/linux_install.py). Families: debian (apt-get), fedora (dnf), arch (pacman), suse
@@ -28,6 +29,9 @@ from typing import Dict
 # links there: github.com/ip7z/7zip/releases/download/26.05/7z2605-arm64.exe); older ones were on 7-zip.org
 _SEVENZIP_HOSTS = ["www.7-zip.org", "7-zip.org", "github.com"]
 _SEVENZIP_PATHS = {"github.com": "/ip7z/7zip/"}
+
+_PASSMARK_11 = {"name": "PerformanceTest 11", "version": "11.1.1014.0", "publisher": "PassMark Software",
+                "installer_type": "inno", "license_url": "https://www.passmark.com/legal/disclaimer.php"}
 
 INSTALLERS: Dict[str, dict] = {
     "sevenzip_benchmark": {
@@ -57,7 +61,17 @@ INSTALLERS: Dict[str, dict] = {
     },
     "passmark_performancetest": {
         # PerformanceTest 11.1: PerformanceTest_Windows_x86-64.exe / PerformanceTest_Windows_ARM.exe
-        "windows": {"winget": "PassMark.PerformanceTest", "hosts": ["www.passmark.com"], "arch": ["x64", "arm64"]},
+        # December 2026: PassMark put V12 at the x64 address and took the ARM one away, so winget's 11.1.1014.0 gave
+        # 404 (Dragon Q8B, 2026-12-28) or a wrong checksum. V11 stays under its own addresses, as on Linux; both files
+        # were downloaded on 2026-12-28: SHA-256 the same as in winget's manifest, signed by PassMark.
+        "windows": {"winget": "PassMark.PerformanceTest", "hosts": ["www.passmark.com"], "arch": ["x64", "arm64"],
+                    "pinned": {
+                        "x64": {**_PASSMARK_11, "size_bytes": 86369192,
+                                "url": "https://www.passmark.com/downloads/PerformanceTest_Windows_x86-64_V11.exe",
+                                "sha256": "963a0cccfa933428ae20c9a08f6a25986d01b57b99c4f26f96c2468f5c6201cd"},
+                        "arm64": {**_PASSMARK_11, "size_bytes": 88101256,
+                                  "url": "https://www.passmark.com/downloads/PerformanceTest_Windows_ARM_V11.exe",
+                                  "sha256": "87943cd58d2dc311ccdd6f9028ef0c43d63786230dbfccc4df70720ec6aeba80"}}},
     },
     "blender_benchmark": {
         # Blender Benchmark Launcher CLI 3.3.0: no winget package; the zip from Blender's download server, size and
@@ -110,14 +124,15 @@ INSTALLERS: Dict[str, dict] = {
         # 2026-10-19. Maxon publishes no SHA-256; its download server sends Content-MD5, pinned here with the size
         # (a newer upload under the same address is refused until it is pinned again). Cinebench.exe is at the
         # zip's root (the zip's own listing, read with range requests: x64 29,410 files / 4.1 GB unpacked,
-        # ARM64 29,358 files / 1.8 GB). Windows x64 and ARM64 only: Maxon has no Linux build (macOS is a dmg).
+        # ARM64 29,358 files / 1.8 GB). Pinned again on 2026-12-28: Maxon replaced both files on 2026-12-17 (2026.1.6;
+        # 2026.1.3 before), and each download's MD5 is the one its server sends. Windows x64 and ARM64 only: Maxon has no Linux build (macOS is a dmg).
         "windows": {"arch": ["x64", "arm64"], "zip_by_arch": {
             "x64": {
                 "product": "Cinebench 2026 (Windows x64)", "version": "2026",
                 "url": "https://mx-app-blob-prod.maxon.net/mx-package-production/website/windows/maxon/cinebench/"
                        "Cinebench2026_win_x86_64.zip",
-                "hosts": ["mx-app-blob-prod.maxon.net"], "size": 2697130801,
-                "md5": "593594ea7dc8385db9772daeb99ab1ad",
+                "hosts": ["mx-app-blob-prod.maxon.net"], "size": 2727640361,
+                "md5": "dcfc259175bd35e36d2cc497d998cb0c",
                 "folder": "cinebench-2026-x64", "exe": "Cinebench.exe",
                 "max_files": 30000, "max_unpacked": 4500 * 1024 ** 2,
                 "note": "About 4.1 GB once extracted. Cinebench may show Maxon's license agreement on its first "
@@ -126,8 +141,8 @@ INSTALLERS: Dict[str, dict] = {
                 "product": "Cinebench 2026 (Windows ARM64)", "version": "2026",
                 "url": "https://mx-app-blob-prod.maxon.net/mx-package-production/website/windows/maxon/cinebench/"
                        "Cinebench2026_win_arm64.zip",
-                "hosts": ["mx-app-blob-prod.maxon.net"], "size": 783373346,
-                "md5": "fa53a16db96f17b03d023b44e80ebe28",
+                "hosts": ["mx-app-blob-prod.maxon.net"], "size": 799662909,
+                "md5": "6bdbfcbb8c286778e0f532a8590d83cd",
                 "folder": "cinebench-2026-arm64", "exe": "Cinebench.exe",
                 "max_files": 30000, "max_unpacked": 2000 * 1024 ** 2,
                 "note": "About 1.8 GB once extracted. Cinebench may show Maxon's license agreement on its first "
