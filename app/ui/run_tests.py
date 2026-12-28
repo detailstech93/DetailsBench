@@ -1568,11 +1568,27 @@ def start_waiting(window, opener=open_report) -> bool:
     return False
 
 
+def resume_line(window, opener=open_report) -> bool:
+    """A line of tests cut short goes on in its own session, as a run from this screen: progress, Stop, each test's
+    report, the library (Dragon Q8B, 2026-12-28: its Resume button was on a screen that is hidden since the new look)."""
+    if running(window) or window.tests_page.busy:
+        return False
+    panel = window.automation_panel
+    what = panel.ask_to_resume()
+    if what is None:
+        return False
+    done = {i for i, _, _ in what["done"]}
+    ids = {item.workload.id for item in what["plan"]}
+    left = [e for e in window.tests_page.entries if e.id in ids - done] or \
+           [e for e in window.tests_page.entries if e.id in ids]
+    return launch(window, left, RunChoice(0, 0, 0), opener, start=lambda: panel.run_resumed(what))
+
+
 def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_report,
            confirm=None, tools_ready: bool = False, after=None, settings: Optional[Dict[str, dict]] = None,
-           shown: str = "") -> bool:
+           shown: str = "", start: Optional[Callable[[], bool]] = None) -> bool:
     """Start the plan of automatic tests; the report is written (and opened) when it ends. shown: the game settings
-    it runs with, for the line's progress."""
+    it runs with, for the line's progress. start: what starts it instead (an interrupted plan resumed)."""
     panel = window.automation_panel
     from app.ui import folder_check, reports_folder
     folder_check.look(window)           # owner 2026-12-27: a share lost since the start is said on the phone
@@ -1654,9 +1670,10 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
     panel.on_plan_finished = finished
     panel.on_step_report = step_report
     line_progress.started(window, automatic, shown, new=after is None)
-    started = panel.start_plan(tools_ready=tools_ready, workloads=[e.ref for e in automatic],
-                               profile=plan_profile(window.selected_profile(), choice), extra_runs=choice.extra_runs,
-                               confirm=confirm, **({"settings": settings} if settings else {}))
+    started = start() if start is not None else panel.start_plan(
+        tools_ready=tools_ready, workloads=[e.ref for e in automatic],
+        profile=plan_profile(window.selected_profile(), choice), extra_runs=choice.extra_runs,
+        confirm=confirm, **({"settings": settings} if settings else {}))
     # owner 2026-12-22: LibreHardwareMonitor starting first is a run on its way, not a refused one (Cyberpunk, first
     # in a line of 4 games, ran and the 3 others were dropped)
     waiting = not started and panel.lhm.active()

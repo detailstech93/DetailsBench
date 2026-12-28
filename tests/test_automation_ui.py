@@ -1,5 +1,6 @@
 """Automation panel with REAL child processes and a REAL temporary database (no confirmation dialogs)."""
 
+import json
 import sys
 import time
 from unittest.mock import patch
@@ -229,11 +230,8 @@ def test_resume_or_discard_an_interrupted_plan(qapp, tmp_path):
     assert panel.resume_plan() is False and path.exists()
     assert "is stored as failed" in asked[0]
     panel.ask_resume = lambda text: "resume"
-    over = []
-    panel.on_resumed = over.append
     assert panel.resume_plan() is True
     finish(qapp, panel)
-    assert over == [sid]                            # its report and the library (Dragon Q8B, 2026-12-28)
     runs = [(r["run_index"], r["is_warmup"], r["status"], r["score"]) for r in db.get_runs(sid, include_test=True)]
     assert runs == [(0, 1, "completed", 7.5), (1, 0, "failed", None), (2, 0, "completed", 8.0)]
     assert not path.exists() and panel.resume_btn.isHidden()
@@ -443,11 +441,47 @@ def test_a_line_with_games_asks_the_password_once_and_ends_it_with_the_line(monk
     assert order == ["password", "end"]
 
 
-def test_a_resumed_plan_gets_its_report_and_the_library(monkeypatch):
+def test_a_line_cut_short_goes_on_from_the_bar_like_any_run(qapp, tmp_path, monkeypatch):
+    """Dragon Q8B, 2026-12-28: the only Resume button was on a hidden screen, and a resumed line wrote no report and
+    nothing into the library."""
     from types import SimpleNamespace
     from app.library import sync
-    from app.ui.main_window import MainWindow
-    did = []
-    monkeypatch.setattr(sync, "after_run", lambda window, sid: did.append(("library", sid)))
-    MainWindow.resumed_over(SimpleNamespace(open_run_report=lambda sid: did.append(("report", sid))), 10)
-    assert did == [("report", 10), ("library", 10)]
+    from app.ui import automation_panel, reports_folder, run_tests
+    from app.ui.resume_bar import ResumeBar
+    panel, db = make_panel(tmp_path, [workload("tool_a", "print('SCORE=8')"),
+                                      workload("tool_b", "print('SCORE=9')")])
+    sid = db.create_session("Automated")
+    db.create_result(sid, "tool_a", "cpu", 7.5, status="completed", run_index=1)
+    item = {"repetitions": 1, "warmup_runs": 0, "timeout_seconds": 30, "settings": None}
+    journal = {"session_id": sid, "stamp": "20261228_152422", "cooldown_seconds": 0, "created": "2026-12-28T15:24:22",
+               "items": [{"workload_id": "tool_a", **item}, {"workload_id": "tool_b", **item}],
+               "done": [["tool_a", 1, False]], "current": None}
+    path = panel.journal_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(journal), encoding="utf-8")
+    asked, sent, opened, pages = [], [], [], []
+    monkeypatch.setattr(panel, "ask_permissions", asked.append)
+    monkeypatch.setattr(panel.lhm, "ensure", lambda go: go())
+    monkeypatch.setattr(automation_panel.telemetry_sources, "new_sampler", lambda: None)
+    monkeypatch.setattr(sync, "after_run", lambda window, s: sent.append(s))
+    monkeypatch.setattr(reports_folder, "folder", lambda window: tmp_path / "reports")
+    entries = [SimpleNamespace(id=w.id, name=w.display_name, ref=w, waits_for_typed_score=lambda: False)
+               for w in panel.workloads]
+    page = SimpleNamespace(entries=entries, busy=False, watch=lambda state, stop, **k: pages.append(state),
+                           offer_report=lambda fn: None)
+    window = SimpleNamespace(db=db, automation_panel=panel, tests_page=page, status_label=SimpleNamespace(setText=str),
+                             frame_panel=SimpleNamespace(is_running=lambda: False, data_dir=tmp_path))
+    bar = ResumeBar(None)
+    panel.on_unfinished = bar.offer
+    panel.reload()
+    assert not bar.isHidden() and "1 run left" in bar.label.text()
+    panel.ask_resume = lambda text: "later"
+    assert run_tests.resume_line(window, opener=opened.append) is False and not asked and not pages
+    panel.ask_resume = lambda text: "resume"
+    assert run_tests.resume_line(window, opener=opened.append) is True
+    assert bar.isHidden() and len(pages) == 1 and len(asked) == 1
+    finish(qapp, panel)
+    assert [(r["benchmark_name"], r["score"]) for r in db.get_runs(sid, include_test=True)] == [
+        ("tool_a", 7.5), ("tool_b", 9.0)]
+    assert sent == [sid] and len(opened) == 1 and "Summary" in opened[0].name
+    assert len(list(opened[0].parent.glob("*.html"))) == 3 and bar.isHidden() and not path.exists()

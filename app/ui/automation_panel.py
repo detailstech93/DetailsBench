@@ -228,8 +228,7 @@ class AutomationPanel(QGroupBox):
         self.reports: list = []
         self.on_plan_finished: Optional[Callable[[int, str], None]] = None    # set by the Tests screen
         self.on_not_started: Optional[Callable[[], None]] = None     # the same, while the sensors are prepared
-        self.on_resumed: Optional[Callable[[int], None]] = None      # a resumed plan is over: its report, the library
-        self._resumed = False
+        self.on_unfinished: Callable[[int], None] = lambda runs: None    # runs left of an interrupted plan (0: none)
         self.on_failures: Optional[Callable[[str, int], None]] = None    # a test did not complete: offer a report
         self.on_step_report: Optional[Callable[[int, int, str], None]] = None  # each step (a test's report)
         self.asking = False          # the "start these runs?" question is open (after the sensors were prepared)
@@ -325,6 +324,7 @@ class AutomationPanel(QGroupBox):
         if data is not None:
             left = plan_journal.remaining_runs(data)
             self.resume_btn.setText(f"Resume interrupted plan ({left} run(s) left)...")
+        self.on_unfinished(plan_journal.remaining_runs(data) if data is not None else 0)
 
     def ask_resume(self, text: str) -> str:
         """'resume', 'later' or 'discard'."""
@@ -336,12 +336,17 @@ class AutomationPanel(QGroupBox):
         return {resume: "resume", discard: "discard"}.get(box.clickedButton(), "later")
 
     def resume_plan(self) -> bool:
-        if self.is_running() or self.db is None:
-            return False
+        what = self.ask_to_resume()
+        return what is not None and self.run_resumed(what)
+
+    def ask_to_resume(self) -> Optional[dict]:
+        """The interrupted plan when the owner wants it to go on, else None (discarded, or left for later)."""
+        if self.is_running() or self.lhm.busy() or self.db is None:
+            return None
         data = self.unfinished_plan()
         if data is None:
             self.update_resume()
-            return False
+            return None
         plan, done, interrupted, missing = plan_journal.plan_from_journal(data, self.workloads)
         lines = [f"A plan of session #{data['session_id']} (started {data.get('created', '?')}) did not finish.",
                  f"{plan_journal.remaining_runs(data)} run(s) left."]
@@ -361,14 +366,31 @@ class AutomationPanel(QGroupBox):
             plan_journal.PlanJournal(self.journal_path()).finish()
             self.status_label.setText("Interrupted plan discarded; the runs already stored stay stored.")
             self.update_resume()
-            return False
+            return None
         if choice != "resume":
-            return False
+            return None
         if session_gone:
             self.status_label.setText("The interrupted plan cannot be resumed: its session was deleted.")
+            return None
+        return {"data": data, "plan": plan, "done": done, "interrupted": interrupted}
+
+    def run_resumed(self, what: dict, tools_ready: bool = False) -> bool:
+        """what: ask_to_resume's answer."""
+        if self.telemetry_box.isChecked() and not tools_ready:      # the same sensors as the runs before it
+            started = []
+
+            def go():
+                started.append(self.run_resumed(what, True))
+                callback, self.on_not_started = self.on_not_started, None
+                if callback is not None and not started[0]:
+                    callback()
+            self.lhm.ensure(go)
+            return bool(started and started[0])
+        if self.is_running():
             return False
+        data, plan, done, interrupted = what["data"], what["plan"], what["done"], what["interrupted"]
         sid = int(data["session_id"])
-        self.last_session_id, self.last_summary, self._resumed = sid, None, True
+        self.last_session_id, self.last_summary = sid, None
         self.ask_permissions([item.workload for item in plan])
         self.plan_profile = None                # a resumed plan takes no queued tests (its counts are not known)
         self._start_worker(sid, plan, float(data.get("cooldown_seconds") or 0),
@@ -428,6 +450,7 @@ class AutomationPanel(QGroupBox):
         self.worker.asks = True
         self.worker.finished_plan.connect(self._on_finished)
         self._set_running(True)
+        self.on_unfinished(0)
         self.plan_started_at, self.plan_ended_at = time.monotonic(), None     # for the remote page's times
         self.worker.start()
 
@@ -913,9 +936,6 @@ class AutomationPanel(QGroupBox):
             callback(self.last_session_id, text)
         else:                                   # started from Advanced: no line of tests follows
             notify.run_over(bool(getattr(summary, "stopped", False)))
-            if self._resumed and self.on_resumed is not None:
-                self.on_resumed(self.last_session_id)
-        self._resumed = False
         if isinstance(summary, RunSummary) and self.on_failures is not None:
             failed = failed_tests(summary.records)
             if failed:

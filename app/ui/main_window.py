@@ -505,6 +505,9 @@ class MainWindow(QMainWindow):
         from app.ui.folder_bar import FolderBar
         self.folder_bar = FolderBar(self)      # shown while a picked folder is not connected
         main_layout.addWidget(self.folder_bar)
+        from app.ui.resume_bar import ResumeBar
+        self.resume_bar = ResumeBar(self)      # shown while a line of tests was cut short
+        main_layout.addWidget(self.resume_bar)
         from app.ui.problem_report_ui import ProblemBar
         self.problem_bar = ProblemBar(lambda: self.report_problem(self.problem_session))
         self.problem_session: Optional[int] = None
@@ -846,13 +849,6 @@ class MainWindow(QMainWindow):
         """Advanced > Phone notifications (owner 2026-12-15)."""
         from app.ui.notify_dialog import NotifyDialog
         NotifyDialog(self.frame_panel.data_dir, self).exec()
-
-    def resumed_over(self, session_id: int):
-        """An interrupted plan was resumed to its end: its report and the library, as after a run from the Tests screen
-        (Dragon Q8B, 2026-12-28: only that screen's own runs got them)."""
-        from app.library.sync import after_run
-        self.open_run_report(session_id)
-        after_run(self, session_id)
 
     def open_run_report(self, session_id: int):
         """A run from Results > My runs: its report written again (the same files) and opened."""
@@ -1432,7 +1428,7 @@ class MainWindow(QMainWindow):
             lambda: self.environment_profile.to_dict() if self.environment_profile else None,
             on_session_changed=self.refresh_history_screen, parent=tab)
         self.automation_panel.on_failures = self.offer_problem_report
-        self.automation_panel.on_resumed = self.resumed_over
+        self.automation_panel.on_unfinished = self.resume_bar.offer
         layout.addWidget(self.automation_panel)
         from app.ui.frame_capture_panel import FrameCapturePanel
         self.frame_panel = FrameCapturePanel(
