@@ -56,6 +56,7 @@ def test_opencl_says_why_geekbench_does_not_use_microsofts_and_stays_not_support
     from app.library.failures import NOT_SUPPORTED
     arm["there"] = pack
     wl = gb.GeekbenchWorkload("geekbench7_gpu_opencl", exe="gb.exe", runner=arm["run"])
+    wl._opencl_linux = False                                    # a Windows PC, also when the tests run on Linux
     assert wl.availability()[0]                                 # no pack is asked for: it would not help
     device, why = wl._device()
     assert device is None and "OpenCLOn12" in why and any(x in why for x in NOT_SUPPORTED)
