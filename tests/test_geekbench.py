@@ -529,14 +529,11 @@ def test_cuda_is_hidden_without_an_nvidia_driver():
     assert gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="gb7").system_blocks(**none) is None
 
 
-def test_geekbench_7_waits_for_a_typed_score_on_windows_arm(monkeypatch):
-    """7.0.0 on the Windows ARM board printed only the result link (2026-10-23)."""
-    from app.frames import provision
-    monkeypatch.setattr(sys, "platform", "win32")
-    monkeypatch.setattr(provision, "native_arch", lambda: "arm64")
-    assert gb.GeekbenchWorkload("geekbench7_cpu", exe="gb7").typed_score
-    monkeypatch.setattr(provision, "native_arch", lambda: "x64")
+def test_geekbench_7_reads_its_scores_on_windows_arm_too(monkeypatch):
+    """7.0.0 printed only the link on the Radxa Dragon Q8B (2026-10-23); 7.1.2 prints the scores (2026-12-28)."""
+    monkeypatch.setattr(gb, "windows_arm", lambda: True)
     assert not gb.GeekbenchWorkload("geekbench7_cpu", exe="gb7").typed_score
+    assert gb.GeekbenchWorkload("geekbench6_cpu", exe="gb6").typed_score
 
 
 
