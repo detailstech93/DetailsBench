@@ -11,6 +11,7 @@ from app.install.plans import Host, plan_for
 from app.library import attribution
 from app.pro import passmark12
 from app.report import _passmark12_section
+from app.storage import disk_tools
 from app.ui.tests_page import program_key
 from data.test_catalog import TEST_INFO
 
@@ -199,36 +200,79 @@ def test_no_npu_is_said_and_the_test_is_then_listed_as_not_supported(tmp_path):
 
 
 class FakeDesk:
-    """Windows: PerformanceTest's window (pid -1) opens behind another program's."""
+    """PerformanceTest (pid -1): a welcome window in front first, then its main window opens behind another program's."""
     def __init__(self, takes=True):
-        self.front, self.takes, self.asked = 7, takes, []
-
-    def foreground_pid(self):
-        return self.front
+        self.hwnd, self.takes, self.asked, self.looks = 5, takes, [], 0
 
     def windows(self, pids):
         from app.simulation.desktop import Window
-        return [Window(5, -1, "c", ""), Window(6, -1, "c", "PerformanceTest")] if pids == {-1} else []
+        self.looks += 1
+        if self.looks == 2:
+            self.hwnd = 99                                      # the welcome window closed: the app is in front again
+        welcome, main = Window(5, -1, "c", "PerformanceTest"), Window(6, -1, "c", "PerformanceTest 12")
+        return [welcome] if self.looks == 1 else [Window(4, -1, "c", "Placeholder"), main]
+
+    def front(self):
+        return self.hwnd, 7 if self.hwnd == 99 else -1
+
+    def area(self, hwnd):
+        return {4: 1, 5: 100, 6: 900}[hwnd]
+
+    def program(self, pid, parent):
+        return ("python.exe", False) if pid == 7 else ("PerformanceTest.exe", False)
 
     def focus(self, hwnd):
         self.asked.append(hwnd)
-        self.front = -1 if self.takes else self.front
+        self.hwnd = hwnd if self.takes else self.hwnd
 
 
-def test_its_window_is_brought_to_the_front_once_or_the_note_says_it_was_not(tmp_path, monkeypatch):
+def test_its_main_window_is_kept_in_front_and_a_run_behind_says_so(tmp_path, monkeypatch):
     monkeypatch.setattr("app.automation.process.terminate_tree", lambda pid: None)
     monkeypatch.setattr(FakeProgram, "done", None)
     monkeypatch.setattr(FakeProgram, "writes", None)
 
     def job(desk):
         work = tmp_path / "work"
-        return admin_helper._passmark12_job("CPU_ALL", 0.5, threading.Event(), popen=FakeProgram, desk=desk,
+        return admin_helper._passmark12_job("CPU_ALL", 1.5, threading.Event(), popen=FakeProgram, desk=desk,
                                             folder_maker=lambda: work.mkdir() or work, program=tmp_path / "p.exe",
-                                            results=tmp_path, already=lambda: False)["in_front"]
+                                            results=tmp_path, already=lambda: False)["front"]
     desk, refused = FakeDesk(), FakeDesk(takes=False)
-    assert job(desk) is True and desk.asked == [6]
-    assert job(refused) is False
+    assert job(desk) == [[0, ""], [1, ""]] and desk.asked == [6]
+    assert job(refused) == [[0, ""], [1, "python.exe"]]
+    # a test program it started is in front, or the start is over: nothing is touched
+    desk = FakeDesk(takes=False)
+    desk.looks, desk.hwnd = 2, 99
+    assert admin_helper._who_is_in_front(-1, desk, False) == "python.exe" and desk.asked == []
+    desk.program = lambda pid, parent: ("PT_SpaceBattle.exe", True)
+    assert admin_helper._who_is_in_front(-1, desk, True) == "" and desk.asked == []
     text = passmark12.read_marks(_write(tmp_path, m252={"Primary": "5.0"}))
-    for front, said in ((False, True), (True, False)):
-        r = _run(tmp_path, monkeypatch, "passmark12_cpu", {"status": "exited", "marks": text, "in_front": front})[1]
-        assert ("stayed behind" in r.note) is said
+    for front, said in (([[s, "python.exe"] for s in range(9)] + [[9, ""]], "behind another program's in 9 of 10"),
+                        ([[0, "python.exe"], [1, ""]], None)):
+        r = _run(tmp_path, monkeypatch, "passmark12_cpu", {"status": "exited", "marks": text, "front": front})[1]
+        assert said in r.note if said else "behind" not in r.note
+    assert (tmp_path / "run" / "passmark12_window.txt").read_text().splitlines() == [
+        "0 s: python.exe in front", "1 s: PassMark in front"]
+
+
+def test_a_disk_run_lets_the_drive_rest_after_the_last_one(tmp_path, monkeypatch):
+    # 2026-12-29: runs back to back, the write part fell from 6.2 to 0.8 GB/s in four of them
+    class Stop:
+        waited, stopped = [], False
+
+        def wait(self, seconds):
+            self.waited.append(round(seconds))
+            return self.stopped
+    monkeypatch.setattr(disk_tools, "_last_end", [None])
+    monkeypatch.setattr(passmark12.sys, "platform", "win32")
+    text = passmark12.read_marks(_write(tmp_path, m297={"Primary": "5.0"}, m252={"Primary": "5.0"}))
+    helper = FakeHelper({"status": "exited", "marks": text})
+
+    def run(test_id):
+        w = passmark12.PassMark12Workload(test_id, exe=tmp_path / passmark12.EXE_NAME, helper=helper)
+        return w.run(RunContext(output_dir=str(tmp_path / "run"), timeout_seconds=60, stop_event=Stop()))
+    assert "rested" not in run("passmark12_disk").note and Stop.waited == []
+    assert "the drive rested 120 s" in run("passmark12_disk").note and Stop.waited == [120]
+    assert "rested" not in run("passmark12_cpu").note and Stop.waited == [120]
+    Stop.stopped = True
+    asked = len(helper.asked)
+    assert run("passmark12_disk").status == "cancelled" and len(helper.asked) == asked

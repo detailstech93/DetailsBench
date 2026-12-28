@@ -308,14 +308,25 @@ def _passmark_job(group: str, timeout: float, stop: threading.Event, popen=subpr
 FRONT_SECONDS = 10
 
 
-def _bring_forward(pid: int, desk) -> bool:
-    """PerformanceTest 12's window opened behind the others (owner, two PCs, 2026-12-29). True when it is in front."""
-    if desk.foreground_pid() == pid:
-        return True
+def _who_is_in_front(pid: int, desk, help_it: bool) -> Optional[str]:
+    """"" when PerformanceTest 12's main window (its largest) or a test program it started is in front, else the
+    name of the program that is; None before its window opens. help_it: bring the window forward first.
+    The first fix stopped at the first window of the program in front (its welcome window, then the main one opened
+    behind: seen with windows of our own, 2026-12-29) and still said the window was in front."""
     shown = [w for w in desk.windows({pid}) if w.title]
-    if shown:
-        desk.focus(shown[0].hwnd)
-    return desk.foreground_pid() == pid
+    if not shown:
+        return None
+    main = max(shown, key=lambda w: desk.area(w.hwnd)).hwnd
+    for ask in ((True, False) if help_it else (False,)):
+        hwnd, owner = desk.front()
+        if hwnd == main:
+            return ""
+        name, its_test = desk.program(owner, pid)
+        if its_test:
+            return ""
+        if ask:
+            desk.focus(main)
+    return name
 
 
 def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=subprocess.Popen,
@@ -339,19 +350,20 @@ def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=sub
             proc = popen([str(exe), "--script", str(script)], cwd=str(Path(exe).parent))
         except OSError as e:
             return {"op": "done", "status": "start_failed", "error": f"could not start: {e}"}
-        status, front, tries = "exited", False, 0
+        status, seen, looks = "exited", [], 0
         if desk is None and sys.platform == "win32":
             from app.simulation.desktop import Win32Desktop
             desk = Win32Desktop()
         while proc.poll() is None:
             waited = time.monotonic() - started
-            # only at the start, once a second: its 3D test opens a window of its own later
-            if desk and not front and waited < FRONT_SECONDS and waited >= tries:
-                tries = int(waited) + 1
+            if desk and waited >= looks:        # once a second to the end; brought forward only at the start
+                looks = int(waited) + 1
                 try:
-                    front = _bring_forward(proc.pid, desk)
+                    who = _who_is_in_front(proc.pid, desk, waited < FRONT_SECONDS)
                 except OSError:
-                    pass
+                    who = None
+                if who is not None:
+                    seen.append([int(waited), who])
             if stop.is_set() or time.monotonic() - started >= timeout:
                 status = "stopped" if stop.is_set() else "timed_out"
                 terminate_tree(proc.pid)    # our own child and the test programs it started
@@ -360,7 +372,7 @@ def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=sub
             time.sleep(0.2)
         new = sorted(set(results.glob("PT_Baseline_*.json")) - before)
         return {"op": "done", "status": status, "exit_code": proc.returncode,
-                "duration_seconds": time.monotonic() - started, "in_front": front,
+                "duration_seconds": time.monotonic() - started, "front": seen,
                 "marks": passmark12.read_marks(new[-1]) if new else ""}
     finally:
         shutil.rmtree(folder, ignore_errors=True)

@@ -138,6 +138,23 @@ class Win32Desktop:
         hwnd = self.user32.GetForegroundWindow()
         return self._pid_of(hwnd)[0] if hwnd else None
 
+    def front(self) -> Tuple[int, Optional[int]]:
+        """(window, process) in front; (0, None) when there is none."""
+        hwnd = self.user32.GetForegroundWindow()
+        return (int(hwnd), self._pid_of(hwnd)[0]) if hwnd else (0, None)
+
+    def area(self, hwnd: int) -> int:
+        r = self.w.RECT()
+        return (r.right - r.left) * (r.bottom - r.top) if self.user32.GetWindowRect(hwnd, ctypes.byref(r)) else 0
+
+    def program(self, pid: Optional[int], parent: int) -> Tuple[str, bool]:
+        """(name of the program, whether `parent` started it)."""
+        try:
+            proc = psutil.Process(pid)
+            return proc.name(), parent in [p.pid for p in proc.parents()]
+        except (psutil.Error, TypeError, ValueError):
+            return "nothing", False
+
     def focus(self, hwnd: int) -> None:
         """Ask Windows to bring the window to the front (it may refuse; the caller checks)."""
         fg = self.user32.GetForegroundWindow()

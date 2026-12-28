@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Optional, Tuple
 
 from app.automation.workload import RunContext, Workload, WorkloadResult
+from app.storage import disk_tools
 
 # test id: (the mark's id in the results file, its name, the script's group, benchmark type)
 MODES = {
@@ -181,13 +182,25 @@ class PassMark12Workload(Workload):
         folder = Path(ctx.output_dir).resolve()
         folder.mkdir(parents=True, exist_ok=True)
         command = [str(self.exe), "--script", f"<script: RUN {self.group}>"]
+        disk, rest = self.id == "passmark12_disk", 0.0
+        if disk:        # back to back, its write test fell to an eighth in 4 of 6 runs (2026-12-29)
+            rest = disk_tools.rest_drive(ctx.stop_event)
+            if rest is None:
+                return WorkloadResult(status="cancelled", error="stopped by user")
         answer, ended = through_helper(self._helper, command, lambda helper: helper.passmark12(
             self.group, ctx.timeout_seconds, ctx.stop_event))
+        if disk:
+            disk_tools.disk_run_ended()
         if ended:
             return ended
         marks, text = folder / "passmark12_marks.json", str(answer.get("marks") or "")
+        seen = answer.get("front") or []
+        behind = sum(1 for _s, who in seen if who)
         try:
             marks.write_text(text, encoding="utf-8")
+            (folder / "passmark12_window.txt").write_text(
+                "".join(f"{s} s: {who + ' in front' if who else 'PassMark in front'}\n" for s, who in seen),
+                encoding="utf-8")
         except OSError:
             pass
         exit_code, status = answer.get("exit_code"), answer.get("status")
@@ -208,7 +221,9 @@ class PassMark12Workload(Workload):
                                      "passmark12_npu": "npu"}.get(self.id, ""))
         note = (f"PassMark PerformanceTest 12; test: {self.mark} ({self.group}); PassMark's default test length"
                 + (f"; tested: {part}" if part else "")
-                + ("; its window stayed behind the others" if answer.get("in_front") is False else ""))
+                + (f"; its window was behind another program's in {behind} of {len(seen)} looks, one a second"
+                   if behind > 2 else "")
+                + (f"; {disk_tools.rest_note(rest)}" if rest >= 1 else ""))
         return WorkloadResult(status="completed", score=round(score, 1), unit=UNIT, metrics={}, note=note, **common)
 
 

@@ -48,6 +48,20 @@ REST_SECONDS = 120                  # between disk runs: the drive empties its w
 _last_end: List[Optional[float]] = [None]      # time.monotonic() when the last disk run of this app ended
 
 
+def rest_drive(stop_event, clock=time.monotonic) -> Optional[float]:
+    """Wait until REST_SECONDS have passed since the last disk run; the seconds waited, None when stopped."""
+    rest = 0.0 if _last_end[0] is None else max(0.0, REST_SECONDS - (clock() - _last_end[0]))
+    return None if rest > 0 and stop_event.wait(rest) else rest
+
+
+def disk_run_ended(clock=time.monotonic) -> None:
+    _last_end[0] = clock()
+
+
+def rest_note(rest: float) -> str:
+    return f"the drive rested {rest:.0f} s before this run (its write cache empties after the previous disk run)"
+
+
 @dataclass(frozen=True)
 class DiskTest:
     id: str
@@ -230,11 +244,9 @@ class StorageWorkload(Workload):
     def run(self, ctx: RunContext) -> WorkloadResult:
         if not self.exe:
             return WorkloadResult(status="skipped", error=f"{self.tool.display_name}: not found")
-        rest = 0.0
-        if _last_end[0] is not None:
-            rest = max(0.0, REST_SECONDS - (self.clock() - _last_end[0]))
-            if rest > 0 and ctx.stop_event.wait(rest):
-                return WorkloadResult(status="cancelled", error="stopped by user")
+        rest = rest_drive(ctx.stop_event, self.clock)
+        if rest is None:
+            return WorkloadResult(status="cancelled", error="stopped by user")
         folder = Path(ctx.output_dir)
         rows, metrics, commands = [], {}, []
         total = 0.0
@@ -270,7 +282,7 @@ class StorageWorkload(Workload):
                     if key in values:
                         metrics[f"{test.id}_{key}"] = (values[key], unit)
         finally:
-            _last_end[0] = self.clock()
+            disk_run_ended(self.clock)
             try:
                 (folder / TEST_FILE).unlink()          # the test file this run created, nothing else
             except OSError:
@@ -284,8 +296,7 @@ class StorageWorkload(Workload):
             return WorkloadResult(status="invalid", error=f"output not usable: {rows[0][2] if rows else 'no tests'}",
                                   metrics=metrics, **common)
         metrics["tests_with_errors"] = ", ".join(t.label for t, _v, e in rows if e)
-        notes = [f"the drive rested {rest:.0f} s before this run (its write cache empties after the previous disk "
-                 "run)"] if rest >= 1 else []
+        notes = [rest_note(rest)] if rest >= 1 else []
         if self.tool is FIO and windows_arm():
             notes.append("fio's x64 build, run emulated by Windows on ARM (fio has no ARM build for Windows)")
         note = "; ".join(notes) or None
