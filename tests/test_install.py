@@ -438,11 +438,16 @@ def test_geekbench_6_comes_back_through_winget():
     # owner, 2026-10-20: Geekbench 6 is listed again; winget installs Primate Labs' own setup (x64 only there)
     plan = plan_for("geekbench_6", host=WIN_X64)
     assert plan["kind"] == "winget" and plan["winget"] == "PrimateLabs.Geekbench.6"
-    assert plan["hosts"] == ["cdn.geekbench.com"]
+    assert plan["hosts"] == ["cdn.geekbench.com", "geekbench-cdn.b-cdn.net"]
     # owner's GEEKOM, 2026-11-17: Geekbench 7 showed "not installed" with no Install on Windows
     for test_id in ("geekbench_7", "geekbench7_cpu", "geekbench7_gpu_vulkan"):
         plan = plan_for(test_id, host=WIN_X64)
         assert plan["kind"] == "winget" and plan["winget"] == "PrimateLabs.Geekbench.7"
+        # owner's Q8B, 2026-12-28: 7.1.2 names the server behind cdn.geekbench.com and was refused; another one still is
+        text = ("Found Geekbench 7 [PrimateLabs.Geekbench.7]\nVersion: 7.1.2\nInstaller:\n"
+                "  Installer Url: https://%s/Geekbench-7.1.2-WindowsSetup.exe\n  Installer SHA256: " + "a" * 64 + "\n")
+        for host, fine in (("geekbench-cdn.b-cdn.net", True), ("cdn.geekbench.com", True), ("other.b-cdn.net", False)):
+            assert bool(winget.parse_show(text % host, test_id, plan["winget"], plan["hosts"]).problem) is not fine
 
 
 def test_install_several_answered_on_the_remote_page_asks_nothing_at_the_pc(qapp):

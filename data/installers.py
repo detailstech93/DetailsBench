@@ -199,7 +199,8 @@ INSTALLERS: Dict[str, dict] = {
     # winget lists only that x64 installer, but since Geekbench 6.2 it holds the native Windows on ARM build too
     # (Primate Labs' 6.2 notes), and winget on an ARM PC falls back to the x64 installer when there is no ARM64 one
     # (owner, 2026-10-22: before the Windows ARM test)
-    "geekbench_6": {"windows": {"winget": "PrimateLabs.Geekbench.6", "hosts": ["cdn.geekbench.com"],
+    "geekbench_6": {"windows": {"winget": "PrimateLabs.Geekbench.6",
+                                "hosts": ["cdn.geekbench.com", "geekbench-cdn.b-cdn.net"],
                                 "arch": ["x64", "arm64"]}},
 }
 
@@ -260,7 +261,10 @@ INSTALLERS["geekbench_7"] = {"linux": {"arch": ["x64", "arm64"], "zip_by_arch": 
     "x64": _GEEKBENCH_LINUX[7], "arm64": _GEEKBENCH_LINUX_ARM[7]}}}
 # Windows: winget's PrimateLabs.Geekbench.7 (7.1.0, cdn.geekbench.com, read 2026-11-17); it had no Windows install, so
 # Geekbench 7 showed "not installed" with no Install (owner's GEEKOM, 2026-11-17)
-INSTALLERS["geekbench_7"]["windows"] = {"winget": "PrimateLabs.Geekbench.7", "hosts": ["cdn.geekbench.com"],
+# 7.1.2 (2026-12-15) names geekbench-cdn.b-cdn.net: cdn.geekbench.com is another name of it (its DNS record), and the
+# installer from both is one file, signed by Primate Labs (read 2026-12-28); it downloads the program itself
+INSTALLERS["geekbench_7"]["windows"] = {"winget": "PrimateLabs.Geekbench.7",
+                                        "hosts": ["cdn.geekbench.com", "geekbench-cdn.b-cdn.net"],
                                         "arch": ["x64", "arm64"]}
 for _id in ("geekbench7_cpu", "geekbench7_gpu_opencl", "geekbench7_gpu_vulkan", "geekbench7_gpu_cuda"):
     INSTALLERS[_id] = INSTALLERS["geekbench_7"]

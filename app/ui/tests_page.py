@@ -184,6 +184,13 @@ def state_text(entry: TestEntry) -> str:
     return f"⚠ {lacks}" if lacks else STATE_TEXT.get(entry.state, entry.state)
 
 
+def mode_text(entry: TestEntry) -> str:
+    """Owner 2026-12-28: a test whose score is typed said "Automatic", as its run is started by the app."""
+    if entry.mode == AUTOMATIC and entry.waits_for_typed_score():
+        return "You type the score"
+    return MODE_TEXT.get(entry.mode, entry.mode)
+
+
 SKIP_TIPS = {"test": "Ends only the test going on (the report says how far it got); the other tests go on.",
              "download": "Ends only the download going on; the next one in line starts.",
              "game": "Ends only the game going on (its settings and saves are put back, its report says how far "
@@ -624,7 +631,7 @@ class TestsPage(QWidget):
             top.setFont(0, f)
             self.tree.addTopLevelItem(top)
             for e in members:
-                item = QTreeWidgetItem([name_text(e), state_text(e), MODE_TEXT.get(e.mode, e.mode),
+                item = QTreeWidgetItem([name_text(e), state_text(e), mode_text(e),
                                         "yes" if e.verified else "not yet",
                                         minutes_text(e.expected_minutes, e.time_source), ""])
                 item.setData(0, Qt.UserRole, e.id)

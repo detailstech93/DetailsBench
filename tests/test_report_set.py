@@ -1,5 +1,7 @@
 """One report per test, a folder per run of several tests and a final report (owner, 2026-10-20)."""
 
+import pytest
+
 from app.database import Database
 from app.export import build_session_export
 from app import report_set as rs
@@ -320,7 +322,8 @@ def test_typed_scores_replace_the_runs_that_printed_none_and_the_report_is_writt
     assert "invalid" not in first.read_text(encoding="utf-8").lower()
 
 
-def test_a_test_whose_score_is_typed_opens_its_report_only_after_the_scores(tmp_path, monkeypatch):
+@pytest.mark.parametrize("printed", [False, True])
+def test_a_test_whose_score_is_typed_opens_its_report_only_after_the_scores(tmp_path, monkeypatch, printed):
     # Fedora s10, 2026-11-19: the report of the 3 "invalid" Geekbench 6 runs opened before the scores were typed
     from types import SimpleNamespace
     from app.ui import reports_folder, run_tests
@@ -339,9 +342,13 @@ def test_a_test_whose_score_is_typed_opens_its_report_only_after_the_scores(tmp_
     entry = SimpleNamespace(id="geekbench6_cpu", name="Geekbench 6", ref="geekbench6_cpu", waits_for_typed_score=lambda: True)
     assert run_tests.launch(window, [entry], SimpleNamespace(extra_runs=0), opener=opened.append,
                             after=lambda s: None)
-    db.create_result(sid, "geekbench6_cpu", "cpu", None, unit="pts", status="invalid", run_index=1,
+    db.create_result(sid, "geekbench6_cpu", "cpu", 2000.0 if printed else None, unit="pts",
+                     status="completed" if printed else "invalid", run_index=1,
                      note="https://browser.geekbench.com/v6/cpu/1", duration_seconds=3)
     panel.on_plan_finished(sid, "Session done: 1 invalid.")
+    if printed:                         # the program gave its score after all: nothing to type (owner 2026-12-28)
+        assert followed == [] and len(opened) == 1
+        return
     assert followed == [sid] and opened == []                   # saved, waiting for the scores
     assert window.tests_page.offered is not None                # "Open the report" stays offered
 

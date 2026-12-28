@@ -504,6 +504,12 @@ def test_typed_tests_stand_by_name_with_their_names_under_each_other(qapp):
     page.set_entries([entry("geekbench_6", source="library"), entry("3dmark", source="library"),
                       entry("geekbench6_gpu_opencl", source="library", group="gpu")])
     assert list(page.items) == sorted(page.items, key=lambda i: page.items[i].text(0).lower())
+    # owner, 2026-12-28: they said "Automatic", as the app starts the run
+    from types import SimpleNamespace
+    from app.catalog import AUTOMATIC
+    from app.ui.tests_page import mode_text
+    assert [mode_text(SimpleNamespace(mode=AUTOMATIC, waits_for_typed_score=lambda typed=typed: typed))
+            for typed in (True, False)] == ["You type the score", "Automatic"]
     item = page.items["geekbench_6"]
     assert not item.icon(0).isNull()                    # the box's place is kept free
     page.show_marks({"geekbench_6": "ok"}, ["geekbench_6"])

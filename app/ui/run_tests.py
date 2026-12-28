@@ -1606,7 +1606,8 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
 
     def finished(session_id: int, text: str):
         stopped = bool(getattr(getattr(panel, "last_summary", None), "stopped", False))
-        typed = len(automatic) == 1 and automatic[0].waits_for_typed_score() and not stopped
+        typed = (len(automatic) == 1 and automatic[0].waits_for_typed_score() and not stopped
+                 and not printed_score(window.db, session_id, automatic[0].id))
         # a score still to be typed: the report is saved but opens only once the scores are in (owner, Fedora s10
         # 2026-11-19: a report of "invalid" runs opened before the scores were typed)
         # owner 2026-12-21: in a line of games only the general report opens (Cyberpunk's opened on its own)
@@ -1748,6 +1749,17 @@ def run_more(window, entry: TestEntry, session_id: int, why: str, nth: int, open
     if not started:
         panel.on_not_started = not_started
     window.tests_page.watch(lambda: plan_state(panel, result), panel.emergency_stop)
+
+
+def printed_score(db, session_id: int, test_id: str) -> bool:
+    """The program gave the score itself after all (Geekbench 7 on Windows ARM: 7.0.0 printed only the link, newer ones
+    are not known): nothing is left to type."""
+    try:
+        runs = [r for r in db.get_runs(session_id, test_id) if not r.get("is_warmup") and not r.get("is_manual")]
+    except Exception:
+        logger.exception("Could not read the runs back")
+        return False
+    return bool(runs) and all(r.get("status") == "completed" and r.get("score") is not None for r in runs)
 
 
 def _result_pages(db, session_id: int, test_id: str, run: Optional[int] = None) -> dict:
