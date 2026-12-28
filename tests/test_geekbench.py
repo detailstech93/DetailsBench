@@ -177,8 +177,9 @@ def test_a_failed_upload_is_invalid_not_a_score(tmp_path, monkeypatch):
     assert r.status == "invalid" and r.score is None and "exit code 1" in r.error
 
 
-def test_a_build_without_vulkan_is_named_and_the_test_stays_offered(tmp_path):
+def test_a_build_without_vulkan_is_named_and_the_test_stays_offered(tmp_path, monkeypatch):
     """Owner's Raspberry Pi 5, 2026-12-23: 7.1.0 for Linux ARM has no Vulkan, 6.7.1 has; never one rule for all."""
+    monkeypatch.setattr(gb, "windows_arm", lambda: False)      # also when the tests run on a Windows ARM PC
     def listed(content):
         (tmp_path / "geekbench_aarch64").write_bytes(content)
         wl = gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe=str(tmp_path / "geekbench7"), gpu_name=lambda: None,
