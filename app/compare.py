@@ -154,6 +154,15 @@ def _issue(level: str, code: str, message: str) -> Dict[str, str]:
     return {"level": level, "code": code, "message": message}
 
 
+def _ran_emulated(benchmark: str, side: Mapping) -> bool:
+    """This test itself, not another one of its session (Radxa Dragon Q8B, 2026-12-28: fio in the same line of tests
+    kept 7-Zip's own ARM64 build from being compared). A manifest that does not list the test: the session's word."""
+    for entry in _path(side, "manifest", "benchmarks") or []:
+        if isinstance(entry, Mapping) and entry.get("name") == benchmark:
+            return entry.get("comparable_to_native") is False
+    return _bool(_path(side, "manifest", "comparability", "any_emulated"))
+
+
 def compare_benchmark(
     benchmark: str,
     a: Mapping,
@@ -233,11 +242,8 @@ def compare_benchmark(
     if runtime_set_a is not None and runtime_set_b is not None and runtime_set_a != runtime_set_b:
         issues.append(_issue("block", "runtime", "Runtime lists differ."))
 
-    emulated_a = _path(a, "manifest", "comparability", "any_emulated")
-    emulated_b = _path(b, "manifest", "comparability", "any_emulated")
-
     # 8. emulated
-    if _bool(emulated_a) or _bool(emulated_b):
+    if _ran_emulated(benchmark, a) or _ran_emulated(benchmark, b):
         issues.append(_issue("block", "emulated", "Emulated runtimes detected."))
 
     # 9. few_runs

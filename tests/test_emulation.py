@@ -86,3 +86,19 @@ def test_inside_the_report_the_name_says_emulated():
     assert 'class="tested">fio (emulated) · diskspd<' in page
     assert "<td>fio (emulated)</td>" in page and "<td>diskspd</td>" in page
     assert "diskspd (emulated)" not in page
+
+
+def test_an_emulated_test_in_the_same_line_does_not_stop_a_native_ones_comparison():
+    """Radxa Dragon Q8B, 2026-12-28: 7-Zip ran native, fio in the same session did not."""
+    from app.compare import compare_sessions
+    from app.manifest import build_manifest
+    seven = {"name": "sevenzip", "display_name": "7-Zip", **_arch_fields("arm64", "arm64")}
+    fio = {"name": "fio", "display_name": "fio", **_arch_fields("arm64", "x64")}
+    alone, line = (build_manifest({"id": i, "name": "s"}, benchmarks_used=used) for i, used in ((1, [seven]), (2, [seven, fio])))
+
+    def runs(*names):
+        return [{"benchmark_name": n, "run_index": i, "status": "completed", "score": 100.0 + i, "is_warmup": 0}
+                for n in names for i in (1, 2, 3)]
+    rows = {r["benchmark"]: {i["code"] for i in r["issues"]}
+            for r in compare_sessions(runs("sevenzip", "fio"), runs("sevenzip", "fio"), alone, line)}
+    assert "emulated" not in rows["sevenzip"] and "emulated" in rows["fio"]
