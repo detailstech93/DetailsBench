@@ -530,9 +530,12 @@ class GeekbenchWorkload(Workload):
                                   f"driver ({broken[0][:120]}); the score leaves them out", **common)
         internal = INTERNAL_ERROR.search(hang + "\n" + text)
         if internal:
-            memory = " (the graphics driver does not offer the kind of memory it asks for)" \
-                if "suitable memory type" in internal[1] else ""
-            return WorkloadResult(status="invalid", error=f"Geekbench stopped with an internal error: {internal[1]}{memory}",
+            # "No local sizes": Radxa Dragon Q8B, Microsoft's Vulkan, 2026-12-28, 2 of 2 runs (vkCreateComputePipelines -1)
+            why = (" (the graphics driver does not offer the kind of memory it asks for)"
+                   if "suitable memory type" in internal[1] else
+                   " (the graphics driver could not run this step at any size)"
+                   if "No local sizes available" in internal[1] else "")
+            return WorkloadResult(status="invalid", error=f"Geekbench stopped with an internal error: {internal[1]}{why}",
                                   **common)
         platform = (PLATFORM.findall(text) or [""])[-1]
         if self._plan and self._plan.driver in ("intel", "nvidia", "rocm") and "rusticl" in platform.lower():
