@@ -838,8 +838,8 @@ def _series_charts(run: Mapping, specs) -> list:
                 continue
             if SAME_AS.get(s_name) in series:
                 continue
-            if s_name.startswith("tel_gpumem1_") and max(p[1] for p in points) < 0.05:
-                continue            # a second GPU the test did not use
+            if s_name.startswith(("tel_gpumem1_", "tel_gpumem0_dedicated")) and max(p[1] for p in points) < 0.05:
+                continue            # a second GPU the test did not use, or graphics with no VRAM of their own
             totals = [p[1] for p in (_mapping(series.get(TOTAL_OF.get(s_name, ""))) or {}).get("points") or []
                       if isinstance(p[1], (int, float)) and p[1] > 0]
             full = max(totals) if totals else (100.0 if unit == "%" else None)   # a load's top is 100 %

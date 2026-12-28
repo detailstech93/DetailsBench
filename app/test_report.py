@@ -646,10 +646,14 @@ def chosen_charts(t: _Test) -> List[str]:
         wanted.remove("gpu_mem")
     if t.kind != "idle":
         wanted.append("plug")
+    def used(key):
+        return any(v >= 0.05 for _, pts in t.series(READINGS[key][0]) for _, v in pts)
+    if not used("gpu_mem") and used("shared_mem"):          # graphics that work in the RAM have no VRAM of their own:
+        wanted = ["shared_mem" if k == "gpu_mem" else k for k in wanted]       # "0.0 GiB" misled (owner 2026-12-29)
     seen, out = set(), []
     for k in wanted:
         found = t.series(READINGS[k][0])
-        if k == "shared_mem" and not any(v >= 0.05 for _, pts in found for _, v in pts):
+        if k == "shared_mem" and not used(k):
             continue                      # a model all in the card's own memory: no shared chart (owner 2026-12-14)
         if k not in seen and len(out) < MOST_CHARTS and found:
             seen.add(k)

@@ -297,3 +297,20 @@ def test_a_chart_of_values_from_zero_never_shows_a_negative_axis():
     import re
     axis = re.findall(r'class="ax" text-anchor="end">([^<]*)<', part)
     assert axis and axis[0] == "0.0" and not any(a.startswith("-") for a in axis)
+
+
+def test_graphics_that_work_in_the_ram_show_the_shared_memory_not_a_vram_of_zero():
+    """Owner 2026-12-29: the Radxa Dragon Q8B's reports said "GPU memory used (VRAM) 0.0 GiB"."""
+    def page(vram, shared, kind="gpu", name="vkmark"):
+        runs = [_run(i, 800.0, kind=kind, name=name, unit="points", gpu_load=95.0) for i in (1, 2, 3)]
+        for r in runs:
+            r["series"].pop("tel_gpu0_vram_used", None)
+            r["series"].update({"tel_gpumem0_dedicated": _series([vram] * 10, "GiB"),
+                                "tel_gpumem0_shared": _series([shared] * 10, "GiB")})
+        return render_test_report(_export(runs, kind=kind, name=name, mean=800.0))
+    own, ram = 'aria-label="GPU memory used (VRAM)"', 'aria-label="Shared GPU memory (in the RAM)"'
+    for kind, name in (("gpu", "vkmark"), ("ai", "llama_benchy")):
+        integrated = page(0.0, 1.6, kind, name)
+        assert own not in integrated and integrated.count(ram) == 1
+    card = page(6.0, 0.4)
+    assert own in card and ram not in card              # a card with memory of its own: as before
