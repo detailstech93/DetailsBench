@@ -109,7 +109,9 @@ def _card(t: _Test, file: Optional[str]) -> str:
     main = f"{t.scores[0]['label']}: " if t.scores else ""
     end = " · ".join(x for x in (f"{main}{text if main else text[0].upper() + text[1:]} for this PC" if text else "", took) if x)
     end = esc(end[0].upper() + end[1:]) if end else ""
-    return (f'<div class="card"><div class="row"><span>{_name(t, file, cls)} {typed_pill(t)}'
+    # PassMark allows publishing one's own results with its name and the version used (its answer, 2026-12-28)
+    version = f' <span class="sub">v{esc(t.version)}</span>' if t.version and t.name.startswith("passmark_") else ""
+    return (f'<div class="card"><div class="row"><span>{_name(t, file, cls)}{version} {typed_pill(t)}'
             + (f' <span class="mark" title="{esc(text)} on this PC">{mark}</span>' if mark else "") + "</span>"
             f'<span class="line sub">{"" if t.scores else esc(t.unit)}{" · " + t.better if t.lower and t.unit else ""}</span></div>'
             f'{why}{tiles}' + (f'<p class="line sub">{end}</p>' if end else "") + "</div>")

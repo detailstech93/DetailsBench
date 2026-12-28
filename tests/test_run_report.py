@@ -76,3 +76,17 @@ def test_stop_skip_and_failure_are_said_as_the_old_report_did():
     assert "Run of 2 tests <span class=\"caret\">· stopped by you</span>" in page
     assert "<b>Stopped</b></span> <span class=\"sub\">stopped by you after 1 run</span>" in page
     assert '<div class="v warn">stopped</div>' in page and '<div class="v badtext">failed</div>' not in page
+
+
+def test_a_passmark_result_says_the_version_used_beside_its_name():
+    """PassMark allows publishing one's own results with its name and the version (its answer, 2026-12-28)."""
+    from app.report_set import one_test
+    from app.test_report import render_test_report
+    export = _export([_run(i, 17000.0 + i, name="passmark_cpu", unit="points") for i in (1, 2, 3)]
+                     + [dict(_run(i, 19.3 + i / 100), id=100 + i) for i in (1, 2, 3)])
+    export["manifest"]["benchmarks"] = [{"name": "passmark_cpu", "version": "11.9.1"},
+                                        {"name": "ycruncher_pi_1b", "version": "0.7.7"}]
+    page = render_run_report(export)
+    assert 'passmark_cpu</span> <span class="sub">v11.9.1</span>' in page
+    assert page.count("v11.9.1") == 1 and "v0.7.7" not in page          # the others say it in their own report
+    assert "v11.9.1" in render_test_report(one_test(export, "passmark_cpu"))
