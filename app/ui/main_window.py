@@ -3,6 +3,7 @@
 import os
 import platform
 import subprocess
+import threading
 import webbrowser
 import logging
 from typing import Optional, List, Dict, Any
@@ -374,6 +375,7 @@ def kept_at_close(proc, own_session=None) -> bool:
 class MainWindow(QMainWindow):
     """Main application window for DetailsBench."""
     error_seen = Signal(str)        # an error the app did not catch, from any thread (app/app_log.py)
+    winget_answered = Signal(object, object)    # (entry, install_flow.question_text's answer), from its thread
     
     def __init__(self, db: Any, system_info: dict):
         super().__init__()
@@ -604,6 +606,8 @@ class MainWindow(QMainWindow):
         from app.ui import line_progress
         self.tests_page.line = lambda: line_progress.info(self)
         self.tests_page.queue_requested.connect(lambda entry: self.queue_install(entry))
+        self.asking_winget = set()
+        self.winget_answered.connect(self._on_winget_answered)
         self.tests_page.dequeue_install_requested.connect(self.dequeue_install)
         from app.ui import admin_restart as _admin
         self.tests_page.install_many_requested.connect(lambda entries: _admin.install_selected(self, entries))
@@ -644,14 +648,31 @@ class MainWindow(QMainWindow):
             return False
         return entry is None or queueable(entry, self.tests_page.host)
 
-    def queue_install(self, entry, remote: bool = False):
-        """Install pressed during an install: asked now (at the PC; on the phone it was asked there), then in line."""
+    def queue_install(self, entry, remote: bool = False, question=None):
+        """Install pressed during an install: asked now (at the PC; on the phone it was asked there), then in line.
+        `question`: question_text's answer when it was read in a thread (winget takes seconds)."""
         from app.short_text import add_note
-        from app.ui.install_flow import ask_yes, question_text
+        from app.ui.install_flow import ask_yes, install_plan, question_text
         if not self.install_queue_open(entry):
+            if question is not None:
+                self.status_label.setText("The install going on has ended: press Install again.")
             return False, f"{entry.name} cannot wait in line: wait for the install going on."
+        host = self.tests_page.host
+        if not remote and question is None and install_plan(entry, host).get("kind") == "winget":
+            if entry.id not in self.asking_winget:
+                self.asking_winget.add(entry.id)
+                self.status_label.setText(f"Asking Windows Package Manager about {entry.name}...")
+
+                def ask():
+                    try:
+                        answer = question_text(entry, host)
+                    except Exception as e:
+                        answer = None, str(e)
+                    self.winget_answered.emit(entry, answer)
+                threading.Thread(target=ask, daemon=True, name="winget-question").start()
+            return False, f"Asking Windows Package Manager about {entry.name}..."
         if not remote:
-            text, why = question_text(entry, self.tests_page.host)
+            text, why = question or question_text(entry, host)
             if text is None:
                 QMessageBox.warning(self, "Install", f"{entry.name} cannot be installed by the app: {why}.")
                 return False, why
@@ -665,6 +686,10 @@ class MainWindow(QMainWindow):
         if not ok and not remote:
             QMessageBox.information(self, "Install", text)
         return ok, text
+
+    def _on_winget_answered(self, entry, answer):
+        self.asking_winget.discard(entry.id)
+        self.queue_install(entry, question=answer)
 
     def dequeue_install(self, entry):
         """"In line (n)" clicked: that download leaves the line before it starts (owner, 2026-11-19)."""

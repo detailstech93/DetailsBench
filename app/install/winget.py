@@ -223,7 +223,7 @@ def _install_pinned(pkg: Package, run: Runner, download: Optional[Callable] = No
     setup = Path(folder or tools_root()) / Path(urlparse(pkg.url).path).name
     try:
         setup.unlink(missing_ok=True)              # our own leftover: downloaded and checked again
-        why = (download or download_verified)(pkg.url, setup, pkg.size_bytes, pkg.sha256)
+        why = (download or download_verified)(pkg.url, setup, pkg.size_bytes, pkg.sha256, max_bytes=pkg.size_bytes)
         if why:
             return Outcome(False, f"{pkg.name} was not installed: {why}.")
         done = run([str(setup), *SILENT[pkg.installer_type]], capture_output=True, text=True, encoding="utf-8",

@@ -11,6 +11,8 @@ import json
 import os
 import re
 import subprocess
+import sys
+import time
 import urllib.request
 from pathlib import Path
 from typing import Callable, Dict, List, Mapping, Optional
@@ -66,11 +68,49 @@ def read_models(base_url: str = DEFAULT_URL, fetch: Optional[Callable[[str], str
     return parse_models((fetch or get)(base_url.rstrip("/") + "/api/v0/models"))
 
 
+def _service_runs(internal: Path) -> bool:
+    """LM Studio, or its service, is running: the process in http-server.json, which lms reads too, or its window."""
+    import psutil
+    try:
+        info = json.loads((internal / "http-server.json").read_text(encoding="utf-8"))
+        if info.get("pid") is None or psutil.pid_exists(int(info["pid"])):
+            return True
+    except (OSError, ValueError, AttributeError, TypeError):
+        pass
+    return any((p.info["name"] or "").lower() == "lm studio.exe" for p in psutil.process_iter(["name"]))
+
+
+def wake(lms: Optional[Path], popen: Callable = subprocess.Popen, runs: Callable[[Path], bool] = _service_runs,
+         sleep: Callable[[float], None] = time.sleep, windows: bool = sys.platform == "win32") -> None:
+    """Windows: starts LM Studio's service (llmster) as lms would (src/localAPIServer.ts: the program and folder in
+    llmster-install-location.json, no arguments), but with a hidden console. lms starts it with none, and then each
+    node.exe of the service opens an empty terminal window (owner, Dragon Q8B 2026-12-28). Whatever goes wrong here
+    is left to lms, which starts the service itself."""
+    if not windows or lms is None:
+        return
+    internal = Path(lms).parent.parent / ".internal"
+    try:
+        found = json.loads((internal / "llmster-install-location.json").read_text(encoding="utf-8"))
+        exe = Path(found["path"])
+        if found.get("argv") or not exe.is_file() or runs(internal):
+            return
+        service = popen([str(exe)], cwd=found.get("cwd") or str(exe.parent), stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for _ in range(60):             # as long as lms waits; asked before it answers, lms would start a second one
+            sleep(1)
+            if runs(internal) or service.poll() is not None:
+                return
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return
+
+
 def model_sizes(lms: Optional[Path] = None, run: Callable = subprocess.run) -> Dict[str, float]:
     """{model key: size in GB} from `lms ls --json` (its sizeBytes); {} when it cannot be read."""
     lms = lms or lms_path()
     if lms is None:
         return {}
+    wake(lms)
     try:
         done = run([str(lms), "ls", "--json"], capture_output=True, text=True, timeout=20,
                    stdin=subprocess.DEVNULL)
@@ -87,6 +127,7 @@ def start_server(lms: Optional[Path] = None, run: Callable = subprocess.run) -> 
     lms = lms or lms_path()
     if lms is None:
         return "LM Studio's lms tool was not found"
+    wake(lms)
     try:
         done = run([str(lms), "server", "start"], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.SubprocessError) as e:
@@ -101,6 +142,7 @@ def start_server(lms: Optional[Path] = None, run: Callable = subprocess.run) -> 
 def read_runtimes(lms: Optional[Path], run: Callable = subprocess.run) -> Dict[str, str]:
     if lms is None:
         return {}
+    wake(lms)
     try:
         done = run([str(lms), "runtime", "ls"], capture_output=True, timeout=20)
     except (OSError, subprocess.SubprocessError):

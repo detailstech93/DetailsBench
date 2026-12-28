@@ -317,6 +317,7 @@ def unload_model(model: Optional[str]) -> None:
     lms = lmstudio.lms_path()
     if lms is None:
         return
+    lmstudio.wake(lms)
     try:
         subprocess.run([str(lms), "unload"] + ([model] if model else ["--all"]), capture_output=True, timeout=60,
                        stdin=subprocess.DEVNULL)

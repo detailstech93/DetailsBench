@@ -106,7 +106,9 @@ THEN = {"blender_content": (_blender_text, _blender_download),
 
 
 REMOTE_KINDS = ("zip", "lmstudio", "winget", "linux")
-QUEUE_KINDS = ("zip", "lmstudio")       # downloads with no system prompt: they can wait in line
+QUEUE_KINDS = ("zip", "lmstudio")       # downloads with no system prompt: Skip ends them at once
+LINE_KINDS = (*QUEUE_KINDS, "winget")   # they can wait in line; Windows asks for its rights at a winget one's turn
+                                        # (owner, Dragon Q8B 2026-12-28: PassMark could not be added to a download)
 STOPPED = "stopped by user"
 
 
@@ -137,7 +139,7 @@ def queueable(entry: TestEntry, host=None) -> bool:
         plan = install_plan(entry, host)
         if plan is not None and plan.get("kind") == "linux":
             return linux_needs_no_prompt(plan)
-        return plan is not None and plan.get("kind") in QUEUE_KINDS and not tests_page.needs_lmstudio(entry, host)
+        return plan is not None and plan.get("kind") in LINE_KINDS and not tests_page.needs_lmstudio(entry, host)
     except Exception:
         return False
 WINGET_NOTE = "\n\nWindows may show an administrator prompt on the PC during the install: someone must press Yes there."
@@ -517,6 +519,10 @@ class InstallFlow(QObject):
         self.state = RunState(False, 0, None, text)
 
     def _on_described(self, pkg: "winget.Package"):
+        if self.stopping or (pkg.problem and (self.asked or self.queue)):       # the rest of the line goes on
+            self._on_finished(winget.Outcome(False, f"{self.entry.name} was not installed: "
+                                                    f"{STOPPED if self.stopping else pkg.problem}."))
+            return
         if pkg.problem:
             self._end(f"Not installed: {pkg.problem}")
             self._warn(f"{self.entry.name} cannot be installed by the app: {pkg.problem}\n\nUse the official "

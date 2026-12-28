@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QMessageBox
 from app.catalog import MISSING, TestEntry
 from app.install import direct, plans, winget
 from app.short_text import with_details
-from app.ui.install_flow import QUEUE_KINDS
+from app.ui.install_flow import LINE_KINDS, QUEUE_KINDS
 from app.ui.long_question import Card, ask_buttons
 from app.ui.tests_page import RunState, install_plan, program_key, text_share, with_install_dot
 
@@ -485,9 +485,11 @@ class RunAllFlow(QObject):
         key = plan and program_key(plan, entry.id)
         if any(entry.id in i.ids or install_key(i) == key for i in self.pending[self.position:]):
             return False, f"{entry.name} is already in line."
-        if plan is None or plan["kind"] not in QUEUE_KINDS:
+        if plan is None or plan["kind"] not in LINE_KINDS:
             return False, f"{entry.name} cannot wait in line (its installer needs a prompt at the PC)."
-        item = check_items([Item(entry, plan)], self.describe_fn, self.linux_commands)[0]
+        item = Item(entry, plan)
+        if plan["kind"] != "winget":            # winget takes seconds: the worker asks it at its turn
+            check_items([item], self.describe_fn, self.linux_commands)
         if item.problem:
             return False, f"{entry.name} cannot be installed by the app ({item.problem})."
         with self.line_lock:
@@ -692,7 +694,8 @@ class RunAllFlow(QObject):
                     out = install(item.plan["test_id"], stop=self.item_cancel)
                     ok = out.ok
                     lines.append(out.message)
-                elif item.package is not None:
+                elif item.package is not None or item.plan["kind"] == "winget":
+                    item.package = item.package or self.describe_fn(item.entry.id)
                     out = self.install_fn(next((i.package for i in items if install_key(i) == key and i.package
                                                 and i.package.compat_pack), item.package))   # Geekbench CPU + GPU
                     ok = out.ok

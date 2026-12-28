@@ -170,6 +170,7 @@ STOPPED = "stopped by user"
 
 def _run(argv: List[str], timeout: float, stop=None) -> Tuple[int, str]:
     """`stop` (threading.Event): the Stop button ends the command (a download: lms keeps the part it has)."""
+    lmstudio.wake(Path(argv[0]))
     try:
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, stdin=subprocess.DEVNULL)
     except OSError as e:

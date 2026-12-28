@@ -1027,14 +1027,99 @@ def test_passmark_11_comes_from_its_own_address_and_is_checked(tmp_path):
         assert pkg.problem is None and pkg.url.endswith("/" + name) and len(pkg.sha256) == 64
         assert "winget" not in winget.confirm_text(pkg) and pkg.sha256 in winget.confirm_text(pkg)
 
-        def download(url, dest, size, sha256):
+        def download(url, dest, size, sha256, max_bytes):
             calls.append((url, size, sha256))
             dest.write_bytes(b"x")
         out = winget._install_pinned(pkg, lambda a, **k: calls.append(a) or done(), download, tmp_path)
         assert out.ok and out.message == "PerformanceTest 11 11.1.1014.0 installed."
         assert calls[-2:] == [(pkg.url, pkg.size_bytes, pkg.sha256), [str(tmp_path / name), *winget.SILENT["inno"]]]
         assert not list(tmp_path.iterdir())
-    bad = winget._install_pinned(pkg, lambda a, **k: pytest.fail("must not run"), lambda *a: "SHA-256 differs", tmp_path)
+    bad = winget._install_pinned(pkg, lambda a, **k: pytest.fail("must not run"), lambda *a, **k: "SHA-256 differs", tmp_path)
     assert not bad.ok and "SHA-256 differs" in bad.message
     declined = winget._install_pinned(pkg, lambda a, **k: done(code=2), download, tmp_path)
     assert not declined.ok and "code 2" in declined.message
+
+
+def test_the_real_download_takes_passmarks_size(tmp_path):
+    """Dragon Q8B, 2026-12-28: "unexpected size 88101256": the download's own 50 MB limit; a stand-in hid it."""
+    import io
+    from functools import partial
+    from app.frames.provision import download_verified
+    for arch in ("x64", "arm64"):
+        pkg = winget.describe("passmark_cpu", host_arch=arch)
+        out = winget._install_pinned(pkg, lambda *a, **k: pytest.fail("must not run"),
+                                     partial(download_verified, opener=lambda *a, **k: io.BytesIO(b"abc")), tmp_path)
+        assert f"size 3 differs from the published size {pkg.size_bytes}" in out.message
+
+
+def test_a_winget_program_waits_in_line_behind_a_download(qapp, monkeypatch):
+    """Dragon Q8B, 2026-12-28: PassMark's Install stayed greyed while Cinebench was downloading."""
+    from app.ui.install_flow import queueable
+    fio, seven = entry("fio"), entry("sevenzip_benchmark")
+    assert queueable(fio, WIN_X64) and queueable(entry("passmark_cpu"), WIN_X64)
+    pending, told = [], []
+    pkgs = {"fio": winget.Package("fio", "fio.fio", problem="winget did not find it"),
+            "sevenzip_benchmark": winget.Package("sevenzip_benchmark", "7zip.7zip", name="7-Zip", version="26"),
+            "diskspd": winget.Package("diskspd", "Microsoft.DiskSpd", name="DiskSpd", version="2.3")}
+    flow, win, asked, _ = flow_for(qapp, [True], lambda t: pkgs[t],
+                                   lambda p: told.append(p.name) or winget.Outcome(True, f"{p.name} installed."))
+    flow.start_thread = pending.append
+    assert flow.start(entry("diskspd")) and flow.enqueue(fio)[0] and flow.enqueue(seven)[0]
+    while pending:
+        pending.pop(0)()
+    assert told == ["DiskSpd", "7-Zip"] and len(asked) == 1 and not flow.busy()     # fio's problem does not end the line
+    assert "fio was not installed: winget did not find it." in flow.state.text
+
+
+def test_stop_while_winget_is_asked_installs_nothing(qapp):
+    pending = []
+    pkg = winget.Package("fio", "fio.fio", name="fio", version="3")
+    flow, win, asked, _ = flow_for(qapp, [], lambda t: pkg, lambda p: pytest.fail("stopped"))
+    flow.start_thread = pending.append
+    flow.start(entry("fio"))
+    flow._stop()
+    pending.pop(0)()
+    assert not flow.busy() and pending == []
+
+
+def test_install_selected_takes_a_winget_program_too(qapp, monkeypatch):
+    from app.ui import run_all
+    pkg = {t: winget.Package(t, t, name=t, version="1") for t in ("fio", "sevenzip_benchmark")}
+    told, flow = [], None
+
+    def install(p):
+        if p.name == "fio":
+            asked_before = list(described)
+            assert flow.enqueue(entry("sevenzip_benchmark"))[0] and described == asked_before  # winget: not on the screen's thread
+        told.append(p.name)
+        return winget.Outcome(True, p.name)
+    described = []
+    flow, win, asked = run_all_for(qapp, None, [entry("fio")], lambda t: described.append(t) or pkg[t], install)
+    flow.ask = lambda parent, text, install_only=False, **kw: run_all.INSTALL
+    assert flow.start([entry("fio")], install_only=True)
+    assert told == ["fio", "sevenzip_benchmark"]
+
+
+def test_queueing_a_winget_program_asks_winget_in_a_thread(qapp, monkeypatch):
+    import threading
+    import time
+    from types import SimpleNamespace
+    from app.ui import install_flow
+    from app.ui.main_window import MainWindow
+    where, answered, queued = [], [], []
+    monkeypatch.setattr(install_flow, "question_text",
+                        lambda e, host=None: where.append(threading.current_thread() is threading.main_thread()) or ("Install?", ""))
+    monkeypatch.setattr(install_flow, "ask_yes", lambda *a: True)
+    flow = SimpleNamespace(enqueue=lambda e, remote: queued.append(e.id) or (True, "in line"))
+    win = SimpleNamespace(tests_page=SimpleNamespace(host=WIN_X64), asking_winget=set(), _queueing_flow=lambda: flow,
+                          install_queue_open=lambda e: True, status_label=SimpleNamespace(setText=lambda t: None),
+                          winget_answered=SimpleNamespace(emit=lambda e, a: answered.append((e, a))))
+    win.queue_install = lambda e, **k: MainWindow.queue_install(win, e, **k)
+    win.queue_install(entry("fio"))
+    win.queue_install(entry("fio"))                 # pressed twice: asked once
+    end = time.monotonic() + 5
+    while not answered and time.monotonic() < end:
+        time.sleep(0.01)
+    assert where == [False] and queued == [] and len(answered) == 1
+    MainWindow._on_winget_answered(win, *answered[0])
+    assert queued == ["fio"] and win.asking_winget == set()
