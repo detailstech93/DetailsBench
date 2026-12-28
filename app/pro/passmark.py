@@ -55,6 +55,11 @@ MODES = {
 UNIT = "points"
 EXE_NAME = "PerformanceTest64.exe"          # the x64 program (seen in PerformanceTest 11.1, 2026-10-19)
 ARM64_EXE_NAME = "PerformanceTestARM64.exe" # the same install on Windows ARM has no x64 one (Snapdragon, 2026-10-22)
+# PassMark's staff (its ARM beta, 2021-02-18): the DirectX 9 and 10 tests are not run on Windows ARM. PerformanceTest
+# 11.1 says so in a box with this title, in spite of SUPPRESSWARNINGS, and waits; answered with OK it gave DirectX 12 and
+# GPU Compute only, and "N/A" as the 3D Graphics Mark (Radxa Dragon Q8B, 2026-12-28)
+ARM_BOX = "Not supported on ARM"
+NO_ARM_MARK = "PassMark 11 gives no 3D Graphics Mark on Windows ARM"
 SW_SHOWNORMAL = 1                           # its 2D and 3D tests draw in its windows: shown normally
 WARNING = ("PassMark PerformanceTest's free version may send the results to PassMark by itself (turning that "
            "off needs a PassMark license). Windows asks once for administrator permission when the run starts; "
@@ -210,6 +215,17 @@ def program_path(platform: str = sys.platform, machine: Optional[str] = None, en
     return None
 
 
+def arm_box_open() -> bool:
+    """PassMark's box "Not supported on ARM" is on the screen."""
+    if sys.platform != "win32":
+        return False
+    import ctypes
+    from ctypes import wintypes
+    find = ctypes.WinDLL("user32").FindWindowW
+    find.argtypes, find.restype = (wintypes.LPCWSTR, wintypes.LPCWSTR), wintypes.HWND
+    return bool(find(None, ARM_BOX))
+
+
 def script_text(group: str, csv_path: Path, text_path: Path) -> str:
     return "\r\n".join([
         "# written by DetailsBench for one run",
@@ -298,8 +314,8 @@ class PassMarkWorkload(Workload):
 
     def system_blocks(self, release=None) -> Optional[str]:
         """Why this system cannot run it at all, Install or not (owner, 2026-10-20: such tests are hidden).
-        PassMark 3D stays on Windows ARM: it did not start on the test board (Snapdragon 8cx Gen 3, 2026-10-22), most
-        likely that board's graphics, not Windows ARM (owner, 2026-10-23)."""
+        PassMark 3D stays on Windows ARM (owner, 2026-10-23): one run says at once that it gives no mark there (ARM_BOX)
+        and it is then listed as not supported here."""
         if not self._linux:
             return None
         if self.id not in LINUX_MODES:
@@ -383,6 +399,8 @@ class PassMarkWorkload(Workload):
         status = answer.get("status")
         if status in ("start_failed", "refused"):
             return WorkloadResult(status="failed", error=str(answer.get("error") or "could not start"), **common)
+        if status == "arm_box":
+            return WorkloadResult(status="invalid", error=f'{NO_ARM_MARK} (its own message: "{ARM_BOX}")', **common)
         if status == "stopped":
             return WorkloadResult(status="cancelled", error="stopped by user", **common)
         if status == "timed_out":

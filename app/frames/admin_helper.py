@@ -254,7 +254,7 @@ def _admin_only_folder() -> Path:
 
 
 def _passmark_job(group: str, timeout: float, stop: threading.Event, popen=subprocess.Popen,
-                  folder_maker=_admin_only_folder, program=None) -> dict:
+                  folder_maker=_admin_only_folder, program=None, arm_box=None) -> dict:
     from app.pro import passmark
     if group not in PASSMARK_GROUPS:
         return {"op": "done", "status": "refused", "error": f"unknown PassMark test group {group!r}"}
@@ -279,9 +279,12 @@ def _passmark_job(group: str, timeout: float, stop: threading.Event, popen=subpr
         except OSError as e:
             return {"op": "done", "status": "start_failed", "error": f"could not start: {e}"}
         status = "exited"
+        arm_box = arm_box or passmark.arm_box_open
+        on_arm = group == "G3D_ALL" and Path(exe).name == passmark.ARM64_EXE_NAME
         while proc.poll() is None:
-            if stop.is_set() or time.monotonic() - started >= timeout:
-                status = "stopped" if stop.is_set() else "timed_out"
+            box = on_arm and arm_box()          # it waits for an answer, and there is no mark after it
+            if box or stop.is_set() or time.monotonic() - started >= timeout:
+                status = "stopped" if stop.is_set() else "arm_box" if box else "timed_out"
                 proc.kill()                 # our own child only
                 proc.wait(10)
                 break

@@ -188,13 +188,16 @@ def typed_reasons(done: List[Mapping]) -> List[str]:
 def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
     from app.report import TEST_PARTS_SHOWN, _emulated
-    from app.report_set import busy_runs, busy_what, scores, skipped_note
+    from app.report_set import busy_runs, busy_what, failure_reason, scores, skipped_note
     runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
     measured = [r for r in runs if not r.get("is_warmup")]
     done = [r for r in measured if r.get("status") == "completed"]
     kind = str((runs[0] if runs else {}).get("benchmark_type") or "")
     if not done:
         why = skipped_note(runs) or "no measured run completed"
+        warm = [r for r in runs if r.get("is_warmup") and r.get("status") in ("failed", "timed_out", "invalid")]
+        if warm and not measured:           # it ended in the warm-up: no run below says why
+            why = "the warm-up failed: " + failure_reason(warm[-1].get("note") or warm[-1].get("status")).split("; ")[0]
         return {"level": NONE, "text": f"No result: {why}", "reasons": [why]}
     if kind == "stress":                    # judged by its own work: stable / speed not steady / NOT stable
         from app.stress.workload import STABLE, run_state

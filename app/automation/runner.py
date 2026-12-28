@@ -69,7 +69,8 @@ NO_RETRY_ERRORS = ("could not start", "not enough memory", "The model has no MTP
 # the test's other runs would say the same, the warm-up's too (Olares One 2026-12-23: Cyberpunk 2077 was tried 7 times
 # with a resolution it cannot have, and in a Remote Desktop session)
 SAME_EVERY_RUN = ("not enough memory", "settings not set", "settings not written", "Remote Desktop session",
-                  "the graphics driver refused", "Geekbench stood still or is too slow",
+                  "the graphics driver refused", "PassMark 11 gives no 3D Graphics Mark",
+                  "Geekbench stood still or is too slow",
                   "Geekbench stopped with an internal error: failed to find suitable memory type",
                   "Geekbench stopped with an internal error: Optimizer: No local sizes available")
 

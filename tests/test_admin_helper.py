@@ -190,3 +190,26 @@ def test_a_game_s_runs_record_every_program_so_no_run_is_lost_by_name():
     assert "--process_name" not in args and "--terminate_on_proc_exit" not in args
     out = admin_helper.presentmon_args(args, r"C:\Windows\Temp\pcbm-1\r.csv")
     assert out[out.index("--output_file") + 1] == r"C:\Windows\Temp\pcbm-1\r.csv"
+
+
+class WaitingProc(FakeProc):
+    """PerformanceTest behind a box nobody answers."""
+    def __init__(self, command, cwd=None, startupinfo=None):
+        super().__init__(command, cwd, startupinfo)
+        self.returncode = None
+
+    def kill(self):
+        self.returncode = 1
+
+
+def test_passmark_3d_on_windows_arm_does_not_wait_on_its_own_box(tmp_path):
+    from app.pro import passmark
+
+    def ended(exe, group, box):
+        work = tmp_path / "work"
+        return admin_helper._passmark_job(group, 0.5, threading.Event(), popen=WaitingProc, program=tmp_path / exe,
+                                          folder_maker=lambda: work.mkdir() or work, arm_box=lambda: box)["status"]
+    assert ended(passmark.ARM64_EXE_NAME, "G3D_ALL", True) == "arm_box"
+    assert ended(passmark.ARM64_EXE_NAME, "G3D_ALL", False) == "timed_out"
+    assert ended(passmark.EXE_NAME, "G3D_ALL", True) == "timed_out"        # only on Windows ARM, only the 3D tests
+    assert ended(passmark.ARM64_EXE_NAME, "G2D_ALL", True) == "timed_out"

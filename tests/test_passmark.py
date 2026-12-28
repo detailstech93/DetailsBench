@@ -224,3 +224,14 @@ def test_passmark_unpacked_without_ncurses_5_is_missing_so_install_is_offered(tm
     w = passmark.PassMarkWorkload("passmark_cpu", exe=_exe(tmp_path), ncurses=lambda: False)
     w._linux = True
     assert _workload_state(*w.availability())[0] == MISSING
+
+
+def test_3d_on_windows_arm_is_tried_once_and_then_listed_as_not_supported(tmp_path, monkeypatch):
+    from app.automation.runner import SAME_EVERY_RUN, should_retry
+    from app.library.failures import NOT_SUPPORTED, did_not_work
+    monkeypatch.setattr(passmark.sys, "platform", "win32")
+    w = passmark.PassMarkWorkload("passmark_3d", exe=_exe(tmp_path), helper=FakeHelper({"status": "arm_box"}))
+    r = w.run(_ctx(tmp_path))
+    assert r.status == "invalid" and r.score is None and r.error.startswith(SAME_EVERY_RUN) and not should_retry(r)
+    assert any(x in r.error for x in NOT_SUPPORTED)
+    assert did_not_work([{"status": r.status, "note": r.error}], "2026-12-28")["why"] == r.error

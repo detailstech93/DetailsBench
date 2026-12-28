@@ -193,3 +193,11 @@ def test_a_hot_cpu_counts_in_a_graphics_test_only_when_the_score_fell():
     assert "CPU slowed by heat" in said([100, 100, 100])                    # 2 counted runs show nothing
     assert said([100, 100, 100, 100], kind="cpu") == hot
     assert "CPU slowed by heat" in said([100, 100, 100, 100], kind="ai")
+
+
+def test_a_test_that_ended_in_its_warm_up_says_why():
+    why = "LM Studio's engine crashed while running a model; it is not run again"
+    v = verdict(export([run(0, warm=True, status="failed", note=why)]), "t")
+    assert v["text"] == "No result: the warm-up failed: LM Studio's engine crashed while running a model"
+    both = [run(0, warm=True, status="failed", note=why), run(1, status="failed", note=why)]
+    assert verdict(export(both), "t")["text"] == "No result: no measured run completed"      # run 1 says it below

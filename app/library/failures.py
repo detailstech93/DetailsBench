@@ -15,7 +15,8 @@ CANNOT_RUN = ("not enough memory", "found no GPU it can render on", "found no NV
 # its graphics (or their driver) cannot do what the test asks: the same in every run, until one of them changes
 NOT_SUPPORTED = ("found no GPU it can render on", "found no NVIDIA GPU", "graphics driver refused a step of Geekbench",
                  "suitable memory type", "graphics driver has no OpenCL of its own", "GPU workloads failed in the driver",
-                 "does not list the card through Microsoft's Vulkan", "No local sizes available")
+                 "does not list the card through Microsoft's Vulkan", "No local sizes available",
+                 "gives no 3D Graphics Mark on Windows ARM")
 NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the screen was locked", "not answered", "declined",
                   "stopped answering in",                   # not run: another test hung the card
                   "did not happen within", "brought to the front", "happened (closed or crashed)",      # app/simulation
