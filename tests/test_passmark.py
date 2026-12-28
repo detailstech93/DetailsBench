@@ -234,4 +234,10 @@ def test_3d_on_windows_arm_is_tried_once_and_then_listed_as_not_supported(tmp_pa
     r = w.run(_ctx(tmp_path))
     assert r.status == "invalid" and r.score is None and r.error.startswith(SAME_EVERY_RUN) and not should_retry(r)
     assert any(x in r.error for x in NOT_SUPPORTED)
+    # hidden there from the start (owner, 2026-12-29), and only that one
+    monkeypatch.setattr("app.pro.geekbench.windows_arm", lambda: True)
+    assert "no 3D Graphics Mark on Windows ARM" in w.system_blocks()
+    assert passmark.PassMarkWorkload("passmark_2d", exe=_exe(tmp_path)).system_blocks() is None
+    monkeypatch.setattr("app.pro.geekbench.windows_arm", lambda: False)
+    assert w.system_blocks() is None
     assert did_not_work([{"status": r.status, "note": r.error}], "2026-12-28")["why"] == r.error

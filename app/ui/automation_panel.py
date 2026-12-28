@@ -195,11 +195,14 @@ def find_reports(summary) -> list:
 def failed_tests(records) -> List[str]:
     """The tests to offer a problem report for. A run that ended on a result page whose score is typed by the owner
     (Geekbench 6 on Linux: no score printed, only the page's link) did not fail (owner, Fedora s9 2026-11-19: "Did
-    not complete: geekbench6_cpu" showed although the 3 runs uploaded)."""
+    not complete: geekbench6_cpu" showed although the 3 runs uploaded). Nor one this PC does not support, or whose own
+    window stood open (owner, 2026-12-29: there is nothing to fix in the app)."""
+    from app.library.failures import CANNOT_RUN, NOT_SUPPORTED, OPEN_WINDOW
     from app.problem_report import FAILED
     from app.ui.run_tests import RESULT_PAGE
     return sorted({rec.workload_id for rec in records if rec.result.status in FAILED
-                   and not RESULT_PAGE.search(rec.result.error or "")})
+                   and not RESULT_PAGE.search(rec.result.error or "")
+                   and not any(x in (rec.result.error or "") for x in (*CANNOT_RUN, *NOT_SUPPORTED, OPEN_WINDOW))})
 
 
 class AutomationPanel(QGroupBox):

@@ -16,9 +16,10 @@ CANNOT_RUN = ("not enough memory", "found no GPU it can render on", "found no NV
 NOT_SUPPORTED = ("found no GPU it can render on", "found no NVIDIA GPU", "graphics driver refused a step of Geekbench",
                  "suitable memory type", "graphics driver has no OpenCL of its own", "GPU workloads failed in the driver",
                  "does not list the card through Microsoft's Vulkan", "No local sizes available",
-                 "gives no 3D Graphics Mark on Windows ARM")
+                 "gives no 3D Graphics Mark on Windows ARM", "PerformanceTest 12 found no NPU")
+OPEN_WINDOW = "is already open: close it"       # PassMark 12: its own window stood open
 NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the screen was locked", "not answered", "declined",
-                  "is already open: close it",              # PassMark 12: its own window stood open
+                  OPEN_WINDOW,
                   "stopped answering in",                   # not run: another test hung the card
                   "did not happen within", "brought to the front", "happened (closed or crashed)",      # app/simulation
                   "before its benchmark ended",             # a game closed by hand looks the same as one that crashed

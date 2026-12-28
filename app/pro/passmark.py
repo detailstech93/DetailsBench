@@ -331,10 +331,11 @@ class PassMarkWorkload(Workload):
 
     def system_blocks(self, release=None) -> Optional[str]:
         """Why this system cannot run it at all, Install or not (owner, 2026-10-20: such tests are hidden).
-        PassMark 3D stays on Windows ARM (owner, 2026-10-23): one run says at once that it gives no mark there (ARM_BOX)
-        and it is then listed as not supported here."""
+        PassMark 3D is hidden on Windows ARM (owner, 2026-12-29, was kept 2026-10-23): PassMark's own history says its
+        DirectX 9 and 10 tests "will not be run" there and nothing up to 11.1.1014 adds them, so there is never a mark."""
         if not self._linux:
-            return None
+            from app.pro.geekbench import windows_arm
+            return f'{NO_ARM_MARK} (its own message: "{ARM_BOX}")' if self.id == "passmark_3d" and windows_arm() else None
         if self.id not in LINUX_MODES:
             return "PassMark's Linux program has the CPU and Memory tests only"
         if not self._ncurses() and ncurses5_unavailable(release if release is not None else _os_release()):

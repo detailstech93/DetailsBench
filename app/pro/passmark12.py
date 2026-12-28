@@ -37,9 +37,9 @@ MODES = {
     "passmark12_npu": (302, "NPU Mark", "NPU_ALL", "cpu"),         # the NPU sits in the processor
 }
 GROUPS = tuple(m[2] for m in MODES.values())
-SEEN = ("passmark12_cpu", "passmark12_memory")      # read from a real results file (2026-12-28)
 UNIT = "points"
 EXE_NAME = "PerformanceTest.exe"
+NO_NPU = "PassMark PerformanceTest 12 found no NPU"     # not one it lists: no driver for it, or none in this PC
 MAX_FILE = 16 * 1024 * 1024
 ALREADY_OPEN = "PassMark PerformanceTest 12 is already open: close it, then run the test again"
 WARNING = ("PassMark PerformanceTest 12's free version sends the results and this PC's system information to PassMark "
@@ -89,7 +89,7 @@ def read_marks(path: Path) -> str:
         return json.dumps({
             "version": f"{version['Major']}.{version['Minor']}.{version['Build']}",
             "gpu": tested(system.get("GPUInfo"), "GPUTestedIndex"), "drive": tested(drives, "DriveTestedIndex"),
-            "npu": tested(system.get("NPUInfo"), "NPUTestedIndex"),
+            "npu": tested(system.get("NPUInfo"), "NPUTestedIndex"), "no_npu": system.get("NPUInfo") == [],
             "marks": [{"id": b["BenchmarkId"], "name": b["BenchmarkName"], "value": b["Primary"],
                        "error": b.get("Error") or ""} for b in results["Benchmarks"]]}, indent=1)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
@@ -108,6 +108,8 @@ def parse_mark(mark_id: int, name: str, text: str) -> Tuple[Optional[float], Opt
         value = 0.0
     if 0 < value < float("inf") and not own["error"]:
         return value, None
+    if name == "NPU Mark" and json.loads(text).get("no_npu"):
+        return None, NO_NPU
     errors = [f"{m['name']}: {m['error']}" for m in marks if m["error"]]
     return None, f"no {name!r} in PerformanceTest's results" + (f" ({'; '.join(errors)[:300]})" if errors else "")
 
@@ -133,7 +135,7 @@ class PassMark12Workload(Workload):
     def __init__(self, test_id: str = "passmark12_cpu", exe: Optional[Path] = None, helper=None):
         self.id = test_id
         self.mark_id, self.mark, self.group, self.benchmark_type = MODES[test_id]
-        self.verified = test_id in SEEN
+        self.verified = True        # all seven read from real runs (x64 and ARM64, 2026-12-29)
         self.exe = exe if exe is not None else program_path()
         self.display_name = f"PassMark PerformanceTest 12 ({self.mark})"
         self.timeout_seconds = 900 if test_id == "passmark12_3d" else 600
@@ -205,7 +207,8 @@ class PassMark12Workload(Workload):
         part = json.loads(text).get({"passmark12_3d": "gpu", "passmark12_disk": "drive",
                                      "passmark12_npu": "npu"}.get(self.id, ""))
         note = (f"PassMark PerformanceTest 12; test: {self.mark} ({self.group}); PassMark's default test length"
-                + (f"; tested: {part}" if part else ""))
+                + (f"; tested: {part}" if part else "")
+                + ("; its window stayed behind the others" if answer.get("in_front") is False else ""))
         return WorkloadResult(status="completed", score=round(score, 1), unit=UNIT, metrics={}, note=note, **common)
 
 

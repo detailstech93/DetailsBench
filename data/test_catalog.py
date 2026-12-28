@@ -209,12 +209,13 @@ for _id, _os in (("cpu_onnx", ["windows", "linux"]), ("gpu_directml", ["windows"
         "expected_minutes": 2}
 
 # PassMark PerformanceTest 12 (app/pro/passmark12.py): CPU and memory took 65 and 55 s on the Core Ultra 9 275HX, with
-# the program's start 1 to 2 minutes a run (2026-12-28); the other groups' times are not known yet
+# the program's start 1 to 2 minutes a run (2026-12-28); the seven took 14 to 95 s there and on the Radxa Dragon Q8B, where
+# the ARM64 program ran them all but the NPU's (2026-12-29)
 for _id, _group in (("cpu", "cpu"), ("cpu_single", "cpu"), ("2d", "gpu"), ("3d", "gpu"), ("memory", "cpu"),
                     ("disk", "storage"), ("npu", "ai")):
     TEST_INFO[f"passmark12_{_id}"] = {
         "group": _group, "official_url": "https://www.passmark.com/products/performancetest/",
-        "supported_os": ["windows"], "supported_architectures": {"x64": "native", "arm64": "unverified"},
+        "supported_os": ["windows"], "supported_architectures": {"x64": "native", "arm64": "native"},
         "expected_minutes": 2}
 
 STEAM_STORE_URL = "https://store.steampowered.com/app/{app_id}/"

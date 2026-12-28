@@ -305,8 +305,21 @@ def _passmark_job(group: str, timeout: float, stop: threading.Event, popen=subpr
         shutil.rmtree(folder, ignore_errors=True)
 
 
+FRONT_SECONDS = 10
+
+
+def _bring_forward(pid: int, desk) -> bool:
+    """PerformanceTest 12's window opened behind the others (owner, two PCs, 2026-12-29). True when it is in front."""
+    if desk.foreground_pid() == pid:
+        return True
+    shown = [w for w in desk.windows({pid}) if w.title]
+    if shown:
+        desk.focus(shown[0].hwnd)
+    return desk.foreground_pid() == pid
+
+
 def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=subprocess.Popen,
-                    folder_maker=_admin_only_folder, program=None, results=None, already=None) -> dict:
+                    folder_maker=_admin_only_folder, program=None, results=None, already=None, desk=None) -> dict:
     from app.automation.process import terminate_tree
     from app.pro import passmark12
     if group not in passmark12.GROUPS:
@@ -326,8 +339,19 @@ def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=sub
             proc = popen([str(exe), "--script", str(script)], cwd=str(Path(exe).parent))
         except OSError as e:
             return {"op": "done", "status": "start_failed", "error": f"could not start: {e}"}
-        status = "exited"
+        status, front, tries = "exited", False, 0
+        if desk is None and sys.platform == "win32":
+            from app.simulation.desktop import Win32Desktop
+            desk = Win32Desktop()
         while proc.poll() is None:
+            waited = time.monotonic() - started
+            # only at the start, once a second: its 3D test opens a window of its own later
+            if desk and not front and waited < FRONT_SECONDS and waited >= tries:
+                tries = int(waited) + 1
+                try:
+                    front = _bring_forward(proc.pid, desk)
+                except OSError:
+                    pass
             if stop.is_set() or time.monotonic() - started >= timeout:
                 status = "stopped" if stop.is_set() else "timed_out"
                 terminate_tree(proc.pid)    # our own child and the test programs it started
@@ -336,7 +360,7 @@ def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=sub
             time.sleep(0.2)
         new = sorted(set(results.glob("PT_Baseline_*.json")) - before)
         return {"op": "done", "status": status, "exit_code": proc.returncode,
-                "duration_seconds": time.monotonic() - started,
+                "duration_seconds": time.monotonic() - started, "in_front": front,
                 "marks": passmark12.read_marks(new[-1]) if new else ""}
     finally:
         shutil.rmtree(folder, ignore_errors=True)

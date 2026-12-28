@@ -182,3 +182,53 @@ def test_report_and_library_know_the_seven():
     assert parts == {"passmark12_cpu": "cpu", "passmark12_cpu_single": "cpu", "passmark12_2d": "gpu",
                      "passmark12_3d": "gpu", "passmark12_memory": "memory", "passmark12_disk": "storage",
                      "passmark12_npu": "cpu"}
+
+
+def test_no_npu_is_said_and_the_test_is_then_listed_as_not_supported(tmp_path):
+    from app.automation.runner import SAME_EVERY_RUN
+    from app.library.failures import NOT_SUPPORTED
+    data = _file()
+    data["SystemInformation"]["NPUInfo"], data["Results"]["NPUTestedIndex"] = [], -1        # Radxa Dragon Q8B, 2026-12-29
+    path = tmp_path / "PT_Baseline_x.json"
+    path.write_text(json.dumps(data), encoding="utf-8-sig")
+    why = passmark12.parse_mark(302, "NPU Mark", passmark12.read_marks(path))[1]
+    assert why == passmark12.NO_NPU and why.startswith(SAME_EVERY_RUN) and any(x in why for x in NOT_SUPPORTED)
+    assert "no NPU" not in passmark12.parse_mark(286, "3D Mark", passmark12.read_marks(path))[1]
+    there = passmark12.read_marks(_write(tmp_path))                 # an NPU it lists, and no mark: another failure
+    assert passmark12.parse_mark(302, "NPU Mark", there)[1] != passmark12.NO_NPU
+
+
+class FakeDesk:
+    """Windows: PerformanceTest's window (pid -1) opens behind another program's."""
+    def __init__(self, takes=True):
+        self.front, self.takes, self.asked = 7, takes, []
+
+    def foreground_pid(self):
+        return self.front
+
+    def windows(self, pids):
+        from app.simulation.desktop import Window
+        return [Window(5, -1, "c", ""), Window(6, -1, "c", "PerformanceTest")] if pids == {-1} else []
+
+    def focus(self, hwnd):
+        self.asked.append(hwnd)
+        self.front = -1 if self.takes else self.front
+
+
+def test_its_window_is_brought_to_the_front_once_or_the_note_says_it_was_not(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.automation.process.terminate_tree", lambda pid: None)
+    monkeypatch.setattr(FakeProgram, "done", None)
+    monkeypatch.setattr(FakeProgram, "writes", None)
+
+    def job(desk):
+        work = tmp_path / "work"
+        return admin_helper._passmark12_job("CPU_ALL", 0.5, threading.Event(), popen=FakeProgram, desk=desk,
+                                            folder_maker=lambda: work.mkdir() or work, program=tmp_path / "p.exe",
+                                            results=tmp_path, already=lambda: False)["in_front"]
+    desk, refused = FakeDesk(), FakeDesk(takes=False)
+    assert job(desk) is True and desk.asked == [6]
+    assert job(refused) is False
+    text = passmark12.read_marks(_write(tmp_path, m252={"Primary": "5.0"}))
+    for front, said in ((False, True), (True, False)):
+        r = _run(tmp_path, monkeypatch, "passmark12_cpu", {"status": "exited", "marks": text, "in_front": front})[1]
+        assert ("stayed behind" in r.note) is said
