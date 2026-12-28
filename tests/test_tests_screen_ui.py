@@ -497,6 +497,20 @@ def test_tests_with_a_typed_score_are_apart_and_cannot_be_ticked(qapp):
     assert page.selected_ids() == ["a"]
 
 
+def test_typed_tests_stand_by_name_with_their_names_under_each_other(qapp):
+    """Owner, 2026-12-28 (Q8B): Geekbench 7, not installed and so with a box, stood further right than the others, and
+    3DMark stood between Geekbench's CPU and graphics tests."""
+    page = TestsPage()
+    page.set_entries([entry("geekbench_6", source="library"), entry("3dmark", source="library"),
+                      entry("geekbench6_gpu_opencl", source="library", group="gpu")])
+    assert list(page.items) == sorted(page.items, key=lambda i: page.items[i].text(0).lower())
+    item = page.items["geekbench_6"]
+    assert not item.icon(0).isNull()                    # the box's place is kept free
+    page.show_marks({"geekbench_6": "ok"}, ["geekbench_6"])
+    page.show_marks({}, [])
+    assert item.icon(0).cacheKey() == item.plain.cacheKey()
+
+
 def test_nothing_starts_while_the_app_scans_and_it_says_so(qapp):
     """Owner, 2026-10-20: while the app scans for tests nothing starts, and it is clear it is scanning."""
     page = TestsPage()

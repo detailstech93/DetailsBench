@@ -4,9 +4,10 @@ import json
 import shutil
 
 import pytest
+from PySide6.QtCore import Qt
 
 from app.library import package as pk
-from app.library import signing, store
+from app.library import approvals, signing, store
 from app.library.index import LibraryIndex
 from tests.test_library_store import export, qapp  # noqa: F401
 
@@ -89,49 +90,171 @@ def test_without_ssh_keygen_nothing_is_held_back(sent, monkeypatch, tmp_path):
     assert store.send(b / "library_outbox", lib2) == (1, []) and not list(lib2.rglob("*.sig"))
 
 
-def test_the_owner_approves_a_pc_in_advanced(qapp, tmp_path, monkeypatch):  # noqa: F811
-    from types import SimpleNamespace
-    from app.ui.advanced_page import AdvancedPage
-    asked = []
-    page = SimpleNamespace(library=SimpleNamespace(data_dir=lambda: tmp_path, all_results=[
-        {"signed_code": "SHA256:abc", "pc": {"unit_id": "u1", "device": {"maker": "GMKtec", "model": "G2"}}}]),
-        ask=lambda title, text: asked.append(text) or len(asked) > 1)
-    page._waiting_pcs = lambda: AdvancedPage._waiting_pcs(page)
-    AdvancedPage.approve_pcs(page)                          # No: it waits still
-    assert signing.known(tmp_path) == {} and "GMKtec G2 signed 1 result.\n\nIts code:\nSHA256:abc" in asked[0]
-    AdvancedPage.approve_pcs(page)
-    assert signing.known(tmp_path) == {"u1": ["SHA256:abc"]}
-    AdvancedPage.approve_pcs(page)
-    assert len(asked) == 2                                  # approved once
+@pytest.fixture
+def window(qapp, monkeypatch):  # noqa: F811
+    from PySide6.QtWidgets import QWidget
+    from app.ui import run_tests
+    monkeypatch.setattr(run_tests, "running", lambda w: getattr(w, "busy", False))
+    return QWidget()
+
+
+def opened(window, data_dir, **how):
+    from app.ui import new_pcs
+    window._new_pc_box = None
+    new_pcs.check_later(window, data_dir, start=lambda fn: fn(), **how)
+    return window._new_pc_box
+
+
+def add_pc(tmp_path, lib, letter):
+    """One more PC (its own key and unit id) with a result in the library; (its data folder, its unit id)."""
+    data = tmp_path / letter
+    data.mkdir()
+    pkg = json.loads(json.dumps(pk.build_packages(export())[0][0]))
+    unit = letter * 16
+    pkg = json.loads(json.dumps(pkg).replace(pkg["pc"]["unit_id"], unit))
+    pkg["hash"] = pk.content_hash(pkg)
+    store.to_outbox(data / "library_outbox", [pkg])
+    assert store.send(data / "library_outbox", lib) == (1, [])
+    return data, unit
+
+
+def rows(box):
+    return {pc["unit"]: (item.checkState(0) == Qt.Checked, item.text(4)) for pc, item in box.rows}
+
+
+def tick(box, unit, state=None):
+    next(item for pc, item in box.rows if pc["unit"] == unit).setCheckState(0, state or Qt.Checked)
+
+
+def type_code(box, code):
+    box.code.setText(code)
+    box.check()
+    return box.note.text()
 
 
 @needs_tool
-def test_a_new_pc_is_asked_about_when_the_app_opens(sent, qapp, monkeypatch):  # noqa: F811
-    from PySide6.QtWidgets import QWidget
+def test_new_pcs_are_asked_about_in_one_window_when_the_app_opens(sent, window, tmp_path):
     from app.library import sync
     from app.paths import save_setting
-    from app.ui import new_pcs, run_tests
     lib, a, b, pkg, path = sent
-    busy = [True]
-    monkeypatch.setattr(run_tests, "running", lambda window: busy[0])
-    window = QWidget()
-
-    def opened():
-        window._new_pc_box = None
-        new_pcs.check_later(window, b, start=lambda fn: fn())
-        return window._new_pc_box
-    assert opened() is None                                 # no library folder chosen
+    c, unit_c = add_pc(tmp_path, lib, "c")
+    unit_a = pkg["pc"]["unit_id"]
+    window.busy = True
+    assert opened(window, b) is None                        # no library folder chosen
     save_setting(b, sync.FOLDER_KEY, str(lib))
-    assert opened() is None                                 # a test runs: no window over it
-    busy[0] = False
-    press = lambda box, text: next(x for x in box.buttons() if x.text() == text).click()
-    box = opened()
-    assert not box.isModal() and signing.own_code(a) in box.text()
-    press(box, "Later")
-    assert signing.known(b) == {}
-    press(opened(), "Approve")                              # asked again at the next start
-    assert signing.known(b) == {pkg["pc"]["unit_id"]: [signing.own_code(a)]}
-    assert opened() is None
+    assert opened(window, b) is None                        # a test runs: no window over it
+    window.busy = False
+    box = opened(window, b)
+    assert not box.isModal() and rows(box) == {unit_a: (False, "Nobody yet"), unit_c: (False, "Nobody yet")}
+    assert not box.go.isEnabled() and box.go.text() == "Approve selected (0)"
+    box.later.click()
+    assert signing.known(b) == {} and not (lib / "approved").exists()
+    box = opened(window, b)                                 # Later: asked again at the next start
+    tick(box, unit_a)
+    assert rows(box)[unit_a] == (True, "You, without a code") and box.go.text() == "Approve selected (1)"
+    box.go.click()
+    assert signing.known(b) == {unit_a: [signing.own_code(a)]}
+    assert opened(window, b) is None                        # the one left without a tick is not asked about again
+    assert list(rows(opened(window, b, every=True))) == [unit_c]        # but waits in Advanced
+    lists = approvals.read(lib)
+    assert lists[signing.own_code(b)]["pcs"] == signing.known(b)
+    assert lists[signing.own_code(b)]["by_hand"] == [signing.own_code(a)]
+
+
+@needs_tool
+def test_one_code_brings_the_pcs_approved_on_that_pc(sent, window, tmp_path):
+    from app.library import sync
+    from app.paths import save_setting
+    lib, a, b, pkg, path = sent
+    unit_a = pkg["pc"]["unit_id"]
+    c, unit_c = add_pc(tmp_path, lib, "c")
+    d, unit_d = add_pc(tmp_path, lib, "d")
+    for data in (a, b):
+        save_setting(data, sync.FOLDER_KEY, str(lib))
+    box = opened(window, a)                                 # on a: c by its code, d without one
+    assert type_code(box, "ABCD-EFGH-IJKL-MNOP") == "No PC in the library has this code" and not box.proof
+    assert "this PC" in type_code(box, approvals.short(signing.own_code(a)))
+    assert type_code(box, approvals.short(signing.own_code(c)).lower().replace("-", " ")).startswith("Right: this is ")
+    assert rows(box) == {unit_c: (True, "You, by its code"), unit_d: (False, "Nobody yet: type its code")}
+    tick(box, unit_d)
+    box.go.click()
+    box = opened(window, b)                                 # on b: a's code is enough
+    assert not any(ticked for ticked, _ in rows(box).values())
+    type_code(box, approvals.short(signing.own_code(a)))
+    name = box.found["names"][unit_a]
+    assert rows(box) == {unit_a: (True, "You, by its code"), unit_c: (True, name),
+                         unit_d: (True, f"{name}, ticked without a code")}
+    box.go.click()
+    assert set(signing.known(b)) == {unit_a, unit_c, unit_d}
+    assert approvals.by_hand(b) == [signing.own_code(d)]    # d's own list does not count here
+    f, unit_f = add_pc(tmp_path, lib, "f")                  # a new PC, approved on a: ready ticked on b, nothing typed
+    box = opened(window, a)
+    type_code(box, approvals.short(signing.own_code(f)))
+    box.go.click()
+    assert rows(opened(window, b)) == {unit_f: (True, name)}
+
+
+@needs_tool
+def test_a_list_counts_only_from_a_pc_approved_by_its_code(sent, window, tmp_path):
+    from app.library import sync
+    from app.paths import save_setting
+    lib, a, b, pkg, path = sent
+    c, unit_c = add_pc(tmp_path, lib, "c")
+    save_setting(b, sync.FOLDER_KEY, str(lib))
+    pc = {"unit": unit_c, "code": signing.own_code(c)}
+    approvals.approve(a, [pc], [])
+    dest = approvals.publish(lib, a)
+    assert approvals.publish(lib, a) is None                # already there as it is now
+    unit_a = pkg["pc"]["unit_id"]
+    assert rows(opened(window, b))[unit_c] == (False, "Nobody yet")        # its writer is a stranger here
+    approvals.approve(b, [{"unit": unit_a, "code": signing.own_code(a)}], [signing.own_code(a)])
+    assert rows(opened(window, b))[unit_c][0] is False      # ticked here without a code: its list does not count
+    box = opened(window, b)
+    type_code(box, approvals.short(signing.own_code(a)))    # proven later
+    assert rows(box)[unit_c][0] is True and approvals.by_hand(b) == []
+    # a newer list goes before the older one, also when the older file is put back
+    older_list = dest.read_bytes()
+    approvals.approve(a, [{"unit": "e" * 16, "code": "SHA256:" + "A" * 43}], [])
+    newer = approvals.publish(lib, a)
+    dest.write_bytes(older_list)
+    assert newer != dest and "e" * 16 in approvals.read(lib)[signing.own_code(a)]["pcs"]
+    # edited, or without its signature: not used
+    data = json.loads(newer.read_text(encoding="utf-8"))
+    data["pcs"]["f" * 16] = ["SHA256:" + "B" * 43]
+    data["hash"] = pk.content_hash(data)
+    newer.write_text(json.dumps(data), encoding="utf-8")
+    assert approvals.read(lib)[signing.own_code(a)]["number"] == 1
+    signing.signature_path(dest).unlink()
+    assert signing.own_code(a) not in approvals.read(lib)
+
+
+@needs_tool
+def test_a_changed_key_is_said_so_and_never_ticked(sent, window):
+    from app.library import sync
+    from app.paths import save_setting
+    lib, a, b, pkg, path = sent
+    unit = pkg["pc"]["unit_id"]
+    save_setting(b, sync.FOLDER_KEY, str(lib))
+    signing.approve(b, unit, "SHA256:" + "A" * 43)          # the key it had before
+    assert rows(opened(window, b)) == {unit: (False, "Its key changed: type its code")}
+
+
+def test_the_short_code():
+    code = approvals.short("SHA256:" + "A" * 43)
+    assert code == "AAAA-AAAA-AAAA-AAAA" and approvals.typed(" aaaaaaaa aaaaaaaa") == code
+    assert approvals.typed("0") == "O" and approvals.typed("1") == "I"
+    assert approvals.short("") == approvals.short("SHA256:abc") == approvals.short("SHA256:short") == ""
+
+
+def test_twins_carry_part_of_their_unit_id():
+    from app.ui.new_pcs import days, pc_names
+    pc = lambda unit, system: {"pc": {"unit_id": unit, "os": {"name": system},
+                                      "device": {"maker": "GMKtec", "model": "G2"}}}
+    assert pc_names([pc("aaaa1", "Ubuntu"), pc("bbbb2", "Fedora"), pc("cccc3", "Windows 11")], {}) == {
+        "aaaa1": "GMKtec G2 (aaaa)", "bbbb2": "GMKtec G2 (bbbb)", "cccc3": "GMKtec G2"}
+    assert days("2026-11-02T10:00:00", "2026-12-28T10:00:00") == "2 Nov – 28 Dec 2026"
+    assert days("2025-12-28T10:00:00", "2026-01-02T10:00:00") == "28 Dec 2025 – 2 Jan 2026"
+    assert days("2026-12-28T10:00:00", "2026-12-28T20:00:00") == "28 Dec 2026" and days("", "") == ""
 
 
 @pytest.fixture

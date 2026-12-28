@@ -609,7 +609,8 @@ class TestsPage(QWidget):
         self.items.clear()
         names = dict(GROUPS)
         visible = self.visible_entries()
-        typed = [e for e in visible if e.waits_for_typed_score()]
+        # by name: a program's tests stand together, not its CPU test apart from its graphics ones (owner 2026-12-28)
+        typed = sorted((e for e in visible if e.waits_for_typed_score()), key=lambda e: name_text(e).lower())
         groups = [(names[g], [e for e in visible if e.group == g and not e.waits_for_typed_score()])
                   for g, _ in GROUPS]
         # owner, 2026-10-20: tests whose score is typed are kept apart and never ticked into a run of several
@@ -641,6 +642,10 @@ class TestsPage(QWidget):
                     item.setCheckState(0, Qt.Checked if e.id in keep else Qt.Unchecked)
                 else:
                     item.setFlags(Qt.ItemIsEnabled)
+                    place = QPixmap(14, 16)
+                    place.fill(Qt.transparent)
+                    item.plain = QIcon(place)       # no box to tick: the name still stands under the others'
+                    item.setIcon(0, item.plain)
                 top.addChild(item)
                 self.items[e.id] = item
                 button = self._action_button(e)
@@ -1168,7 +1173,8 @@ class TestsPage(QWidget):
             # idle power test measured it (G2 Plus, 2026-12-25: 12.5 W, 10.1 W in the rest check before it)
             if getattr(item, "drawn", None) != (mark, color, place):
                 item.drawn = (mark, color, place)
-                item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else QIcon())
+                item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else
+                             getattr(item, "plain", QIcon()))
                 if isinstance(item, GameCard):
                     item.set_state(mark)
                 if mark:

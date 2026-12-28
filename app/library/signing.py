@@ -124,11 +124,14 @@ def said(code: str, unit_id: str, own: str, approved: Mapping) -> str:
 
 
 def waiting(results: List[Mapping], own: str, approved: Mapping) -> List[dict]:
-    """The PCs whose signatures wait for the owner's yes: {unit, code, pc, results}."""
+    """The PCs whose signatures wait for the owner's yes: {unit, code, pc, results, first, last}."""
     out = {}
     for p in results:
         pc = p.get("signed_by") or p["pc"]              # signed later: by another PC than the one that measured
         code, unit = p.get("signed_code"), pc.get("unit_id") or ""
         if code and code not in (UNCHECKED, own) and code not in approved.get(unit, []):
-            out.setdefault((unit, code), {"unit": unit, "code": code, "pc": pc, "results": 0})["results"] += 1
+            at = p.get("created_at") or ""
+            row = out.setdefault((unit, code), {"unit": unit, "code": code, "pc": pc, "results": 0, "first": at,
+                                                "last": at})
+            row.update(results=row["results"] + 1, first=min(row["first"], at), last=max(row["last"], at))
     return list(out.values())

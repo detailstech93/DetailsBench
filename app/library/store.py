@@ -5,6 +5,7 @@ Not one database file on the share (SQLite over SMB or a sync tool can break whe
   <library>/packages/<unit id>/s<session>/<test>.json      one package per finished test, written once
   <library>/packages/<unit id>/s<session>/<test>.json.sig  that PC's signature of it (app/library/signing.py)
   <library>/signed/<time>__<unit>.json                     older results signed later (app/library/signed_later.py)
+  <library>/approved/<code>__<number>.json                 the PCs one PC approved (app/library/approvals.py)
   <library>/events/<package id>__<time>__<unit>.json       delete / restore, also written once; the newest wins
   <library>/names/<part>__<time>__<unit>.json              the owner's name for a device, newest wins
   <library>/same/<device>__<time>__<unit>.json             an imported device that is a measured one, newest wins

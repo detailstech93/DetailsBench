@@ -211,7 +211,7 @@ class AdvancedPage(QScrollArea):
 
     def fill(self):
         """What each row is now."""
-        from app.library import signing, store, sync
+        from app.library import approvals, signing, store, sync
         from app.ui import reports_folder
         try:
             self.library.refresh()
@@ -235,7 +235,7 @@ class AdvancedPage(QScrollArea):
         code = signing.own_code(data)
         self.values["PCs that sign"].setText(
             (f"{len(waits)} {'PC waits' if len(waits) == 1 else 'PCs wait'} for your yes" if waits else "No PC waits")
-            + (f"\nThis PC's code: {code}" if code else "\nThis PC's code is made with its next result"))
+            + (f"\nThis PC's code: {approvals.short(code)}" if code else "\nThis PC's code is made with its next result"))
         self.values["PCs that sign"].setTextInteractionFlags(Qt.TextSelectableByMouse)
         self.buttons["PCs that sign"].setEnabled(bool(waits))
         self.values["Deleted results"].setText("Hidden, never erased")
@@ -279,20 +279,9 @@ class AdvancedPage(QScrollArea):
         return signing.waiting(getattr(self.library, "all_results", []), signing.own_code(data), signing.known(data))
 
     def approve_pcs(self):
-        """One short question for each PC that signs and was not approved here yet."""
-        from app.library import signing
-        from app.ui.new_pcs import question
-        names = getattr(self.library, "names", {})
-        for pc in self._waiting_pcs():
-            if self.ask("Approve this PC?", question(pc, names)):
-                signing.approve(Path(self.library.data_dir()), pc["unit"], pc["code"])
-
-    def ask(self, title: str, text: str) -> bool:
-        from PySide6.QtWidgets import QMessageBox
-        box = QMessageBox(QMessageBox.Question, title, text, QMessageBox.Yes | QMessageBox.No, self)
-        box.setTextFormat(Qt.PlainText)         # the names come from the library: shown as written, never as HTML
-        box.setDefaultButton(QMessageBox.No)
-        return box.exec() == QMessageBox.Yes
+        """One window for all the PCs that sign and were not approved here yet."""
+        from app.ui import new_pcs
+        new_pcs.check_later(self.window_, Path(self.library.data_dir()), every=True, done=self.fill)
 
     def showEvent(self, event):
         super().showEvent(event)
