@@ -396,6 +396,11 @@ def test_report_says_what_held_each_part_back():
                   "tel_cpu_temperature_hottest_max": 90, "tel_cpu_at_heat_limit_avg": 0.0}, ["cpu"])
     assert "CPU: nothing held it back" in free and "102 W on average, hottest 90" in free
     assert "not measured" in _held({}, ["cpu"])
+    # no limit was read: never "nothing" (Windows ARM, 2026-12-28: 94 C and a clock that had fallen)
+    blind = _held({"tel_cpu_temperature_hottest_max": 96, "tel_cpu_clock_avg_avg": 2360,
+                   "tel_cpu_clock_avg_max": 2720}, ["cpu"])
+    assert "nothing held it back" not in blind and "CPU: not known." in blind
+    assert "2.36 GHz on average, 2.72 GHz at its highest" in blind and "hottest 96" in blind
 
     moved = _held({"tel_cpu_package_power_avg": 116, "tel_cpu_package_power_min": 33, "tel_cpu_package_power_max": 140,
                    "tel_cpu_load_avg": 98, "tel_cpu_power_steady_share": 56, "tel_cpu_at_heat_limit_avg": 0.0,

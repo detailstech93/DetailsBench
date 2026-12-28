@@ -436,6 +436,14 @@ def _held_back(readings: Mapping, parts, constant_load: bool = True) -> str:
                                  f"fully loaded its power moved between {low_power:.0f} and {top_power:.0f} W "
                                  f"({watts}). The laptop's or the board's own power management most likely set it; "
                                  "Windows does not report the processor's power limit.")
+        elif constant_load and heat is None:
+            # "nothing held it back" was said of a CPU whose clock had fallen from 2.72 to 2.25 GHz at 94 C, on a board
+            # that reports no limit (Radxa Dragon Q8B, 2026-12-28): without the limit read, only its clock is told
+            keys = ("tel_cpu_core_clock_avg", "tel_cpu_clock_avg") if cpu else ("tel_gpu0_sm_clock",)
+            clock = next((c for c in ((get(f"{k}_avg"), get(f"{k}_max", "max")) for k in keys) if all(c)), None)
+            ran = f" Its clock: {clock[0] / 1000:.2f} GHz on average, {clock[1] / 1000:.2f} GHz at its highest." if clock else ""
+            cls, text = "", (f"<b>{name}: not known.</b> Its heat limit is not readable here.{ran} "
+                             f"{watts[0].upper() + watts[1:]}{hot}.")
         else:
             limit_note = f" (its power limit: {limit_text})" if limit else ""
             unknown = "" if heat is not None else "; its heat limit is not readable here"
