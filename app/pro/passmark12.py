@@ -28,8 +28,8 @@ from app.automation.workload import RunContext, Workload, WorkloadResult
 
 # test id: (the mark's id in the results file, its name, the script's group, benchmark type)
 MODES = {
-    "passmark12_cpu": (252, "CPU Multi Threaded Mark", "CPU_ALL", "cpu"),
     "passmark12_cpu_single": (265, "CPU Single Threaded Mark", "CPU_SINGLE_ALL", "cpu"),
+    "passmark12_cpu": (252, "CPU Multi Threaded Mark", "CPU_ALL", "cpu"),
     "passmark12_2d": (278, "2D Web Mark", "2D_ALL", "gpu"),
     "passmark12_3d": (286, "3D Mark", "3D_ALL", "gpu"),
     "passmark12_memory": (290, "Memory Mark", "MEM_ALL", "cpu"),
@@ -152,6 +152,13 @@ class PassMark12Workload(Workload):
         if not self.exe:
             return False, "PassMark PerformanceTest 12 is not installed (Install button)"
         return True, str(self.exe)
+
+    def open_item(self) -> Optional[dict]:
+        """A thing to fix before the run (the window after the rest check), or None."""
+        if sys.platform != "win32" or not running():
+            return None
+        return {"name": "PassMark PerformanceTest 12", "value": "its window is open", "ok": False,
+                "advice": "Close it, or every PassMark 12 test fails"}
 
     def executable(self) -> Tuple[Optional[str], str]:
         return (str(self.exe) if self.exe else None), "Program Files\\PerformanceTest"

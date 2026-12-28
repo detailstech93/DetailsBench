@@ -698,6 +698,10 @@ class AutomationPanel(QGroupBox):
                     now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
                     if workloads and all(wl.id == "idle_power" for wl in workloads):
                         now["items"] = pc_now.battery_is_the_test(now["items"])
+                    # a program that runs once only (PassMark 12, Olares One 2026-12-29: its window stood open and all
+                    # 49 runs failed at once)
+                    still_open = [getattr(wl, "open_item", lambda: None)() for wl in workloads]
+                    now["items"] = now["items"] + list({i["name"]: i for i in still_open if i}.values())
                 except RestStopped:               # Stop during the rest check: nothing is run
                     now, confirmed = None, False
                 except Exception:                 # a check that fails must never stop a run

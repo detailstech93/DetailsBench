@@ -380,6 +380,29 @@ def test_asked_before_the_rest_check_and_a_check_asks_again(qapp, tmp_path, monk
     assert check_dialog.phone_text(seen[0], 1).startswith("⚠ Background load: 5% CPU in use\n→ Close other programs")
 
 
+def test_an_open_program_that_runs_once_only_is_asked_about_first(qapp, tmp_path, monkeypatch):
+    """Olares One 2026-12-29: PassMark 12's own window stood open, and every run of its seven tests failed at once."""
+    from app.environment import conditions
+    from app.pro import passmark12
+    from app.ui import check_dialog
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: {"read_at": "t", "items": []})
+    monkeypatch.setattr(passmark12.sys, "platform", "win32")
+    is_open = [True, True, False, False]        # two tests ask in each check
+    monkeypatch.setattr(passmark12, "running", lambda: is_open.pop(0))
+    two = [workload("selftest_a", "print('SCORE=1')"), workload("selftest_b", "print('SCORE=1')")]
+    for wl in two:
+        wl.open_item = passmark12.PassMark12Workload(exe=tmp_path).open_item
+    panel, db = make_panel(tmp_path, two)
+    asked = []
+    panel.ask_check = lambda items: asked.append(check_dialog.problems(items)) or check_dialog.AGAIN
+    panel.set_checked("selftest_a")
+    panel.set_checked("selftest_b")
+    assert panel.start_plan() is True           # asked once, closed, checked again: it starts
+    finish(qapp, panel)
+    assert asked == [[{"name": "PassMark PerformanceTest 12", "what": "its window is open",
+                       "fix": "Close it, or every PassMark 12 test fails"}]]
+
+
 def test_idle_power_on_battery_is_not_asked_about_the_charger(qapp, tmp_path, monkeypatch):
     """Owner 2026-12-27 (StarLite): the battery's drain is what it measures; any other test is asked as before."""
     from app.environment import conditions

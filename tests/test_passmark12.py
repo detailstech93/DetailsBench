@@ -80,6 +80,10 @@ def test_a_run_keeps_its_own_mark_and_the_tested_part(tmp_path, monkeypatch):
                          ("exited", "invalid")):
         r = _run(tmp_path, monkeypatch, "passmark12_cpu", {"status": status, "marks": text})[1]
         assert r.status == said and r.score is None
+    from app.automation.runner import SAME_EVERY_RUN
+    from app.library.failures import did_not_work
+    assert passmark12.ALREADY_OPEN.startswith(SAME_EVERY_RUN)       # its other runs are not started
+    assert did_not_work([{"status": "failed", "note": passmark12.ALREADY_OPEN}], "2026-12-29") is None
     assert "writes test files" in passmark12.PassMark12Workload("passmark12_disk", exe=Path("x")).warning
 
 
