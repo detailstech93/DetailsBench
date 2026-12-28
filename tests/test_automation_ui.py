@@ -475,10 +475,20 @@ def test_a_line_cut_short_goes_on_from_the_bar_like_any_run(qapp, tmp_path, monk
     panel.on_unfinished = bar.offer
     panel.reload()
     assert not bar.isHidden() and "1 run left" in bar.label.text()
-    panel.ask_resume = lambda text: "later"
+    from app.short_text import split
+    panel.workloads[0].warning, panel.workloads[1].warning = "Over already.", "Leave it alone (a, b). The rest."
+    said = []
+    panel.ask_resume = lambda text: said.append(split(text)) or "later"
     assert run_tests.resume_line(window, opener=opened.append) is False and not asked and not pages
+    short, details = said[0]                        # only of what is left; the rest behind "Show details"
+    assert short.startswith("1 test left\n\n1 run, in session") and "• Leave it alone." in short
+    assert "The rest." not in short and "The rest." in details and "Over already" not in short + details
     panel.ask_resume = lambda text: "resume"
+    from app.environment import conditions
+    reads = []
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: reads.append(1) or {"items": []})
     assert run_tests.resume_line(window, opener=opened.append) is True
+    assert reads == [1]                             # the 30 s at rest first, as any run (owner 2026-12-28)
     assert bar.isHidden() and len(pages) == 1 and len(asked) == 1
     finish(qapp, panel)
     assert [(r["benchmark_name"], r["score"]) for r in db.get_runs(sid, include_test=True)] == [

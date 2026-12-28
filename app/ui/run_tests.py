@@ -1577,11 +1577,9 @@ def resume_line(window, opener=open_report) -> bool:
     what = panel.ask_to_resume()
     if what is None:
         return False
-    done = {i for i, _, _ in what["done"]}
-    ids = {item.workload.id for item in what["plan"]}
-    left = [e for e in window.tests_page.entries if e.id in ids - done] or \
-           [e for e in window.tests_page.entries if e.id in ids]
-    return launch(window, left, RunChoice(0, 0, 0), opener, start=lambda: panel.run_resumed(what))
+    ids = {wl.id for wl in what["left"]}
+    return launch(window, [e for e in window.tests_page.entries if e.id in ids], RunChoice(0, 0, 0), opener,
+                  start=lambda: panel.run_resumed(what))
 
 
 def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_report,

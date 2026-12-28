@@ -328,12 +328,9 @@ class AutomationPanel(QGroupBox):
 
     def ask_resume(self, text: str) -> str:
         """'resume', 'later' or 'discard'."""
-        box = QMessageBox(QMessageBox.Question, "Resume interrupted plan?", text, parent=self)
-        resume = box.addButton("Resume", QMessageBox.AcceptRole)
-        discard = box.addButton("Discard", QMessageBox.DestructiveRole)
-        box.addButton("Later", QMessageBox.RejectRole)
-        box.exec()
-        return {resume: "resume", discard: "discard"}.get(box.clickedButton(), "later")
+        from app.ui.long_question import ask_buttons
+        return ask_buttons(self, "Resume the line of tests", text, [("Resume", "resume"), ("Discard", "discard"),
+                                                                    ("Later", "later")]) or "later"
 
     def resume_plan(self) -> bool:
         what = self.ask_to_resume()
@@ -348,20 +345,28 @@ class AutomationPanel(QGroupBox):
             self.update_resume()
             return None
         plan, done, interrupted, missing = plan_journal.plan_from_journal(data, self.workloads)
-        lines = [f"A plan of session #{data['session_id']} (started {data.get('created', '?')}) did not finish.",
-                 f"{plan_journal.remaining_runs(data)} run(s) left."]
+        left = [p.workload for p in plan
+                if sum(k[0] == p.workload.id for k in done) < p.repetitions + p.warmup_runs]
+        runs = plan_journal.remaining_runs(data)
+        points = []
         if interrupted:
-            lines.append(f"The run in progress ({interrupted[0]}, {'warm-up' if interrupted[2] else 'run'} "
+            points.append(f"The run in progress ({interrupted[0]}, {'warm-up' if interrupted[2] else 'run'} "
                          f"{interrupted[1]}) is stored as failed; it has no result.")
         if missing:
-            lines.append("Not available now, skipped: " + ", ".join(missing))
+            points.append("Not available now, skipped: " + ", ".join(missing))
         session_gone = self.db.get_session(int(data["session_id"])) is None
         if session_gone:
-            lines.append("Its session is no longer in the database, so it cannot be resumed; Discard removes it.")
-        warnings = [p.workload.warning for p in plan if getattr(p.workload, "warning", None)]
-        if warnings:
-            lines.append("WARNING: " + "\n".join(warnings))
-        choice = self.ask_resume("\n".join(lines))
+            points.append("Its session is no longer in the database, so it cannot be resumed; Discard removes it.")
+        warnings = [wl.warning for wl in left if getattr(wl, "warning", None)]
+        points += first_sentences(warnings)
+        text = "\n\n".join([
+            f"{len(left)} test{'' if len(left) == 1 else 's'} left",
+            f"{runs} run{'' if runs == 1 else 's'}, in session #{data['session_id']} of "
+            f"{str(data.get('created') or '?').replace('T', ' ')[:16]}.\n"
+            f"Do not use the computer while they run. To stop: the red button or {STOP_SHORTCUT}."]
+            + (["Before you start:\n" + "\n".join("• " + p for p in points)] if points else []))
+        details = "\n".join(["Still to run:"] + [wl.display_name for wl in left] + [""] + list(dict.fromkeys(warnings)))
+        choice = self.ask_resume(with_details(text, details))
         if choice == "discard":
             plan_journal.PlanJournal(self.journal_path()).finish()
             self.status_label.setText("Interrupted plan discarded; the runs already stored stay stored.")
@@ -372,7 +377,7 @@ class AutomationPanel(QGroupBox):
         if session_gone:
             self.status_label.setText("The interrupted plan cannot be resumed: its session was deleted.")
             return None
-        return {"data": data, "plan": plan, "done": done, "interrupted": interrupted}
+        return {"data": data, "plan": plan, "done": done, "interrupted": interrupted, "left": left}
 
     def run_resumed(self, what: dict, tools_ready: bool = False) -> bool:
         """what: ask_to_resume's answer."""
@@ -390,8 +395,9 @@ class AutomationPanel(QGroupBox):
             return False
         data, plan, done, interrupted = what["data"], what["plan"], what["done"], what["interrupted"]
         sid = int(data["session_id"])
+        if not self._rest_check(what["left"], lambda: True)[0]:     # owner 2026-12-28: as at the start of any run
+            return False
         self.last_session_id, self.last_summary = sid, None
-        self.ask_permissions([item.workload for item in plan])
         self.plan_profile = None                # a resumed plan takes no queued tests (its counts are not known)
         self._start_worker(sid, plan, float(data.get("cooldown_seconds") or 0),
                            done=done, interrupted=interrupted, stamp=data["stamp"])
