@@ -448,6 +448,11 @@ class GeekbenchWorkload(Workload):
             return None, f"this build of Geekbench {self.major} has no Vulkan test in it (another version may have one)"
         if self.options[1] == "OpenCL" and windows_arm():
             return None, NO_OPENCL
+        if self.options[1] == "Vulkan" and windows_arm() and compat_pack.present():
+            # Radxa Dragon Q8B, 2026-12-28, one desktop session: Geekbench 7.1.2 opens Microsoft's Vulkan devices and
+            # lists none of them; 6.4.0 lists them
+            return None, (f"Geekbench {self.major} does not list the card through Microsoft's Vulkan (over Direct3D 12), "
+                          "and the graphics driver has no Vulkan of its own")
         return None, f"Geekbench lists no {self.options[1]} device on this PC"
 
     @staticmethod

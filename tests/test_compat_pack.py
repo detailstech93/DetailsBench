@@ -63,6 +63,19 @@ def test_opencl_says_why_geekbench_does_not_use_microsofts_and_stays_not_support
     assert wl._device() == ((0, 0, "Adreno 690"), "")
 
 
+def test_geekbench_7_refusing_microsofts_vulkan_is_not_supported_and_6_runs(arm):
+    """The Radxa Dragon Q8B's desktop, 2026-12-28: 7.1.2 listed no Vulkan card with the pack there, 6.4.0 listed it."""
+    from app.library.failures import NOT_SUPPORTED
+    arm["there"] = True
+    device, why = gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="gb.exe", runner=arm["run"])._device()
+    assert device is None and "Geekbench 7 does not list" in why and any(x in why for x in NOT_SUPPORTED)
+    arm["list"] = ("Vulkan\n0 0 Microsoft Direct3D12 (Qualcomm(R) Adreno(TM) 8cx Gen 3)\n"
+                   "0 1 Microsoft Direct3D12 (Microsoft Basic Render Driver)\n")
+    device, why = gb.GeekbenchWorkload("geekbench6_gpu_vulkan", exe="gb.exe", runner=arm["run"],
+                                       gpu_name=lambda: None)._device()
+    assert device[:2] == (0, 0) and "Adreno" in device[2] and not why
+
+
 def test_a_driver_with_its_own_opencl_and_vulkan_needs_no_pack(arm):
     arm["list"] = CARD
     assert _state(arm)[0] and not gb.pack_missing("geekbench6_gpu_vulkan", arm["run"])
