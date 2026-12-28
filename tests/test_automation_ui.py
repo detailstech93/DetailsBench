@@ -229,8 +229,11 @@ def test_resume_or_discard_an_interrupted_plan(qapp, tmp_path):
     assert panel.resume_plan() is False and path.exists()
     assert "is stored as failed" in asked[0]
     panel.ask_resume = lambda text: "resume"
+    over = []
+    panel.on_resumed = over.append
     assert panel.resume_plan() is True
     finish(qapp, panel)
+    assert over == [sid]                            # its report and the library (Dragon Q8B, 2026-12-28)
     runs = [(r["run_index"], r["is_warmup"], r["status"], r["score"]) for r in db.get_runs(sid, include_test=True)]
     assert runs == [(0, 1, "completed", 7.5), (1, 0, "failed", None), (2, 0, "completed", 8.0)]
     assert not path.exists() and panel.resume_btn.isHidden()
@@ -438,3 +441,13 @@ def test_a_line_with_games_asks_the_password_once_and_ends_it_with_the_line(monk
     rt._end_helper(w)
     rt._end_helper(w)
     assert order == ["password", "end"]
+
+
+def test_a_resumed_plan_gets_its_report_and_the_library(monkeypatch):
+    from types import SimpleNamespace
+    from app.library import sync
+    from app.ui.main_window import MainWindow
+    did = []
+    monkeypatch.setattr(sync, "after_run", lambda window, sid: did.append(("library", sid)))
+    MainWindow.resumed_over(SimpleNamespace(open_run_report=lambda sid: did.append(("report", sid))), 10)
+    assert did == [("report", 10), ("library", 10)]

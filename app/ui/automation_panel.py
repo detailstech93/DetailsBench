@@ -228,6 +228,8 @@ class AutomationPanel(QGroupBox):
         self.reports: list = []
         self.on_plan_finished: Optional[Callable[[int, str], None]] = None    # set by the Tests screen
         self.on_not_started: Optional[Callable[[], None]] = None     # the same, while the sensors are prepared
+        self.on_resumed: Optional[Callable[[int], None]] = None      # a resumed plan is over: its report, the library
+        self._resumed = False
         self.on_failures: Optional[Callable[[str, int], None]] = None    # a test did not complete: offer a report
         self.on_step_report: Optional[Callable[[int, int, str], None]] = None  # each step (a test's report)
         self.asking = False          # the "start these runs?" question is open (after the sensors were prepared)
@@ -366,7 +368,7 @@ class AutomationPanel(QGroupBox):
             self.status_label.setText("The interrupted plan cannot be resumed: its session was deleted.")
             return False
         sid = int(data["session_id"])
-        self.last_session_id, self.last_summary = sid, None
+        self.last_session_id, self.last_summary, self._resumed = sid, None, True
         self.ask_permissions([item.workload for item in plan])
         self.plan_profile = None                # a resumed plan takes no queued tests (its counts are not known)
         self._start_worker(sid, plan, float(data.get("cooldown_seconds") or 0),
@@ -911,6 +913,9 @@ class AutomationPanel(QGroupBox):
             callback(self.last_session_id, text)
         else:                                   # started from Advanced: no line of tests follows
             notify.run_over(bool(getattr(summary, "stopped", False)))
+            if self._resumed and self.on_resumed is not None:
+                self.on_resumed(self.last_session_id)
+        self._resumed = False
         if isinstance(summary, RunSummary) and self.on_failures is not None:
             failed = failed_tests(summary.records)
             if failed:
