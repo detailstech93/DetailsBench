@@ -208,6 +208,15 @@ for _id, _os in (("cpu_onnx", ["windows", "linux"]), ("gpu_directml", ["windows"
         "supported_architectures": {"x64": "native", "arm64": "unverified", "linux-arm64": "unsupported"},
         "expected_minutes": 2}
 
+# PassMark PerformanceTest 12 (app/pro/passmark12.py): CPU and memory took 65 and 55 s on the Core Ultra 9 275HX, with
+# the program's start 1 to 2 minutes a run (2026-12-28); the other groups' times are not known yet
+for _id, _group in (("cpu", "cpu"), ("cpu_single", "cpu"), ("2d", "gpu"), ("3d", "gpu"), ("memory", "cpu"),
+                    ("disk", "storage"), ("npu", "ai")):
+    TEST_INFO[f"passmark12_{_id}"] = {
+        "group": _group, "official_url": "https://www.passmark.com/products/performancetest/",
+        "supported_os": ["windows"], "supported_architectures": {"x64": "native", "arm64": "unverified"},
+        "expected_minutes": 2}
+
 STEAM_STORE_URL = "https://store.steampowered.com/app/{app_id}/"
 
 
@@ -218,6 +227,8 @@ STEAM_STORE_URL = "https://store.steampowered.com/app/{app_id}/"
 # - api "cuda" / "openvino": runs on an NVIDIA / an Intel GPU only, so with two cards that one is meant
 TEST_PARTS: Dict[str, dict] = {
     "passmark_memory": {"part": "memory", "linked": ["cpu"]},       # the CPU's memory controller matters
+    "passmark12_memory": {"part": "memory", "linked": ["cpu"]},
+    "passmark12_npu": {"part": "cpu"},                              # the NPU is filed with its processor
     "pugetbench_photoshop": {"part": "cpu", "linked": ["gpu"]},
     "pugetbench_premiere_pro": {"part": "system", "linked": ["cpu", "gpu"]},   # CPU and GPU together
     "vray_benchmark_gpu": {"part": "gpu", "api": "cuda"},

@@ -403,3 +403,18 @@ for _id in ("passmark_cpu", "passmark_memory"):
     INSTALLERS[_id] = {**INSTALLERS["passmark_performancetest"], "linux": _PASSMARK_LINUX}
 for _id in ("passmark_2d", "passmark_3d"):            # graphics tests: Windows only
     INSTALLERS[_id] = INSTALLERS["passmark_performancetest"]
+# PerformanceTest 12 (app/pro/passmark12.py), beside 11: both files downloaded and hashed on 2026-12-28, signed by
+# PassMark. winget has no version 12 yet; the name under "winget" only tells it apart from version 11 here. The ARM64
+# program is untried. A newer upload under the same address is refused until it is pinned again.
+_PASSMARK_12 = {**_PASSMARK_11, "name": "PerformanceTest 12", "version": "12.0.17696.0"}
+_PASSMARK_12_WINDOWS = {
+    "winget": "PassMark.PerformanceTest.12", "hosts": ["www.passmark.com"], "arch": ["x64", "arm64"],
+    "pinned": {
+        "x64": {**_PASSMARK_12, "size_bytes": 158414336,
+                "url": "https://www.passmark.com/downloads/PerformanceTest_Windows_x86-64.exe",
+                "sha256": "b925a90d7ba6083a0d99195d169216ef1281e312f9e354036e2a53411e84da96"},
+        "arm64": {**_PASSMARK_12, "size_bytes": 142769984,
+                  "url": "https://www.passmark.com/downloads/PerformanceTest_Windows_ARM64.exe",
+                  "sha256": "2340c72555c754d7a81db2a2201dba3918b2628a45d3607596db98574eb863a7"}}}
+for _id in ("cpu", "cpu_single", "2d", "3d", "memory", "disk", "npu"):
+    INSTALLERS[f"passmark12_{_id}"] = {"windows": _PASSMARK_12_WINDOWS}

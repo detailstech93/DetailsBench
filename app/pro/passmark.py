@@ -288,6 +288,23 @@ def parse_mark(mark: str, csv_text: str, plain_text: str = "") -> Tuple[Optional
     return None, f"no {mark!r} in PerformanceTest's results"
 
 
+def through_helper(helper, command: list, job) -> Tuple[dict, Optional[WorkloadResult]]:
+    """(the administrator helper's answer to job(helper), None), or ({}, the result when Windows' question was declined)."""
+    from app.frames import admin_helper
+    helper, own = helper or admin_helper.session(), None
+    if helper is None:                      # no helper for this run of tests: one for this test only
+        own = helper = admin_helper.AdminHelper()
+        why = own.start()
+        if why is not None:
+            return {}, WorkloadResult(status="skipped" if "declined" in why else "failed",
+                                      error=why + "; nothing ran", command=command)
+    try:
+        return job(helper), None
+    finally:
+        if own is not None:
+            own.close()
+
+
 class PassMarkWorkload(Workload):
     timeout_seconds = 600           # a group took 80 - 115 s here (2026-10-19/20); a slow PC takes longer
     warning = WARNING
@@ -373,20 +390,11 @@ class PassMarkWorkload(Workload):
         folder = Path(ctx.output_dir).resolve()
         folder.mkdir(parents=True, exist_ok=True)
         csv_path, text_path = folder / "passmark_results.csv", folder / "passmark_results.txt"
-        from app.frames import admin_helper
-        helper, own = self._helper or admin_helper.session(), None
         command = [str(self.exe), "/s", f"<script: RUN {self.group}>"]
-        if helper is None:                  # no helper for this run of tests: one for this test only
-            own = helper = admin_helper.AdminHelper()
-            why = own.start()
-            if why is not None:
-                return WorkloadResult(status="skipped" if "declined" in why else "failed",
-                                      error=why + "; nothing ran", command=command)
-        try:
-            answer = helper.passmark(self.group, ctx.timeout_seconds, ctx.stop_event)
-        finally:
-            if own is not None:
-                own.close()
+        answer, ended = through_helper(self._helper, command, lambda helper: helper.passmark(
+            self.group, ctx.timeout_seconds, ctx.stop_event))
+        if ended:
+            return ended
         for path, key in ((csv_path, "csv"), (text_path, "txt")):    # written by the app, not elevated
             try:
                 path.write_text(str(answer.get(key) or ""), encoding="utf-8")

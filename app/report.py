@@ -1145,6 +1145,15 @@ def _passmark_section(export: Mapping) -> str:
         "PerformanceTest version on passmark.com. PassMark's free version may send the results to PassMark.")
 
 
+def _passmark12_section(export: Mapping) -> str:
+    from app.pro.passmark12 import MODES, UNIT
+    return _tiles_section(
+        export, "PassMark PerformanceTest 12", tuple((t, mode[1], UNIT) for t, mode in MODES.items()),
+        "PassMark PerformanceTest 12's own marks. Higher is faster. Compare a mark only with the same mark of version 12: "
+        "its tests and its scale are not those of version 11. PassMark's free version sent the results and this PC's "
+        "system information to PassMark.")
+
+
 def _pugetbench_section(export: Mapping) -> str:
     from app.pro.pugetbench import TESTS
     return _tiles_section(
@@ -2060,6 +2069,7 @@ def render_session_report(export: Mapping) -> str:
         + _geekbench_section(export_mapping)
         + _geekbench_ai_section(export_mapping)
         + _passmark_section(export_mapping)
+        + _passmark12_section(export_mapping)
         + _ycruncher_section(export_mapping)
         + _gpu_bench_section(export_mapping)
         + _handbrake_section(export_mapping)

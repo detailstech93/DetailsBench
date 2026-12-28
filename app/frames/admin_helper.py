@@ -138,6 +138,10 @@ class AdminHelper:
         """Run one PassMark test group; {"status", "exit_code", "duration_seconds", "csv", "txt", "error"}."""
         return self._job({"op": "passmark", "group": group, "timeout": float(timeout_seconds)}, stop_event)
 
+    def passmark12(self, group: str, timeout_seconds: float, stop_event: Optional[threading.Event] = None) -> dict:
+        """The same with PerformanceTest 12; its marks come back in "marks" (app/pro/passmark12.py read_marks)."""
+        return self._job({"op": "passmark12", "group": group, "timeout": float(timeout_seconds)}, stop_event)
+
     def presentmon(self, program: str, args, timeout_seconds: float, stop_event: Optional[threading.Event] = None,
                    on_started: Optional[Callable] = None) -> dict:
         """One PresentMon capture; {"status", "exit_code", "duration_seconds", "text", "error"} (text: its CSV)."""
@@ -301,6 +305,43 @@ def _passmark_job(group: str, timeout: float, stop: threading.Event, popen=subpr
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def _passmark12_job(group: str, timeout: float, stop: threading.Event, popen=subprocess.Popen,
+                    folder_maker=_admin_only_folder, program=None, results=None, already=None) -> dict:
+    from app.automation.process import terminate_tree
+    from app.pro import passmark12
+    if group not in passmark12.GROUPS:
+        return {"op": "done", "status": "refused", "error": f"unknown PassMark test group {group!r}"}
+    exe, results = program or passmark12.program_path(), results or passmark12.results_folder()
+    if exe is None or results is None:
+        return {"op": "done", "status": "start_failed", "error": "PassMark PerformanceTest 12 is not installed"}
+    if (already or passmark12.running)():       # it runs once only: a second start would run nothing
+        return {"op": "done", "status": "start_failed", "error": passmark12.ALREADY_OPEN}
+    folder = folder_maker()
+    try:
+        script = folder / f"s{secrets.token_hex(8)}.ptscript"
+        with open(script, "x", encoding="ascii", newline="") as f:
+            f.write(passmark12.script_text(group))
+        before, started = set(results.glob("PT_Baseline_*.json")), time.monotonic()
+        try:
+            proc = popen([str(exe), "--script", str(script)], cwd=str(Path(exe).parent))
+        except OSError as e:
+            return {"op": "done", "status": "start_failed", "error": f"could not start: {e}"}
+        status = "exited"
+        while proc.poll() is None:
+            if stop.is_set() or time.monotonic() - started >= timeout:
+                status = "stopped" if stop.is_set() else "timed_out"
+                terminate_tree(proc.pid)    # our own child and the test programs it started
+                proc.wait(10)
+                break
+            time.sleep(0.2)
+        new = sorted(set(results.glob("PT_Baseline_*.json")) - before)
+        return {"op": "done", "status": status, "exit_code": proc.returncode,
+                "duration_seconds": time.monotonic() - started,
+                "marks": passmark12.read_marks(new[-1]) if new else ""}
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 def presentmon_args(args, output_file: str) -> list:
     """The app's capture flags with the output in our folder; ValueError for anything else."""
     args, out, i = [str(a) for a in args], [], 0
@@ -367,7 +408,7 @@ def _send_done(conn, done: dict) -> None:
     _send(conn, done)
 
 
-def serve(conn, job=_passmark_job, presentmon_job=_presentmon_job) -> None:
+def serve(conn, job=_passmark_job, presentmon_job=_presentmon_job, job12=_passmark12_job) -> None:
     """Answer jobs until the app says exit or closes the connection."""
     _send(conn, {"hello": "pcbm-admin-helper", "pid": os.getpid()})
     stop, started = threading.Event(), threading.Event()
@@ -397,12 +438,13 @@ def serve(conn, job=_passmark_job, presentmon_job=_presentmon_job) -> None:
             return
         if op == "stop":
             stop.set()
-        elif op in ("passmark", "presentmon") and worker is None:
+        elif op in ("passmark", "passmark12", "presentmon") and worker is None:
             stop.clear()
             started.clear()
             timeout = float(message.get("timeout") or 1800)
-            if op == "passmark":
-                run = lambda g=str(message.get("group")), t=timeout: job(g, t, stop)     # noqa: E731
+            if op != "presentmon":
+                one = job if op == "passmark" else job12
+                run = lambda j=one, g=str(message.get("group")), t=timeout: j(g, t, stop)     # noqa: E731
             else:
                 run = lambda m=message, t=timeout: presentmon_job(                        # noqa: E731
                     str(m.get("program")), list(m.get("args") or []), t, stop, started)
@@ -414,7 +456,7 @@ def serve(conn, job=_passmark_job, presentmon_job=_presentmon_job) -> None:
                     result["done"] = {"op": "done", "status": "start_failed", "error": str(e)}
             worker = threading.Thread(target=work, daemon=True)
             worker.start()
-        elif op in ("passmark", "presentmon"):
+        elif op in ("passmark", "passmark12", "presentmon"):
             _send(conn, {"op": "done", "status": "refused", "error": "a job is already running"})
         else:
             _send(conn, {"op": "done", "status": "refused", "error": f"unknown job {op!r}"})

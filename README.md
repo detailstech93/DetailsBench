@@ -58,11 +58,11 @@ different computers can be compared, and each session ends with an HTML report.
 
 | Group | Tests |
 |---|---|
-| CPU | 7-Zip (command line and File Manager), Cinebench 2026 (multi and single core), Geekbench 6 and 7, y-cruncher (Pi 1B and 2.5B), Blender (CPU), V-Ray (CPU), PassMark CPU and memory, HandBrake (x264 and x265), PugetBench (Photoshop, Premiere Pro) |
-| GPU | Blender (GPU), V-Ray (GPU and RTX), PassMark 2D and 3D, Geekbench 6 and 7 (OpenCL, Vulkan; 7 also CUDA), GravityMark (Vulkan, OpenGL, Direct3D 12), vkmark, glmark2 |
+| CPU | 7-Zip (command line and File Manager), Cinebench 2026 (multi and single core), Geekbench 6 and 7, y-cruncher (Pi 1B and 2.5B), Blender (CPU), V-Ray (CPU), PassMark 11 and 12 (CPU and memory), HandBrake (x264 and x265), PugetBench (Photoshop, Premiere Pro) |
+| GPU | Blender (GPU), V-Ray (GPU and RTX), PassMark 11 and 12 (2D and 3D), Geekbench 6 and 7 (OpenCL, Vulkan; 7 also CUDA), GravityMark (Vulkan, OpenGL, Direct3D 12), vkmark, glmark2 |
 | Games | Built-in benchmarks of Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2, Shadow of the Tomb Raider, measured whole with the game's own number next to the app's; other Steam games with frame capture |
-| Storage | DiskSpd (Windows), fio |
-| AI | MLPerf Client (Phi-4 mini, Llama 3.1 8B, Phi-4 reasoning, Qwen3 8B), llama-benchy with LM Studio (Qwen3.5 4B, Gemma 4 12B, Qwen3.8 27B, plus any model you add), Geekbench AI (CPU, DirectML, Intel GPU and NPU) |
+| Storage | DiskSpd (Windows), fio, PassMark 12 (disk) |
+| AI | MLPerf Client (Phi-4 mini, Llama 3.1 8B, Phi-4 reasoning, Qwen3 8B), llama-benchy with LM Studio (Qwen3.5 4B, Gemma 4 12B, Qwen3.8 27B, plus any model you add), Geekbench AI (CPU, DirectML, Intel GPU and NPU), PassMark 12 (NPU) |
 | Power | Idle power (the whole PC at rest, from a smart plug in Home Assistant or the battery's drain) |
 | Web | Speedometer 3.1, JetStream 3.0 |
 | Stress | CPU, GPU, CPU + GPU, memory (RAM), drive (write, read, check), whole system |
@@ -216,11 +216,11 @@ must stay under the same license, with its source. The benchmark programs the ap
 
 | الفئة | الاختبارات |
 |---|---|
-| المعالج | 7-Zip (سطر الأوامر و File Manager)، و Cinebench 2026 (جميع الأنوية ونواة واحدة)، و Geekbench 6 و 7، و y-cruncher (Pi 1B و 2.5B)، و Blender (CPU)، و V-Ray (CPU)، و PassMark CPU والذاكرة، و HandBrake (x264 و x265)، و PugetBench (Photoshop و Premiere Pro) |
-| بطاقة الرسوميات | Blender (GPU)، و V-Ray (GPU و RTX)، و PassMark 2D و 3D، و Geekbench 6 و 7 (OpenCL و Vulkan، و CUDA في الإصدار 7)، و GravityMark (Vulkan و OpenGL و Direct3D 12)، و vkmark، و glmark2 |
+| المعالج | 7-Zip (سطر الأوامر و File Manager)، و Cinebench 2026 (جميع الأنوية ونواة واحدة)، و Geekbench 6 و 7، و y-cruncher (Pi 1B و 2.5B)، و Blender (CPU)، و V-Ray (CPU)، و PassMark 11 و 12 (المعالج والذاكرة)، و HandBrake (x264 و x265)، و PugetBench (Photoshop و Premiere Pro) |
+| بطاقة الرسوميات | Blender (GPU)، و V-Ray (GPU و RTX)، و PassMark 11 و 12 (2D و 3D)، و Geekbench 6 و 7 (OpenCL و Vulkan، و CUDA في الإصدار 7)، و GravityMark (Vulkan و OpenGL و Direct3D 12)، و vkmark، و glmark2 |
 | الألعاب | الاختبار المدمج في Borderlands 3 و Cyberpunk 2077 و Far Cry 6 و Red Dead Redemption 2 و Shadow of the Tomb Raider، يُقاس كاملًا مع رقم اللعبة نفسها بجانب رقم التطبيق؛ وبقية ألعاب Steam مع التقاط الإطارات |
-| التخزين | DiskSpd (ويندوز)، و fio |
-| الذكاء الاصطناعي | MLPerf Client (Phi-4 mini، و Llama 3.1 8B، و Phi-4 reasoning، و Qwen3 8B)، و llama-benchy مع LM Studio (Qwen3.5 4B، و Gemma 4 12B، و Qwen3.8 27B، وأي نموذج تضيفه)، و Geekbench AI (المعالج، و DirectML، ورسوميات Intel ووحدة NPU منها) |
+| التخزين | DiskSpd (ويندوز)، و fio، و PassMark 12 (القرص) |
+| الذكاء الاصطناعي | MLPerf Client (Phi-4 mini، و Llama 3.1 8B، و Phi-4 reasoning، و Qwen3 8B)، و llama-benchy مع LM Studio (Qwen3.5 4B، و Gemma 4 12B، و Qwen3.8 27B، وأي نموذج تضيفه)، و Geekbench AI (المعالج، و DirectML، ورسوميات Intel ووحدة NPU منها)، و PassMark 12 (NPU) |
 | الطاقة | استهلاك الخمول Idle power (الجهاز كاملًا دون حمل، من مقبس ذكي في Home Assistant أو من تفريغ البطارية) |
 | الويب | Speedometer 3.1، و JetStream 3.0 |
 | اختبارات الإجهاد | المعالج، وبطاقة الرسوميات، والاثنان معًا، والذاكرة (RAM)، والقرص (كتابة وقراءة وتحقق)، والجهاز كاملًا |

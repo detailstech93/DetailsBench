@@ -17,6 +17,7 @@ def load_workloads() -> Tuple[list, List[str]]:
     from app.pro.handbrake import handbrake_workloads
     from app.pro.linux_gl import linux_gpu_workloads
     from app.pro.passmark import passmark_workloads
+    from app.pro.passmark12 import passmark12_workloads
     from app.pro.vray_benchmark import vray_workloads
     from app.pro.ycruncher import ycruncher_workloads
     from app.simulation.script import load_scripts
@@ -26,7 +27,7 @@ def load_workloads() -> Tuple[list, List[str]]:
     workloads, errors = load_cli()
     scripts, script_errors = load_scripts()
     return (workloads + [LlamaBenchyWorkload(None)] + model_workloads() + mlperf_workloads() + storage_workloads() + stress_workloads() + blender_workloads() + vray_workloads()
-            + cinebench_workloads() + passmark_workloads() + ycruncher_workloads()
+            + cinebench_workloads() + passmark_workloads() + passmark12_workloads() + ycruncher_workloads()
             + handbrake_workloads() + web_workloads() + geekbench_workloads() + geekbench_ai_workloads()
             + gravitymark_workloads() + linux_gpu_workloads() + [IdlePowerWorkload()] + scripts,
             errors + script_errors)
