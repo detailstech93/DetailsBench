@@ -27,6 +27,13 @@ def tidy(name: str) -> str:
     return re.sub(r"\s+", " ", str(name or "")).strip()[:MAX].strip()
 
 
+def maker_in(maker: str, model: str) -> bool:
+    """The model already starts with the maker: "Raspberry Pi" "Raspberry Pi 5", or its first word: "Radxa Computer Co.,
+    Ltd." "Radxa Dragon Q8B" (owner 2026-12-28: a narrow column showed only the company). Not "Star Labs" "StarLite"."""
+    maker, model = maker.lower(), model.lower()
+    return model.startswith(maker) or model.split()[:1] == maker.split()[:1]
+
+
 def firmware_name(hw: Mapping) -> str:
     """"GMKtec NucBox K10", the maker once ("Raspberry Pi 5 Model B"), or "" when the firmware names no model
     ("Default string", or "CWL" "CWL")."""
@@ -35,7 +42,7 @@ def firmware_name(hw: Mapping) -> str:
     maker, model = ("" if is_placeholder(d.get(k)) else str(d[k]).strip() for k in ("maker", "model"))
     if not model or maker.lower() == model.lower():
         return ""
-    return tidy(REVISION.sub("", model if model.lower().startswith(maker.lower()) else f"{maker} {model}"))
+    return tidy(REVISION.sub("", model if maker_in(maker, model) else f"{maker} {model}"))
 
 
 def _chips(hw: Mapping) -> list:

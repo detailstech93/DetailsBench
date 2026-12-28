@@ -36,7 +36,8 @@ def days(first: str, last: str) -> str:
 
 
 def _name(pc: Mapping, names: Mapping) -> str:
-    return names.get(pc.get("system_key")) or device_name(pc)
+    """The owner's name for it in the library, the one given on that PC (in its results since 2026-12-28), the maker's."""
+    return names.get(pc.get("system_key")) or pc.get("name") or device_name(pc)
 
 
 def _system(pc: Mapping) -> str:
@@ -45,9 +46,12 @@ def _system(pc: Mapping) -> str:
 
 
 def pc_names(results: List[Mapping], names: Mapping) -> dict:
-    """{unit id: its name} of the PCs that signed; two with the same name and system: 4 characters of the unit id follow, as on the reports."""
+    """{unit id: its name} of the PCs that signed; two with the same name and system: 4 characters of the unit id
+    follow, as on the reports."""
     pcs = {}
-    for r in results:
+    # last wins: the newest result that carries a name
+    for r in sorted(results, key=lambda r: (bool((r.get("signed_by") or r["pc"]).get("name")),
+                                            r.get("created_at") or "")):
         pc = r.get("signed_by") or r["pc"]
         if str(r.get("signed_code")).startswith("SHA256:") and pc.get("unit_id"):
             pcs[pc["unit_id"]] = (_name(pc, names), _system(pc))
@@ -97,7 +101,7 @@ class ApprovePCs(QDialog):
         card = look.mark(QFrame(), "card")
         inside = QVBoxLayout(card)
         inside.setContentsMargins(16, 12, 16, 12)
-        inside.addWidget(QLabel("Type the code of one PC you know"))
+        inside.addWidget(QLabel("Each PC has its own code. Type one: its PC is ticked, and the PCs approved on it."))
         row = QHBoxLayout()
         self.code = QLineEdit()
         self.code.setPlaceholderText("XXXX-XXXX-XXXX-XXXX")

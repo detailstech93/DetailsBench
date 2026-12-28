@@ -259,6 +259,11 @@ def test_twins_carry_part_of_their_unit_id():
     for results in ([signer, imported], [imported, signer]):
         assert [(w["results"], w["first"], w["last"]) for w in signing.waiting(results, "", {})] == [
             (2, "2026-12-02T10:00:00", "2026-12-02T10:00:00")]
+    # the name the owner gave on that PC goes before the maker's, from its newest result that has one
+    named = [pc("aaaa1", "Ubuntu", created_at="2026-12-03"), pc("aaaa1", "Ubuntu", created_at="2026-12-01"),
+             pc("aaaa1", "Ubuntu", created_at="2026-12-02")]
+    named[1]["pc"]["name"], named[2]["pc"]["name"] = "Old name", "Test bench"
+    assert pc_names(named, {}) == {"aaaa1": "Test bench"}
     assert days("2026-11-02T10:00:00", "2026-12-28T10:00:00") == "2 Nov – 28 Dec 2026"
     assert days("2025-12-28T10:00:00", "2026-01-02T10:00:00") == "28 Dec 2025 – 2 Jan 2026"
     assert days("2026-12-28T10:00:00", "2026-12-28T20:00:00") == "28 Dec 2026" and days("", "") == ""
@@ -380,3 +385,9 @@ def test_a_signed_result_cannot_be_completed_without_its_own_pcs_signature(sent,
     for _ in range(2):                                      # and it stays refused at the next look
         assert "changed without the signature of the PC that wrote it" in index.refresh(lib)["skipped"][0]
         assert index.results()[0]["result"]["mean"] == pkg["result"]["mean"]
+
+
+def test_a_result_says_the_name_given_on_its_pc():
+    e = export()
+    e["manifest"]["environment"]["hardware"]["report_name"] = "Test bench"
+    assert pk.build_packages(e)[0][0]["pc"]["name"] == "Test bench"

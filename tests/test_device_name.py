@@ -33,6 +33,8 @@ def index(tmp_path, names=(), units=()):
     ("GMKtec", "NucBoxG2 Plus", "GMKtec NucBoxG2 Plus"),
     ("Raspberry", "Raspberry Pi 5 Model B Rev 1.1", "Raspberry Pi 5 Model B"),
     ("Default string", "AMD BC-250", "AMD BC-250"),
+    ("Radxa Computer Co., Ltd.", "Radxa Dragon Q8B", "Radxa Dragon Q8B"),
+    ("Star Labs", "StarLite", "Star Labs StarLite"),
     ("CWL", "CWL", ""), ("Default string", "Default string", ""), (None, None, "")])
 def test_firmware_name(maker, model, name):
     assert dn.firmware_name({"device": {"maker": maker, "model": model}}) == name

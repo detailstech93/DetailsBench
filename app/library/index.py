@@ -52,9 +52,12 @@ NO_NAME = {"default string", "to be filled by o.e.m.", "system product name", "s
 def device_name(pc: dict) -> str:
     """The device a result ran on, by its firmware's maker and model, leaving out placeholder words ("Default string"
     on the BC-250); else its unit id."""
+    from app.device_name import maker_in
     d = pc.get("device") or {}
     words = [x for x in (d.get("maker"), d.get("model")) if x and x.strip().lower() not in NO_NAME]
-    return " ".join(dict.fromkeys(words)) or pc.get("unit_id") or ""
+    if len(words) == 2 and maker_in(*words):
+        words = words[1:]
+    return " ".join(words) or pc.get("unit_id") or ""
 
 
 def _plain(name: Optional[str]) -> str:
