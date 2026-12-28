@@ -336,7 +336,8 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     count = len(entries) + sum(len(several) - 1 for several in sets.values())
     window.status_label.setText(f"Started from the remote page: {count} test(s).")
     note = "" if lhm_ready or not panel.telemetry_box.isChecked() else \
-        (" Without CPU temperature and power: LibreHardwareMonitor is not running on the PC. Switch Remote off and on "
+        (f" Without {'the drive temperature' if getattr(lhm, 'arch', '') == 'arm64' else 'CPU temperature and power'}: "
+         "LibreHardwareMonitor is not running on the PC. Switch Remote off and on "
          "there to start it.")
     admin = [e for e in entries if any(warning for _, _, warning in remote_listing([e]))]
     if admin:

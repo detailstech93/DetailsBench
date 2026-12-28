@@ -82,7 +82,8 @@ ALL_READINGS = (
     ("Memory", [("RAM used", "tel_ram_used_gib", "GiB", False)]),
     ("Drive", [("Busy", "tel_drive_activity", "%", False), ("Temperature", "tel_drive_temperature", "°C", False),
                ("Time at its heat limit", "tel_drive_at_heat_limit", "%", True)]),
-    ("Whole PC", [("Power (plug)", "tel_plug_power", "W", False), ("Power (battery)", "tel_battery_power", "W", False)]),
+    ("Whole PC", [("Power (plug)", "tel_plug_power", "W", False), ("Power (battery)", "tel_battery_power", "W", False),
+                  ("Power (board's own meter)", "tel_board_power", "W", False)]),
 )
 PART_NAME = {"cpu": "CPU", "gpu": "GPU", "drive": "Drive"}
 # per part: (power, hottest, heat-limit share, power-limit share, load) keys of a run's own readings

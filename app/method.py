@@ -42,7 +42,7 @@ def _judged(average: bool, kinds=()) -> List[Row]:
                                 f"from {MIN_RUNS} or more runs on each side")]
 
 
-def _watched(done: List[Mapping]) -> List[Row]:
+def _watched(done: List[Mapping], env: Mapping = {}) -> List[Row]:
     """What was read during the counted runs, only when every one of them has it."""
     from app.report_set import OTHER
     from app.test_report import ROOM
@@ -53,6 +53,12 @@ def _watched(done: List[Mapping]) -> List[Row]:
                                for m in metrics)]
     if read:
         rows.append(("During the runs", ", ".join(read) + " read about once a second"))
+    # Windows gives this clock on ARM only (app/telemetry/windows_arm.py): where the readings came from (owner 2026-12-28)
+    if str(env.get("os_name") or "").startswith("Windows") and metrics and all("tel_cpu_clock_avg_avg" in m for m in metrics):
+        own = [word for key, word in (("cpu_clock_avg", "CPU clock"), ("cpu_temperature_hottest", "CPU temperature"),
+                                      ("gpu0_load", "GPU load"), ("gpu0_temperature", "GPU temperature"),
+                                      ("board_power", "board power")) if all(f"tel_{key}_avg" in m for m in metrics)]
+        rows.append(("Sensors", "from Windows' own counters: " + ", ".join(own)))
     if metrics and all(OTHER + "avg" in m for m in metrics):
         rows.append(("Other programs", "their CPU use read in every run; a run they disturbed is marked Run again"))
     return rows
@@ -90,7 +96,7 @@ def rows_of(t) -> List[Row]:
         rows.append(("Cooling", f"waited for the PC to cool before {cooled} run{'s' if cooled > 1 else ''}"))
     if t.items:
         rows.append(("Before the runs", "the PC was checked (PC and conditions)"))
-    rows += _watched(t.done)
+    rows += _watched(t.done, t.env)
     if t.kind == "game" and n:
         used = [_note_parts(r.get("note")).get("Settings used") for r in t.done]
         if all(used):
@@ -118,7 +124,7 @@ def _stress_rows(t) -> List[Row]:
         rows.append(("Not judged", f"under {JUDGE_MINUTES} minutes, that is mostly warm-up"))
     if t.items:
         rows.append(("Before the run", "the PC was checked (PC and conditions)"))
-    rows += [("During the run", v) for k, v in _watched(t.done) if k == "During the runs"]
+    rows += [("During the run", v) for k, v in _watched(t.done, t.env) if k == "During the runs"]
     return rows + [("Can change it", "room temperature and cooling, power mode, power limit, length of the run")]
 
 

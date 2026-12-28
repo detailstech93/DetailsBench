@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushBu
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from app.environment.profile import DETECTED, UNVERIFIED
+from app.telemetry.sources import LHM_NO_CPU
 from app.ui import look
 
 NOT_AVAILABLE = "not available"
@@ -173,9 +174,11 @@ LIVE = (("CPU load", ("cpu_load",), "%", None), ("CPU temperature", ("cpu_temper
         ("GPU power", ("gpu0_power",), "W", None), ("VRAM in use", ("gpu0_vram_used", "gpumem0_dedicated"), "GB", "gpu0_vram_total"),
         ("RAM in use", ("ram_used_gib",), "GB", "ram_total_gib"),
         ("Drive temperature", ("drive_temperature",), "°C", None),
-        ("Other programs", ("cpu_other",), "%", "of the CPU"), ("Whole PC", ("plug_power",), "W", "smart plug"))
+        ("Other programs", ("cpu_other",), "%", "of the CPU"),
+        ("Whole PC", ("plug_power", "board_power"), "W", "smart plug"))
 
 
+WINDOWS_ARM = "Windows counters"        # app/telemetry/windows_arm.py
 LHM_TILES = ("CPU temperature", "CPU clock", "CPU power", "Drive temperature")   # Windows: from LibreHardwareMonitor
 
 
@@ -186,8 +189,14 @@ WITH_PASSWORD = "read during tests, with the password"      # Linux: the kernel 
 def missing_notes(result) -> Dict[str, str]:
     """Why a tile has no value, from the sampler's sources: {label: note}."""
     notes = {}
+    lhm = str(result.available.get("LibreHardwareMonitor", ""))
     if "LibreHardwareMonitor" in result.unavailable:
         notes.update({label: "sensors off" for label in LHM_TILES})
+    elif LHM_NO_CPU in lhm:                              # its driver is missing: it reads the drives only
+        notes.update({label: "sensors off" for label in LHM_TILES if label != "Drive temperature"})
+    if WINDOWS_ARM in result.available:
+        notes.update({"CPU power": "no sensor for it", "GPU power": "no sensor for it", "VRAM in use": "uses the RAM",
+                      "CPU temperature": "sensor not known yet", "GPU temperature": "sensor not known yet"})
     if not any("smart plug" in name for name in (*result.available, *result.unavailable)):
         notes["Whole PC"] = "no smart plug set up"
     if "NVMe drives" in result.unavailable:
@@ -225,6 +234,8 @@ def live_texts(reading: dict, missing: Optional[Dict[str, str]] = None) -> List[
             note = f"of {reading[total][0]:.1f} {unit}"
         elif extra and not extra.startswith(("gpu0", "ram")):
             note = extra
+        if key == "board_power":
+            note = "the board's own meter"
         if (missing or {}).get(label) == WHOLE_CHIP:
             note = WHOLE_CHIP
         out.append((label, f"{value:.{digits}f} {unit}", note))
@@ -502,10 +513,16 @@ class ThisPcPage(QWidget):
                 self.live_note.setText(f"Not read: {e}")
                 return
             unavailable = getattr(self.sampler.result, "unavailable", {})
-            self.live_note.setText("CPU temperature, clock and power and the drive temperature come from "
-                                   "LibreHardwareMonitor, which is not running: Check device starts it."
-                                   if "LibreHardwareMonitor" in unavailable else "")
-            self.sensors_btn.setVisible("LibreHardwareMonitor" in unavailable
+            read = getattr(self.sampler.result, "available", {})
+            arm = WINDOWS_ARM in read
+            off = "LibreHardwareMonitor" in unavailable
+            no_cpu = not arm and LHM_NO_CPU in str(read.get("LibreHardwareMonitor", ""))
+            self.live_note.setText(("The drive temperature comes" if arm else
+                                    "CPU temperature, clock and power and the drive temperature come") +
+                                   " from LibreHardwareMonitor, which is not running: Check device starts it."
+                                   if off else "LibreHardwareMonitor gives no CPU temperature, clock or power: its "
+                                   "driver may be missing." if no_cpu else "")
+            self.sensors_btn.setVisible((off or no_cpu)
                                         and not (self.lhm and (self.lhm.busy() or self.lhm.declined)))
             self.power_btn.setVisible("root only" in str(unavailable.get("RAPL", "")))
         samples = self.sampler.result.samples

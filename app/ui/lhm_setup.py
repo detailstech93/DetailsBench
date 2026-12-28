@@ -44,13 +44,16 @@ class _Task(QThread):
 
 def wait_until_answering(timeout: float = READY_TIMEOUT_SECONDS, sleep: Callable = time.sleep,
                          clock: Callable = time.monotonic) -> Optional[str]:
-    """None when its web server gives CPU sensors, else the last reason (after timeout seconds)."""
-    from app.telemetry.sources import LhmSource, _provisioned_lhm_settings
+    """None when its web server gives CPU sensors, else the last reason (after timeout seconds). On Windows on ARM it
+    has none to give: its drives are enough."""
+    from app.frames.provision import native_arch
+    from app.telemetry.sources import LHM_NO_CPU, LhmSource, _provisioned_lhm_settings
+    arm = native_arch() == "arm64"
     source = LhmSource(settings=_provisioned_lhm_settings)
     end = clock() + timeout
     while True:
         ok, reason = source.available()
-        if ok:
+        if ok and (arm or LHM_NO_CPU not in reason):
             return None
         if clock() >= end:
             return reason
@@ -167,8 +170,10 @@ class LhmPreflight(QObject):
         self._offer(None, asset)
 
     def _offer(self, exe: Optional[str], asset):
-        why = ("Record telemetry is on. CPU temperature, package power and core clocks on Windows come from "
-               "LibreHardwareMonitor, which is not running.\n\n")
+        arm = self.arch == "arm64"
+        gives = "drive's temperature" if arm else "CPU's temperature, power and clocks"
+        why = f"Record telemetry is on. The {gives} on Windows come{'s' if arm else ''} from " \
+              "LibreHardwareMonitor, which is not running.\n\n"
         if asset is not None:
             steps = (f"Download {asset.name} (LibreHardwareMonitor {asset.version}, {asset.size / 1048576:.1f} MB, "
                      f"MPL-2.0)\nfrom {asset.url}\nSHA-256 {asset.sha256}\n"
@@ -184,13 +189,13 @@ class LhmPreflight(QObject):
                 "It needs administrator rights, so Windows shows the UAC prompt; it may then ask to install its "
                 "sensor driver (PawnIO), which is its own prompt.\n\n"
                 "No: the run goes ahead without CPU sensors, and this is not asked again until the app restarts.")
-        if asset is not None and self.arch == "arm64":
+        if asset is not None and arm:
             text += "\n\n" + lhm_provision.ARM_NOTE
-        short = (f"{title}\n\nThe CPU's temperature, power and clocks on Windows come from it. "
+        short = (f"{title}\n\nThe {gives} on Windows come{'s' if arm else ''} from it. "
                  + (f"{asset.size / 1048576:.1f} MB from GitHub. " if asset is not None else "")
                  + "Windows asks for administrator rights, and it may ask to install its sensor driver (PawnIO). Its "
                  "web server listens on the network, behind a new random password.\n\n"
-                 "No: the run goes ahead without CPU sensors.")
+                 f"No: the run goes ahead without {'it' if arm else 'CPU sensors'}.")
         if not self.confirm(title, with_details(short, text)):
             self.declined = True
             self._finish("Telemetry without CPU sensors: LibreHardwareMonitor declined.")
@@ -225,4 +230,4 @@ class LhmPreflight(QObject):
             self._finish(f"LibreHardwareMonitor started but gives no CPU sensors yet ({problem}); "
                          "the run goes ahead without them.")
             return
-        self._finish("LibreHardwareMonitor running; telemetry includes CPU sensors" + (f" ({notes})." if notes else "."))
+        self._finish(f"LibreHardwareMonitor running; telemetry includes {'drive' if self.arch == 'arm64' else 'CPU'} sensors" + (f" ({notes})." if notes else "."))

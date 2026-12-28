@@ -199,6 +199,9 @@ class LhmAuthError(RuntimeError):
     """The web server wants a password that is not the one in the settings file we know."""
 
 
+LHM_NO_CPU = "no CPU sensors"
+
+
 class LhmSource:
     name = "LibreHardwareMonitor"
 
@@ -209,6 +212,7 @@ class LhmSource:
         self._url = url
         self.opener = opener
         self.settings = settings
+        self.gives: set = set()                 # the readings it gave when last asked (available)
 
     @property
     def url(self) -> str:
@@ -255,10 +259,11 @@ class LhmSource:
         return parsed.sensors
 
     def available(self) -> Tuple[bool, str]:
+        self.gives = set()
         try:
             sensors = self._sensors()
             reading = lhm_cpu_reading(sensors)
-            gpu = lhm_amd_gpu_reading(sensors)
+            other = {**lhm_drive_reading(sensors), **lhm_amd_gpu_reading(sensors)}
         except LhmDataError as e:
             return False, f"LibreHardwareMonitor answered at {self.url} but its data could not be read: {e}"
         except LhmAuthError as e:
@@ -266,9 +271,12 @@ class LhmSource:
         except Exception as e:
             return False, (f"LibreHardwareMonitor web server not reachable at {self.url} ({e}); run "
                            "LibreHardwareMonitor and enable Options > Remote Web Server")
-        if not reading:
-            return False, "LibreHardwareMonitor shows no CPU sensors (its driver may be missing)"
-        return True, ", ".join(sorted(reading) + sorted(gpu))
+        self.gives = {*reading, *other}
+        why = f"LibreHardwareMonitor shows {LHM_NO_CPU} (its driver may be missing)"
+        if not self.gives:
+            return False, why
+        # without its driver, and on Windows on ARM, it still reads the drives (Dragon Q8B, 2026-12-28)
+        return True, ", ".join(sorted(reading) + sorted(other)) + ("" if reading else f"; {why}")
 
     def read(self) -> Reading:
         sensors = self._sensors()
@@ -1119,7 +1127,7 @@ class CpuHeatSource:
         return {"cpu_at_heat_limit": (1.0 if any(signs) else 0.0, "share")} if signs else {}
 
 
-def default_sources(platform_name: str = sys.platform) -> list:
+def default_sources(platform_name: str = sys.platform, arch: Optional[str] = None) -> list:
     sources = [PsutilSource(platform_name=platform_name), NvidiaSmiSource(), GpuMemorySource(platform_name)]
     sources += _plug_sources() + _room_sources()
     from app.telemetry.other_programs import OtherProgramsSource
@@ -1129,7 +1137,12 @@ def default_sources(platform_name: str = sys.platform) -> list:
     sources.append(GpuProgramsSource(other, platform_name))     # after it: its program names are reused (Linux: fdinfo)
     if platform_name == "win32":
         # before nvidia-smi: its AMD GPU readings give way to an NVIDIA card's
-        sources.insert(1, LhmSource(settings=_provisioned_lhm_settings))
+        lhm = LhmSource(settings=_provisioned_lhm_settings)
+        sources.insert(1, lhm)
+        from app.frames.provision import native_arch
+        if (arch or native_arch()) == "arm64":
+            from app.telemetry.windows_arm import WindowsArmSource
+            sources.insert(2, WindowsArmSource(lhm))    # after it: only what it does not give
     elif platform_name.startswith("linux"):
         sources.insert(1, AmdGpuSource())           # after psutil, before nvidia-smi
         sources.insert(1, IntelGpuSource())         # before amdgpu: a graphics card wins gpu0

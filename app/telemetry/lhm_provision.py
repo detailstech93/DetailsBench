@@ -52,7 +52,7 @@ CONFIG_NAME = "LibreHardwareMonitor.config"
 MAX_EXTRACTED_BYTES = 300 * 1024 * 1024
 MAX_EXTRACTED_FILES = 5000
 ARM_NOTE = ("Windows on ARM: the .NET Framework build runs there, but its sensor driver is not verified on ARM; "
-            "CPU sensors may be missing.")
+            "on the board tried it gives the drive's temperature only (the CPU's clock comes from Windows).")
 
 
 @dataclass
