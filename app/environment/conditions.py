@@ -475,8 +475,9 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
     services: filled with each system service's middle share ({"cyan-skillfish-governor-smu": 1.8}), not counted as
     another program (telemetry/other_programs.SYSTEM_SERVICES).
     The middle of one-second reads of the CPU share used by programs that are not this app (the same measure as
-    each run's other programs), at rest before the run, and each program's middle (those of at least 1 %); None when
-    it cannot be read."""
+    each run's other programs), at rest before the run, and each program's middle (those of at least 1 %; over the
+    limit at least the three biggest, owner 2026-12-29: "2.5%" named none, Claude's many small processes); None when it
+    cannot be read."""
     try:
         if source is None:
             from app.telemetry.other_programs import OtherProgramsSource
@@ -500,8 +501,9 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
             value = reading.get("cpu_other")
             if value:
                 values.append(value[0])
-                reads_by.append({k[len("cpu_other_"):]: v[0] for k, v in reading.items()
-                                 if k.startswith("cpu_other_")})
+                reads_by.append(dict(getattr(source, "shares", None) or
+                                     {k[len("cpu_other_"):]: v[0] for k, v in reading.items()
+                                      if k.startswith("cpu_other_")}))
         if services is not None:
             for name in {n for r in by_service for n in r}:
                 services[name] = round(statistics.median([r.get(name, 0.0) for r in by_service]), 1)
@@ -511,8 +513,10 @@ def other_rest(source=None, reads: int = IDLE_READS, sleep=wait,
             return None
         names = {n for r in reads_by for n in r}
         middles = {n: statistics.median([r.get(n, 0.0) for r in reads_by]) for n in names}
-        return statistics.median(values), {n: round(v, 1) for n, v in sorted(middles.items(), key=lambda x: -x[1])
-                                           if v >= 1.0}
+        rest = statistics.median(values)
+        big = sorted(middles.items(), key=lambda x: -x[1])
+        return rest, {n: round(v, 1) for i, (n, v) in enumerate(big)
+                      if v >= 1.0 or (rest > REST_LIMIT and i < 3 and v >= 0.1)}
     except Exception:
         return None
 
@@ -608,7 +612,7 @@ def rest_item(rest: float, programs: Dict[str, float], starts: Optional[dict] = 
     named = ", ".join(f"{n} {v:.1f}%" for n, v in programs.items())
     value = f"{rest:.1f}% of the CPU" + (f" ({named})" if named else "")
     advice = ""
-    if STUCK_WMI in programs:
+    if programs.get(STUCK_WMI, 0) >= 1.0:
         advice = f"{STUCK_WMI} is Windows' WMI host: another program keeps asking it. "
         if starts and starts.get("per_s", 0) >= STARTS_NAMED:
             advice += f"{starts['per_s']:g} programs a second started at rest" + (

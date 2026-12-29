@@ -1292,12 +1292,14 @@ def test_the_bar_counts_the_rest_check_not_the_last_runs_end():
     QApplication.instance() or QApplication([])
     page = TestsPage()
     page.progress_bar.setValue(100)                 # the last run ended
+    page.percent_label.setText("100 %")             # owner 2026-12-29 (TUF A15): this number stayed all the check
+    page.elapsed_label.setText("1:33")
     window = SimpleNamespace(tests_page=page, status_label=QLabel())
     tick = resting(window, [])
     tick(30)
     assert page.progress_bar.value() == 0
     tick(15)
-    assert page.progress_bar.value() == 50
+    assert page.progress_bar.value() == 50 and page.percent_label.text() == "50 %" and not page.elapsed_label.text()
     rest_done(window)
 
 

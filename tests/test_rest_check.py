@@ -33,6 +33,26 @@ def test_the_rest_check_keeps_each_programs_middle_and_flags_over_two_percent():
     assert now["other_cpu_idle"] == 8.0 and now["other_cpu_idle_programs"] == programs
 
 
+def test_over_the_limit_the_biggest_programs_are_named_even_when_each_is_small():
+    """TUF A15, 2026-12-29: "2.5% of the CPU" named nothing; Claude's processes were each under the naming share."""
+    from app.telemetry.other_programs import OtherProgramsSource
+    now = [0.0]
+    ps = SimpleNamespace(cpu_count=lambda: 10, cpu_times=lambda percpu=False: [], Process=None,
+                         process_iter=lambda *a: [])
+
+    def times():                        # 0.9% + 0.9% + 0.3% + 0.2% + 0.02% + 0.3% of ten cores each second
+        t = now[0]
+        return {1: ("claude.exe", 0.09 * t), 2: ("claude.exe", 0.09 * t), 3: ("a.exe", 0.03 * t),
+                4: ("WmiPrvSE.exe", 0.02 * t), 5: ("b.exe", 0.002 * t), 6: ("a.exe", 0.03 * t)}
+    source = OtherProgramsSource(ps, times=times, foreground=lambda: None, own_pid=99, clock=lambda: now[0],
+                                 platform_name="win32")
+    source._test_pids, source._core_times = lambda: set(), lambda: None
+    rest, programs = conditions.other_rest(source, reads=3, sleep=lambda s: now.__setitem__(0, now[0] + 1))
+    assert rest == 2.6 and programs == {"claude.exe": 1.8, "a.exe": 0.6, "WmiPrvSE.exe": 0.2}
+    item = conditions.rest_item(rest, programs)
+    assert "claude.exe 1.8%" in item["value"] and "WMI host" not in item["advice"]      # 0.2% is not a busy WMI
+
+
 def test_programs_that_start_at_rest_are_counted_by_who_starts_them():
     pids = [[1, 2], [1, 2, 10, 11], [1, 2, 10, 11, 12], [1, 2, 12, 13]]
     parents = {10: 5, 11: 5, 12: 6}
@@ -78,6 +98,7 @@ def test_the_tests_screen_is_locked_while_the_pc_is_measured_at_rest():
         busy = False
         progress_label = SimpleNamespace(setText=lambda t: None)
         progress_bar = SimpleNamespace(setRange=lambda a, b: None, setValue=lambda v: None)
+        percent_label = elapsed_label = SimpleNamespace(setText=lambda t: None)
         stop_btn = SimpleNamespace(setEnabled=lambda on: None, text=lambda: "Stop", setText=lambda t: None)
         skip_btn = SimpleNamespace(setEnabled=lambda on: None)
         progress_box = SimpleNamespace(setVisible=lambda on: None)

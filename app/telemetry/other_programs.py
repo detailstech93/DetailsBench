@@ -220,7 +220,7 @@ class OtherProgramsSource:
         test = self._test_pids()
         test = self._test = test | self._box_pids(set(times) - test)     # kept for the GPU share of the same sample
         total, desktop, named = 0.0, 0.0, {}
-        self.services = {}
+        self.services, self.shares = {}, {}     # shares: each program's processes together, however small
         for pid, (name, used) in times.items():
             before = last[1].get(pid)
             if pid in test or before is None or before[0] != name or not name or name.lower().startswith(OURS):
@@ -232,6 +232,7 @@ class OtherProgramsSource:
                 self.services[name] = self.services.get(name, 0.0) + share
                 continue
             total += share
+            self.shares[name] = self.shares.get(name, 0.0) + share
             if name.lower() in DESKTOP:
                 desktop += share
             if share >= NAMED_PERCENT:
