@@ -55,15 +55,19 @@ def cpu_part(hw: Mapping) -> Optional[dict]:
             "context": {"bios": (hw.get("device") or {}).get("bios"), "os": _os(hw)}}
 
 
-def pick_gpu(hw: Mapping, api: Optional[str] = None):
-    """(card, guessed note): a CUDA test runs on the NVIDIA card, an OpenVINO one on an Intel GPU; otherwise the discrete card (NVIDIA, AMD, or
-    Intel with its own memory) is taken when there are two."""
+def pick_gpu(hw: Mapping, api: Optional[str] = None, ran_on: Optional[str] = None):
+    """(card, guessed note): the card the test itself named (ran_on) when this PC has one of that name; else a CUDA test
+    runs on the NVIDIA card, an OpenVINO one on an Intel GPU; otherwise the discrete card (NVIDIA, AMD, or Intel with
+    its own memory) is taken when there are two."""
     gpus = [g for g in hw.get("gpus") or [] if g.get("vendor_id") or g.get("name")]
     vendor = {"cuda": "10de", "openvino": "8086"}.get(api)
     if vendor:
         gpus = [g for g in gpus if g.get("vendor_id") == vendor]
     if not gpus:
         return None, None
+    # ASUS TUF A15, 2026-12-29: Geekbench's Vulkan test ran on the built-in AMD graphics beside an RTX
+    named = [g for g in gpus if ran_on and (clean_name(g.get("name")) or "").lower() == (clean_name(ran_on) or "").lower()]
+    gpus = named or gpus
     if len(gpus) == 1:
         return gpus[0], None
 
@@ -225,7 +229,8 @@ def attribute(test_id: str, group: str, hardware: Optional[Mapping], *, ai_run: 
             return cpu_part(hw)
         if k == "gpu":
             api = spec.get("api") or ("cuda" if ai and re.search(r"cuda", ai["backend"] or "", re.I) else None)
-            gpu, guess = pick_gpu(hw, api)
+            named = re.search(r"\bDevice:\s*([^;]+)", note or "")
+            gpu, guess = pick_gpu(hw, api, named.group(1) if named else None)
             if guess:
                 out["guessed"].append(guess)
             return gpu_part(hw, gpu) if gpu else None

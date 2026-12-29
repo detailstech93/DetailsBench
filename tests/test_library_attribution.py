@@ -15,7 +15,7 @@ LAPTOP = {
     "drives": [{"model": "FORESEE XP2300F002T", "size_gb": 2048, "firmware": "X0828BT", "holds_app_data": True},
                {"model": "KINGSTON SNV3S1000G", "size_gb": 1000, "firmware": "S", "holds_app_data": False}],
     "os": {"name": "Microsoft Windows 11 Pro", "build": "26300"},
-    "unit_id": "c502abe010156c02",
+    "unit_id": "0a1b2c3d4e5f6071",
 }
 FEDORA = {
     "device": {"maker": "Star Labs", "model": "StarLite", "kind": "laptop", "placeholder": False},
@@ -71,7 +71,7 @@ def test_storage_is_the_drive_measured():
 def test_system_test_and_an_unnamed_device():
     a = at.attribute("pugetbench_premiere_pro", "gpu", LAPTOP)
     assert a["part"] == "system" and a["part_name"] == "CWL laptop (not named yet)"
-    assert a["part_key"].endswith("c502abe010156c02")             # unnamed: this unit only, not every "CWL"
+    assert a["part_key"].endswith("0a1b2c3d4e5f6071")             # unnamed: this unit only, not every "CWL"
     assert [x["part"] for x in a["linked"]] == ["cpu", "gpu"]
     assert at.attribute("pugetbench_premiere_pro", "gpu", FEDORA)["part_name"] == "Star Labs StarLite"
 
@@ -81,6 +81,21 @@ def test_web_test_keeps_the_browser():
     assert a["part"] == "cpu" and a["context"]["browser"] == "Chrome 155.0.7712.3" and a["ranked"]
     b = at.attribute("jetstream", "web", LAPTOP, note="Browser: unknown; Page: x")
     assert b["context"]["browser"] is None and not b["ranked"]
+
+
+def test_a_score_is_filed_with_the_card_the_test_named():
+    """ASUS TUF A15, 2026-12-29: Geekbench's Vulkan test ran on the built-in AMD graphics beside an RTX."""
+    hw = {"gpus": [{"name": "AMD Radeon(TM) Graphics", "vendor_id": "1002", "device_id": "1681", "vram_mb": 512},
+                   {"name": "NVIDIA GeForce RTX 3050 Ti Laptop GPU", "vendor_id": "10de", "device_id": "25e0",
+                    "vram_mb": 4096}]}
+
+    def filed(note):
+        out = at.attribute("geekbench7_gpu_vulkan", "gpu", hw, note=note)
+        return out["part_key"].split(":")[1], bool(out["guessed"])
+    assert filed("Geekbench 7; test: GPU, Vulkan; Device: AMD Radeon(TM) Graphics; Result: x") == ("1002", False)
+    assert filed("Geekbench 7; Device: NVIDIA GeForce RTX 3050 Ti Laptop GPU") == ("10de", False)
+    assert filed("Geekbench 7; Device: gfx1035") == ("10de", True)       # a name this PC does not know: as before
+    assert filed(None) == ("10de", True)
 
 
 def test_games_are_filed_with_the_gpu():
