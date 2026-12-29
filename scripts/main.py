@@ -6,6 +6,17 @@ import os
 # Add the project root to Python path
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
+# an update cut off half-way is put right first (app/update/unfinished.py); not by the helpers below
+if __name__ == "__main__" and len(sys.argv) == 1 and not os.environ.pop("DETAILSBENCH_REPAIRED", None):
+    from app.update import unfinished
+    _said = unfinished.finish()
+    if _said == "busy":
+        sys.exit(0)
+    if _said == "again":
+        import subprocess
+        sys.exit(subprocess.call([sys.executable, os.path.abspath(__file__)],
+                                 env={**os.environ, "DETAILSBENCH_REPAIRED": "1"}))      # once a start, never a circle
+
 # Linux: programs a distrobox install put in ~/.local/bin and the libraries it copied (app/install/distrobox.py),
 # for this app and every program it starts, also when the desktop's menu started it with a short PATH
 if sys.platform.startswith("linux"):

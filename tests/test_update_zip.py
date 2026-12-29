@@ -69,7 +69,7 @@ def _update(root, data, run=None, release=None):
 
 def _content(root):
     return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob("*")
-            if p.is_file() and zip_copy.KEPT not in p.parts}
+            if p.is_file() and zip_copy.KEPT not in p.parts and p.suffix != ".lock"}
 
 
 def test_a_copy_from_a_zip_updates_and_keeps_what_it_replaced(tmp_path):
@@ -130,7 +130,7 @@ def test_a_zip_that_leaves_the_app_folder_is_refused(tmp_path, name):
     assert not out.ok and "not as expected" in out.message and _content(root) == before
 
 
-@pytest.mark.parametrize("fail, words", [("pip", "libraries failed"), (updater.START_CHECK, "does not start here")])
+@pytest.mark.parametrize("fail, words", [("--pip", "libraries failed"), (updater.START_CHECK, "does not start here")])
 def test_libraries_or_a_start_that_fail_leave_the_old_version(tmp_path, fail, words):
     root = _files(tmp_path / "copy", OLD, "0.1.0")
     before = _content(root)

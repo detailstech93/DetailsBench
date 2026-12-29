@@ -50,6 +50,7 @@ $o = [ordered]@{}
 $o.cs = Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model,SystemFamily,PCSystemType
 $o.board = Get-CimInstance Win32_BaseBoard | Select-Object Manufacturer,Product
 $o.chassis = @((Get-CimInstance Win32_SystemEnclosure).ChassisTypes)
+$o.batteries = @(Get-CimInstance Win32_Battery).Count
 $o.bios = (Get-CimInstance Win32_BIOS).SMBIOSBIOSVersion
 $o.cpu = Get-CimInstance Win32_Processor | Select-Object Name,Manufacturer,NumberOfCores,NumberOfLogicalProcessors,MaxClockSpeed
 $o.gpu = Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,PNPDeviceID,AdapterRAM
@@ -100,11 +101,18 @@ def unit_id(machine_id: Optional[str]) -> Optional[str]:
     return hashlib.sha256(("detailsbench:" + machine_id).encode()).hexdigest()[:16]
 
 
-def kind_of(chassis: List[int], mobile: bool = False, arm_board: bool = False) -> Optional[str]:
-    """Windows' PCSystemType Mobile wins over the chassis type: a laptop's firmware can say Desktop (3)."""
-    if mobile:
+def kind_of(chassis: List[int], mobile: bool = False, arm_board: bool = False,
+            battery: Optional[bool] = None) -> Optional[str]:
+    """Windows' PCSystemType Mobile wins over the chassis type: a laptop's firmware can say Desktop (3). Mobile in a
+    desktop's case with no battery is a mini PC (GEEKOM A5, NucBox K10, Olares One; owner, 2026-12-29). Never
+    "desktop" there: a desktop with no model name is a build to the library, which would be another device."""
+    if mobile and battery is False:
+        chassis = ["mini PC" if c in DESKTOP else c for c in chassis]
+    elif mobile:
         return "laptop"
     for c in chassis:
+        if c == "mini PC":
+            return c
         if c in KINDS:
             return KINDS[c]
         if c in LAPTOP:
@@ -186,7 +194,9 @@ def parse_windows(data: dict) -> dict:
     board = data.get("board") or {}
     chassis = [c for c in (_int(x) for x in _list(data.get("chassis"))) if c is not None]
     device = _device(cs.get("Manufacturer"), cs.get("Model"), cs.get("SystemFamily"), board.get("Manufacturer"),
-                     board.get("Product"), data.get("bios"), kind_of(chassis, _int(cs.get("PCSystemType")) == 2),
+                     board.get("Product"), data.get("bios"), kind_of(
+                         chassis, _int(cs.get("PCSystemType")) == 2, battery=None if data.get("batteries") is None
+                         else bool(data["batteries"])),
                      "Win32_ComputerSystem, Win32_BaseBoard, Win32_SystemEnclosure, Win32_BIOS")
     cpus = _list(data.get("cpu"))
     c = cpus[0] if cpus else {}

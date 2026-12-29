@@ -113,7 +113,7 @@ def test_a_clean_git_copy_moves_fast_forward_to_the_tag_and_installs_its_librari
     assert ["git", "fetch", "--no-tags", "https://github.com/detailstech93/DetailsBench.git",
             f"+refs/tags/{RELEASE.tag}:refs/tags/{RELEASE.tag}"] in git.calls        # not "origin" (2026-10-24)
     assert ["git", "merge", "--ff-only", "refs/tags/v0.2.0"] in git.calls
-    pip = [c for c in git.calls if c[:3] == ["py", "-m", "pip"]]
+    pip = [c for c in git.calls if "--pip" in c]
     assert len(pip) == 1 and pip[0][-1].endswith("requirements.txt")
 
 
@@ -125,7 +125,7 @@ def test_libraries_left_without_qts_file_are_installed_again(tmp_path):
         calls.append(command)
         return subprocess.CompletedProcess(command, 1 if updater.QT_CHECK in command else 0, "", "")
     assert updater.update(RELEASE, root=_root(tmp_path), python="py", run=run).ok
-    assert [("--force-reinstall" in c, "--no-deps" in c) for c in calls if "pip" in c] == [(False, False), (True, True)]
+    assert [("--force-reinstall" in c, "--no-deps" in c) for c in calls if "--pip" in c] == [(False, False), (True, True)]
 
 
 def test_the_bar_says_what_the_update_does_and_closing_asks_first(qapp, tmp_path, monkeypatch):

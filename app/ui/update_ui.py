@@ -25,7 +25,8 @@ def _ask(parent, title: str, text: str) -> bool:
 
 def _close_anyway(parent) -> bool:
     return QMessageBox.warning(
-        parent, "Update", "The update is still being installed. Closing now can leave the app unable to start.\n\n"
+        parent, "Update", "The update is still being installed. Closing now cuts it off: the next start then "
+        "puts the app right first, which takes a few minutes.\n\n"
         "Close anyway?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
 
 

@@ -8,6 +8,9 @@ __pycache__/
 venv/
 # its own Python on an old Linux (install.sh)
 .python/
+# what an update keeps while it works, and what it replaced (app/update)
+.update/
+.previous/
 
 # Local databases and SQLite files
 *.db

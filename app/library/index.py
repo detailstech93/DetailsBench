@@ -130,6 +130,9 @@ class LibraryIndex:
         """One connection per use, committed and closed after it."""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(self.path)
+        # many new files outgrew SQLite's 2 MB of memory, and it shut out every reader until the reading of the NAS
+        # ended: the window stood still on Approve (Olares, 2026-12-29). Kept in memory, only the end locks, briefly
+        conn.execute("PRAGMA cache_spill = OFF")
         try:
             with conn:
                 yield conn
@@ -377,6 +380,12 @@ class LibraryIndex:
                     pkg["result"].update(trust=now, trust_reasons=now.partition(": ")[2].split("; ") if ": " in now else [], trust_then=pkg["result"]["trust"])
                 if include_deleted or not pkg["deleted"]:
                     out.append(pkg)
+        # results from before 2026-12-29 call a mini PC with mobile firmware a laptop: one that knows better counts
+        # for all of its device (the files stay as they are)
+        mini = {p["pc"].get("system_key") for p in out if (p["pc"].get("device") or {}).get("kind") == "mini PC"} - {None}
+        for pkg in out:
+            if pkg["pc"].get("system_key") in mini:
+                pkg["pc"]["device"] = {**(pkg["pc"].get("device") or {}), "kind": "mini PC"}
         return out
 
     def info(self) -> dict:

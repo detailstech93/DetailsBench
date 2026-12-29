@@ -750,3 +750,38 @@ def test_an_idle_package_keeps_the_screen_brightness():
     assert p["run"]["screen_brightness"] == "44%"
     p, = pk.build_packages(export(runs=[run("idle_power", "idle", 5.08, unit="W", note="Measured from: the plug")]))[0]
     assert "screen_brightness" not in p["run"]
+
+
+def test_many_new_files_do_not_lock_the_index_for_the_window(tmp_path):
+    """Olares, 2026-12-29: Approve stood still while the NAS was read ("database is locked")."""
+    import sqlite3
+    from app.library.index import LibraryIndex
+    index = LibraryIndex(tmp_path / "index.db")
+    with index._db() as db:
+        db.executemany("INSERT INTO names VALUES (?, ?, ?, ?)", ((str(n), "k", "x" * 5000, "") for n in range(2000)))
+        other = sqlite3.connect(index.path, timeout=0)
+        assert other.execute("SELECT COUNT(*) FROM names").fetchone() == (0,)
+        other.close()
+
+
+def test_a_mini_pc_once_called_a_laptop_is_a_mini_pc_in_all_its_results(tmp_path):
+    """The GEEKOM A5 (owner, 2026-12-29). The files stay as written; another device is not touched."""
+    lib, index = store.open_library(_made(tmp_path / "lib"), create=True), LibraryIndex(tmp_path / "index.db")
+
+    def add(session, **device):
+        later = export(hw={**HW, "device": {**HW["device"], **device}})
+        later["session"]["id"] = session
+        store.to_outbox(tmp_path / "outbox", pk.build_packages(later)[0][:1])
+        store.send(tmp_path / "outbox", lib)
+        index.refresh(lib)
+        return sorted((p["pc"]["device"]["model"], p["pc"]["device"]["kind"]) for p in index.results())
+    assert add(7, model="A5") == [("A5", "laptop")]
+    before = {p: p.read_bytes() for p in lib.rglob("s7/*.json")}
+    assert add(8, model="Other") == [("A5", "laptop"), ("Other", "laptop")]
+    assert add(9, model="A5", kind="mini PC") == [("A5", "mini PC")] * 2 + [("Other", "laptop")]
+    assert before == {p: p.read_bytes() for p in lib.rglob("s7/*.json")}
+
+
+def _made(folder):
+    folder.mkdir()
+    return folder

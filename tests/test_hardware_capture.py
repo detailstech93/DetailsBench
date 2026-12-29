@@ -194,3 +194,12 @@ def test_the_graphics_of_a_raspberry_pi_have_a_name(tmp_path, no_nvidia):
     disk = attribute("fio", "storage", hw, drive=hw["drives"][0])           # "fio not added: no storage found"
     assert disk["library"] and disk["part_name"] == "SD32G 31 GB"
     assert _linux_gpus(none, lambda: _soc_gpus(tmp_path / "sys/class/drm")) == ["Broadcom VideoCore VII"]
+
+
+def test_mobile_firmware_without_a_battery_is_no_laptop():
+    """The GEEKOM A5, a mini PC, says PCSystemType 2 and chassis 3 (owner, 2026-12-29)."""
+    def kind(**said):
+        return hardware.parse_windows({"cs": {"PCSystemType": 2}, "chassis": [3], **said})["device"]["kind"]
+    assert kind(batteries=0) == "mini PC" and kind(batteries=1) == "laptop"
+    assert kind(batteries=0, chassis=[10]) == "laptop"              # a notebook's case, its battery taken out
+    assert kind() == "laptop"                                       # not asked (an older record): as before

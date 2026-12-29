@@ -24,6 +24,7 @@ A packaged build gets the release page to download from instead.
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -37,7 +38,7 @@ from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
 from app import __version__
-from app.update import zip_copy
+from app.update import unfinished, zip_copy
 
 REPO = "detailstech93/DetailsBench"
 RELEASES_URL = f"https://api.github.com/repos/{REPO}/releases?per_page=20"
@@ -195,7 +196,21 @@ START_CHECK = "import app, app.ui.main_window; print(app.__version__)"
 def update(release: Release, root: Path = ROOT, python: str = sys.executable, run: Callable = subprocess.run,
            progress: Callable[[str], None] = lambda text: None,
            opener: Callable = urllib.request.urlopen) -> Outcome:
-    """Move this copy to the release and install its Python libraries. Never forces anything."""
+    """Move this copy to the release and install its Python libraries. Never forces anything. Cut off half-way, the
+    next start puts it right (app/update/unfinished.py)."""
+    lock = unfinished.update_lock(root)
+    try:
+        if not lock.take():
+            return Outcome(False, "This copy is already being updated in another window.")
+        return _update(release, root, python, run, progress, opener)
+    except OSError as e:
+        return Outcome(False, f"Not updated: {e}")
+    finally:
+        lock.release()
+
+
+def _update(release: Release, root: Path, python: str, run: Callable, progress: Callable[[str], None],
+            opener: Callable) -> Outcome:
     if not can_update(release, root):
         return Outcome(False, f"This copy cannot update itself: download version {release.version} from "
                               f"{release.url}")
@@ -220,11 +235,14 @@ def update(release: Release, root: Path = ROOT, python: str = sys.executable, ru
 
     def pip_install(folder: Path) -> Tuple[int, str]:
         progress("Installing the Python libraries...")
-        pip = [python, "-m", "pip", "install", "--disable-pip-version-check"]
+        unfinished.mark(root, "libraries")
+        pip = unfinished.pip_command(python, "install", "--disable-pip-version-check")
         code, text = step([*pip, "-r", str(folder / "requirements.txt")], 1800)
         if code == 0 and step([python, "-c", QT_CHECK], 60)[0] != 0:
             progress("Some library files are missing: installing the Python libraries again...")
             code, text = step([*pip, "--force-reinstall", "--no-deps", "-r", str(folder / "requirements.txt")], 1800)
+        if code == 0 or step([python, "-c", QT_CHECK], 60)[0] == 0:
+            unfinished.clear(root)              # else the next start puts the libraries right
         return code, text
 
     def from_zip() -> Outcome:
@@ -247,8 +265,14 @@ def update(release: Release, root: Path = ROOT, python: str = sys.executable, ru
                     return Outcome(False, f"Not updated: the new version does not start here: {last_line(text)}",
                                    log=log)
                 progress(f"Moving to {release.tag}...")
-                kept = zip_copy.place(new, root)
+                ready = root / unfinished.FOLDER / "new"        # beside the app: a cut-off move is finished from it
+                shutil.rmtree(ready, ignore_errors=True)
+                shutil.copytree(new, ready)
+                unfinished.mark(root, "files")
+                kept = zip_copy.place(ready, root)
+                unfinished.clear(root)
         except (OSError, ValueError, zip_copy.ZipProblem, zipfile.BadZipFile) as e:
+            unfinished.clear(root)
             return Outcome(False, f"Not updated: {e}", log=log)
         return Outcome(True, f"Updated to {release.version}. Restart the app to use it.", str(kept), log)
 
@@ -277,8 +301,10 @@ def update(release: Release, root: Path = ROOT, python: str = sys.executable, ru
     if code != 0:
         return Outcome(False, f"Downloading failed (git fetch): {last_line(text)}", log=log)
     progress(f"Moving to {release.tag}...")
+    unfinished.mark(root, "git", tag=release.tag)
     code, text = step(["git", "merge", "--ff-only", f"refs/tags/{release.tag}"], 120)
     if code != 0:
+        unfinished.clear(root)
         return Outcome(False, f"This copy could not move to {release.tag} without changing its own commits (a "
                               f"development copy?), so it was left as it was: {last_line(text)}", previous, log)
     code, text = pip_install(root)

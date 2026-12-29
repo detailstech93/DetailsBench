@@ -40,7 +40,7 @@ def safe_name(name: str) -> bool:
     """A plain path inside the app folder, not in the folders that are not the app's."""
     parts = PurePosixPath(name).parts
     return bool(parts) and not any(c in name for c in '\\:') and not name.startswith("/") and \
-        ".." not in parts and parts[0].lower() not in (".venv", ".git", KEPT) and \
+        ".." not in parts and parts[0].lower() not in (".venv", ".git", ".update", KEPT) and \
         not any(p.endswith((".", " ")) for p in parts)          # Windows drops these: ".git." would be .git
 
 
@@ -119,7 +119,12 @@ def place(new: Path, root: Path) -> Path:
         os.replace(root / name, kept / name)
         moved.append(name)
 
-    try:
+    try:                                    # its list of files goes last: with it, this copy is the new version
+        for name in gone:
+            if (root / name).is_file():
+                put_away(name)
+        if (root / ".git").exists():                    # it describes the old version, and Git does not run here
+            put_away(".git")
         for name in names:
             target = root / name
             if target.is_file() and sha256(target) == sha256(new / name):
@@ -127,16 +132,15 @@ def place(new: Path, root: Path) -> Path:
             target.parent.mkdir(parents=True, exist_ok=True)
             fresh = target.with_name(target.name + ".new")
             shutil.copyfile(new / name, fresh)          # a new time, so Python does not use an old .pyc
-            if target.exists():
-                put_away(name)
+            with open(fresh, "rb+") as f:
+                os.fsync(f.fileno())                    # on the disk before it counts: a power cut left empty files
+            if target.exists():                         # a copy: the file is there, old or new, at every moment
+                (kept / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(target, kept / name)
+                moved.append(name)
             else:
                 added.append(name)
             os.replace(fresh, target)
-        for name in gone:
-            if (root / name).is_file():
-                put_away(name)
-        if (root / ".git").exists():                    # it describes the old version, and Git does not run here
-            put_away(".git")
     except OSError as e:
         for name in moved:
             os.replace(kept / name, root / name)
@@ -149,9 +153,11 @@ def place(new: Path, root: Path) -> Path:
 if __name__ == "__main__":
     try:
         folder = Path(sys.argv[2])
-        own = changed_files(folder)
+        cut = folder / ".update" / "state.json"         # an update cut off (unfinished.py): not the user's changes
+        own = [] if cut.exists() else changed_files(folder)
         if own:
             raise ZipProblem("this copy has changes of its own: " + ", ".join(own[:8]))
         place(Path(sys.argv[1]), folder)
+        cut.unlink(missing_ok=True)
     except (ZipProblem, OSError) as problem:
         sys.exit(f"Nothing was changed: {problem}")
