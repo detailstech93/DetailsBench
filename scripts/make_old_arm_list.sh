@@ -7,7 +7,7 @@ date="${1:?give a date, two weeks back}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-qt="$(sed -nE 's/^pyside6==([0-9.]+).*/\1/p' "$root/requirements.txt" | tail -1)"
+qt="$(sed -nE 's/^pyside6-essentials==([0-9.]+).*/\1/p' "$root/requirements.txt" | tail -1)"
 case "$(uname -m)" in aarch64) arch=aarch64 ;; *) arch=64 ;; esac
 curl -fsSL -o "$tmp/mm" "https://github.com/mamba-org/micromamba-releases/releases/latest/download/micromamba-linux-$arch"
 chmod +x "$tmp/mm"

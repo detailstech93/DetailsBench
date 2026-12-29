@@ -1702,7 +1702,8 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event):
         """The window goes at once, the rest ends behind it (owner 2026-12-26: closing during the scan held it 5 s).
         A running test is stopped first, with its own window."""
-        if self._waits_for_run():
+        flow = getattr(self, "update_flow", None)
+        if (flow is not None and not flow.may_close()) or self._waits_for_run():
             event.ignore()
             return
         self.hide()

@@ -24,8 +24,16 @@ def test_the_lists_hold_what_the_app_asks_for():
     locked = {n.lower() for n, _ in check_libraries.versions((ROOT / "requirements.txt").read_text(encoding="utf-8"))}
     dev = {n.lower() for n, _ in check_libraries.versions((ROOT / "requirements-dev.txt").read_text(encoding="utf-8"))}
     asked = lambda f: {n.lower() for n in re.findall(r"^([A-Za-z0-9_-]+)[=>]=", (ROOT / f).read_text(encoding="utf-8"), re.M)}
-    assert len(asked("requirements.in")) == 7 and asked("requirements.in") <= locked <= dev
+    assert len(asked("requirements.in")) == 10 and asked("requirements.in") <= locked <= dev
     assert asked("requirements-dev.in") <= dev
+
+
+@pytest.mark.parametrize("name", ["requirements.txt", "requirements-dev.txt"])
+def test_qt_is_asked_for_by_its_parts(name):
+    """The outer "PySide6" package's update took PySide6/__init__.py away: the app did not start (2026-12-29)."""
+    names = {n.lower() for n, _ in check_libraries.versions((ROOT / name).read_text(encoding="utf-8"))}
+    assert "pyside6" not in names
+    assert {"pyside6-essentials", "pyside6-addons", "pyside6-pdf", "pyside6-webengine"} <= names
 
 
 def test_known_vulnerabilities_are_named():

@@ -188,6 +188,7 @@ def can_update(release: Release, root: Path = ROOT) -> bool:
 
 
 # the new version's own start: every module its window needs, nothing opened and nothing written
+QT_CHECK = "from PySide6 import __version__"       # fails when PySide6/__init__.py is gone (requirements.in says how)
 START_CHECK = "import app, app.ui.main_window; print(app.__version__)"
 
 
@@ -219,8 +220,12 @@ def update(release: Release, root: Path = ROOT, python: str = sys.executable, ru
 
     def pip_install(folder: Path) -> Tuple[int, str]:
         progress("Installing the Python libraries...")
-        return step([python, "-m", "pip", "install", "--disable-pip-version-check", "-r",
-                     str(folder / "requirements.txt")], 1800)
+        pip = [python, "-m", "pip", "install", "--disable-pip-version-check"]
+        code, text = step([*pip, "-r", str(folder / "requirements.txt")], 1800)
+        if code == 0 and step([python, "-c", QT_CHECK], 60)[0] != 0:
+            progress("Some library files are missing: installing the Python libraries again...")
+            code, text = step([*pip, "--force-reinstall", "--no-deps", "-r", str(folder / "requirements.txt")], 1800)
+        return code, text
 
     def from_zip() -> Outcome:
         own = zip_copy.changed_files(root)

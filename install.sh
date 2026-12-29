@@ -173,6 +173,9 @@ sys.exit(0 if glibc >= (2, 39) and sys.version_info >= (3, 12) else 1)'; then
     "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { "$python" -m venv --upgrade $share "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
     "$dir/.venv/bin/python" -m pip install --upgrade pip
     "$dir/.venv/bin/python" -m pip install -r "$dir/requirements.txt"
+    # an update cut off, or Qt's own to 6.12.1, left it without this file
+    "$dir/.venv/bin/python" -c "from PySide6 import __version__" 2>/dev/null \
+        || "$dir/.venv/bin/python" -m pip install --force-reinstall --no-deps -r "$dir/requirements.txt"
 
     # ---- 4. menu entry and command -------------------------------------------------------------------------------
     mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
@@ -180,10 +183,10 @@ sys.exit(0 if glibc >= (2, 39) and sys.version_info >= (3, 12) else 1)'; then
 #!/usr/bin/env bash
 export PATH="\$HOME/.local/bin:\$PATH:/home/linuxbrew/.linuxbrew/bin"     # distrobox starters; Homebrew git (Bazzite)
 # after a system update that changed Python (Fedora 45: 3.14 -> 3.15) the app's libraries are put back first
-if ! "$dir/.venv/bin/python" -c "import PySide6, psutil" 2>/dev/null; then
-    command -v notify-send >/dev/null && notify-send "DetailsBench" "Python changed with a system update: reinstalling the app's libraries (a few minutes)"
+if ! "$dir/.venv/bin/python" -c "from PySide6 import __version__; import psutil" 2>/dev/null; then
+    command -v notify-send >/dev/null && notify-send "DetailsBench" "Reinstalling the app's libraries: Python changed with a system update, or files are missing (a few minutes)"
     "$dir/.venv/bin/python" -m pip -V >/dev/null 2>&1 || { "$python" -m venv --upgrade $share "$dir/.venv" && "$dir/.venv/bin/python" -m ensurepip -q; }
-    "$dir/.venv/bin/python" -m pip install -q -r "$dir/requirements.txt"
+    "$dir/.venv/bin/python" -m pip install -q --force-reinstall --no-deps -r "$dir/requirements.txt"
 fi
 exec "$dir/.venv/bin/python" "$dir/scripts/main.py" "\$@"
 EOF

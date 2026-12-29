@@ -1577,15 +1577,6 @@ pygments==2.21.0 \
     #   -c requirements.txt
     #   pytest
     #   rich
-pyside6==6.12.1 ; python_full_version >= '3.12' or platform_machine != 'aarch64' or sys_platform != 'linux' \
-    --hash=sha256:104cc9277345d1006763d4402b689864c7713083ab1832e6a2073d86f676a252 \
-    --hash=sha256:16e83d63c1d859e028c0073459119afeed041fd37d6d3bd04915460e1bdfedc6 \
-    --hash=sha256:19ece99d33e4094434288013abaaa6ddd64ee1ad26eea30b5ee095e86086228c \
-    --hash=sha256:33a31cc9c329853bc9321426c2f35b9b659e53449368a9ffef6b6025414696e8 \
-    --hash=sha256:f118b4e8867da9213c8a802e32db86ffd4a282059d853f04729c43c78620add9
-    # via
-    #   -c requirements.txt
-    #   -r requirements.in
 pyside6-addons==6.12.1 ; python_full_version >= '3.12' or platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:14c5264550e47d0a0647cee989bb1568021c37c8cec976c39a492a14e9ca2bb7 \
     --hash=sha256:347dced5ab927f49c2411570d05e96beb0b6f1a8877dc0e2e1f304169a70ef75 \
@@ -1594,7 +1585,7 @@ pyside6-addons==6.12.1 ; python_full_version >= '3.12' or platform_machine != 'a
     --hash=sha256:ef4a007254f95fb880a08f68cfe954a9aeb189e0c3483f0f5f0cd6fbea509369
     # via
     #   -c requirements.txt
-    #   pyside6
+    #   -r requirements.in
     #   pyside6-webengine
 pyside6-essentials==6.12.1 ; python_full_version >= '3.12' or platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:4974e608791e40f5280a5f6f001151705be0a3f5624c789b953a54ca56939b55 \
@@ -1604,7 +1595,7 @@ pyside6-essentials==6.12.1 ; python_full_version >= '3.12' or platform_machine !
     --hash=sha256:b5b31abbf2d5c64e8b756d81b198744ef62b0a3c47f0e33ca87523fdd369a9ea
     # via
     #   -c requirements.txt
-    #   pyside6
+    #   -r requirements.in
     #   pyside6-addons
     #   pyside6-pdf
 pyside6-pdf==6.12.1.140 ; python_full_version >= '3.12' or platform_machine != 'aarch64' or sys_platform != 'linux' \
@@ -1615,7 +1606,7 @@ pyside6-pdf==6.12.1.140 ; python_full_version >= '3.12' or platform_machine != '
     --hash=sha256:e52e2bdac52639e09ad5067ef7b1e91f3a1dc992107658e1f500ff2b35bd4f75
     # via
     #   -c requirements.txt
-    #   pyside6
+    #   -r requirements.in
 pyside6-webengine==6.12.1.140 ; python_full_version >= '3.12' or platform_machine != 'aarch64' or sys_platform != 'linux' \
     --hash=sha256:2c8d369b7cbb5e8edca61d68460746e5496cf07ff874b3c54f9abc5f6f08aacd \
     --hash=sha256:53e48784eb270d75e2f6551bcb7285a9774f2a645c75d9be1f001d45caea65b6 \
@@ -1624,7 +1615,7 @@ pyside6-webengine==6.12.1.140 ; python_full_version >= '3.12' or platform_machin
     --hash=sha256:f6e6b33617dfb28612bba2a24c78c5126748599dbdfd385b2fe8efa9d2bfc733
     # via
     #   -c requirements.txt
-    #   pyside6
+    #   -r requirements.in
 pytest==9.2.0 \
     --hash=sha256:07acdcf88ec174f907dc01af70bf52d49b014bbab03faeeade31c96b18c2e588 \
     --hash=sha256:97c4f3b1f3c7414aa36465e09b8220f1d03627993bd51b1282e193753c80557b

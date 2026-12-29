@@ -130,7 +130,7 @@ def test_a_zip_that_leaves_the_app_folder_is_refused(tmp_path, name):
     assert not out.ok and "not as expected" in out.message and _content(root) == before
 
 
-@pytest.mark.parametrize("fail, words", [("pip", "libraries failed"), ("-c", "does not start here")])
+@pytest.mark.parametrize("fail, words", [("pip", "libraries failed"), (updater.START_CHECK, "does not start here")])
 def test_libraries_or_a_start_that_fail_leave_the_old_version(tmp_path, fail, words):
     root = _files(tmp_path / "copy", OLD, "0.1.0")
     before = _content(root)

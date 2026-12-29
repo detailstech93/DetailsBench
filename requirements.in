@@ -9,7 +9,12 @@
 # PyPI's last Qt for ARM boards with an old system (Ubuntu 22.04, Debian 12: glibc under 2.39) is 6.8.0, which crashed
 # in the tests (2026-12-27). They get Python 3.11 with today's Qt from conda-forge (requirements-old-arm.txt, install.sh),
 # so pip leaves Qt out there; a line here cannot ask for glibc, so ARM with Python 3.11 stands for them.
-PySide6>=6.10 ; sys_platform != 'linux' or platform_machine != 'aarch64' or python_version >= '3.12'
+# Qt by its four parts, never as "PySide6": that outer package owned PySide6/__init__.py too up to 6.12.0 and no longer
+# does, so pip's update to 6.12.1 removed the file last and the app no longer started (GEEKOM, 2026-12-29).
+PySide6-Essentials>=6.10 ; sys_platform != 'linux' or platform_machine != 'aarch64' or python_version >= '3.12'
+PySide6-Addons>=6.10 ; sys_platform != 'linux' or platform_machine != 'aarch64' or python_version >= '3.12'
+PySide6-Pdf>=6.12 ; sys_platform != 'linux' or platform_machine != 'aarch64' or python_version >= '3.12'
+PySide6-WebEngine>=6.12 ; sys_platform != 'linux' or platform_machine != 'aarch64' or python_version >= '3.12'
 pefile>=2024.8.26
 psutil>=5.9.0
 numpy>=1.24

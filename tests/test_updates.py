@@ -113,7 +113,38 @@ def test_a_clean_git_copy_moves_fast_forward_to_the_tag_and_installs_its_librari
     assert ["git", "fetch", "--no-tags", "https://github.com/detailstech93/DetailsBench.git",
             f"+refs/tags/{RELEASE.tag}:refs/tags/{RELEASE.tag}"] in git.calls        # not "origin" (2026-10-24)
     assert ["git", "merge", "--ff-only", "refs/tags/v0.2.0"] in git.calls
-    assert git.calls[-1][:3] == ["py", "-m", "pip"] and git.calls[-1][-1].endswith("requirements.txt")
+    pip = [c for c in git.calls if c[:3] == ["py", "-m", "pip"]]
+    assert len(pip) == 1 and pip[0][-1].endswith("requirements.txt")
+
+
+def test_libraries_left_without_qts_file_are_installed_again(tmp_path):
+    """pip said it worked and PySide6/__init__.py was gone (owner's GEEKOM, 2026-12-29)."""
+    calls = []
+
+    def run(command, **kw):
+        calls.append(command)
+        return subprocess.CompletedProcess(command, 1 if updater.QT_CHECK in command else 0, "", "")
+    assert updater.update(RELEASE, root=_root(tmp_path), python="py", run=run).ok
+    assert [("--force-reinstall" in c, "--no-deps" in c) for c in calls if "pip" in c] == [(False, False), (True, True)]
+
+
+def test_the_bar_says_what_the_update_does_and_closing_asks_first(qapp, tmp_path, monkeypatch):
+    """Owner 2026-12-29: pressed Update on the bar, saw nothing, closed the app in the middle of it."""
+    from app.ui import update_ui
+    monkeypatch.setattr(updater, "git_copy", lambda root=None: True)
+    seen, answers = [], []
+    monkeypatch.setattr(update_ui, "_close_anyway", lambda parent: answers.append(1) or False)
+
+    def update(release, progress):
+        progress("Installing the Python libraries...")
+        seen.append((bar.label.text(), bar.isHidden(), bar.update_btn.isHidden(), flow.may_close()))
+        return updater.Outcome(False, "Not updated")
+    flow, bar, tab = _flow(tmp_path, updater.Check(RELEASE, "out"), ask=lambda *a: True, update=update)
+    flow.release = RELEASE
+    assert flow.may_close() and flow.start_update()
+    assert seen == [("Updating, keep the app open. Installing the Python libraries...", False, True, False)]
+    assert answers == [1] and flow.may_close()                                   # asked only while it updates
+    assert "is out" in bar.label.text() and not bar.update_btn.isHidden()        # it can be tried again
 
 
 def test_a_copy_with_changes_or_commits_of_its_own_is_never_changed(tmp_path):

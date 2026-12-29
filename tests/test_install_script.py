@@ -38,7 +38,7 @@ def test_an_old_arm_system_gets_the_same_qt_with_every_file_checked():
     for line in files:
         assert re.fullmatch(r"https://conda\.anaconda\.org/conda-forge/(linux-aarch64|noarch)/[^/#]+#sha256:[0-9a-f]{64}", line), line
     locked = (SCRIPT.parent / "requirements.txt").read_text(encoding="utf-8")
-    versions = re.findall(r"^pyside6==(\S+) ; (.+?) \\", locked, re.M)
+    versions = re.findall(r"^pyside6-essentials==(\S+) ; (.+?) \\", locked, re.M)
     assert len(versions) == 1                                          # one Qt for every system
     assert "python_full_version >= '3.12' or platform_machine != 'aarch64'" in versions[0][1]
     assert any(f"/pyside6-{versions[0][0]}-py311" in line for line in files)

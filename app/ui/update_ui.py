@@ -23,6 +23,12 @@ def _ask(parent, title: str, text: str) -> bool:
     return QMessageBox.question(parent, title, text) == QMessageBox.Yes
 
 
+def _close_anyway(parent) -> bool:
+    return QMessageBox.warning(
+        parent, "Update", "The update is still being installed. Closing now can leave the app unable to start.\n\n"
+        "Close anyway?", QMessageBox.Yes | QMessageBox.No, QMessageBox.No) == QMessageBox.Yes
+
+
 def _warn(parent, title: str, text: str) -> None:
     QMessageBox.warning(parent, title, text)
 
@@ -45,6 +51,15 @@ class UpdateBar(QFrame):
     def show_release(self, release: updater.Release):
         self.label.setText(f"DetailsBench {release.version}{' (beta)' if release.beta else ''} is out "
                            f"(this is {__version__}).")
+        for b in (self.notes_btn, self.update_btn, self.later_btn, self.skip_btn):
+            b.show()
+        self.show()
+
+    def show_progress(self, text: str):
+        """While it updates: what it does, nothing to press (owner 2026-12-29: pressed Update and saw nothing)."""
+        self.label.setText(f"Updating, keep the app open. {text}")
+        for b in (self.notes_btn, self.update_btn, self.later_btn, self.skip_btn):
+            b.hide()
         self.show()
 
 
@@ -102,6 +117,7 @@ class UpdateFlow(QObject):
         self.relaunch = relaunch or self._relaunch
         self.release: Optional[updater.Release] = None
         self.working = False
+        self.updating = False
         settings = self._settings()
         tab.daily.setChecked(settings.get(updater.CHECK_KEY, True) is not False)
         tab.beta.setChecked(bool(settings.get(updater.BETA_KEY, updater.BETA_DEFAULT)))
@@ -117,6 +133,7 @@ class UpdateFlow(QObject):
         self.checked.connect(self._on_checked)
         self.updated.connect(self._on_updated)
         self.progressed.connect(tab.status.setText)
+        self.progressed.connect(bar.show_progress)
 
     # settings.json
     def _dir(self) -> Path:
@@ -133,6 +150,10 @@ class UpdateFlow(QObject):
             save_setting(self._dir(), key, value)
         except (OSError, ValueError) as e:
             self.tab.status.setText(f"Setting not saved: {e}")
+
+    def may_close(self) -> bool:
+        """Closing ends pip half-way, and then Qt's files are missing (owner's GEEKOM, 2026-12-29)."""
+        return not self.updating or _close_anyway(self.window)
 
     def busy(self) -> bool:
         """Tests (or an install) running: no check, no update."""
@@ -199,7 +220,8 @@ class UpdateFlow(QObject):
                         "version from GitHub and installs its Python libraries; your results and settings stay. "
                         "Restart it afterwards."):
             return False
-        self.working = True
+        self.working = self.updating = True
+        self.bar.show_progress("Starting...")
         self.bar.update_btn.setEnabled(False)
         self.tab.update_btn.setEnabled(False)
         self.start_thread(lambda: self.updated.emit(self._safe_update(release)))
@@ -212,13 +234,15 @@ class UpdateFlow(QObject):
             return updater.Outcome(False, f"The update failed: {e}")
 
     def _on_updated(self, outcome):
-        self.working = False
+        self.working = self.updating = False
         self.bar.update_btn.setEnabled(True)
         self.tab.update_btn.setEnabled(True)
         self.tab.status.setText(outcome.message)
         if outcome.previous:
             self._save(updater.PREVIOUS_KEY, outcome.previous)
         if not outcome.ok:
+            if self.release:
+                self.bar.show_release(self.release)
             self.warn(self.window, "Update", outcome.message)
             return
         self.bar.hide()
