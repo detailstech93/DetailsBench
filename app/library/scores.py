@@ -7,6 +7,7 @@ import statistics
 from typing import Dict, List, Mapping, Optional, Tuple
 
 DIFFER = re.compile(r"(?:.+: )?(?:runs differ|average known only to) ±?[\d.]+%")    # app/trust.py's reason for a spread
+TOO_BIG = re.compile(r"(\w+) needs [\d.]+ GB, the card has [\d.]+ GB")       # app/trust.py too_big(): one scene
 FIRST = ("other programs were using", "a frame limit held")     # said before the spread, as app/trust.py does
 STEPS = ("Lowest", "Middle", "Highest")
 
@@ -80,12 +81,14 @@ def _rebuilt(m: Mapping, scale: float) -> dict:
     return dict(out, scores=[], low=_spread(near), high=_spread(far), tiles=[("Lowest", low), ("Highest", high)])
 
 
-def _trust(r: Mapping, runs: int, low: Optional[float], high: Optional[float]) -> str:
-    """The whole test's verdict without the other scores' spreads, with this one's own (between low and high %)."""
+def _trust(r: Mapping, runs: int, low: Optional[float], high: Optional[float], label: Optional[str] = None) -> str:
+    """The whole test's verdict without the other scores' spreads, with this one's own (between low and high %). A scene
+    that does not fit on the card counts for the total (no label) and for itself."""
     from app.automation.runner import CV_LIMIT_PERCENT
     from app.trust import uneven
     head, _, said = (r.get("trust") or "").partition(": ")
     reasons = [x for x in r.get("trust_reasons") or said.split("; ") if x and not DIFFER.fullmatch(x)]
+    reasons = [x for x in reasons if not label or not TOO_BIG.fullmatch(x) or TOO_BIG.fullmatch(x).group(1) == label]
     own = None
     if r.get("trust_rule"):                 # such a result kept every run of every score
         own = uneven(low, runs, True)
@@ -94,7 +97,7 @@ def _trust(r: Mapping, runs: int, low: Optional[float], high: Optional[float]) -
     elif (high or 0) > CV_LIMIT_PERCENT:
         own = f"runs may differ up to {high:.1f}%"
     if own:
-        reasons.insert(sum(x.startswith(FIRST) for x in reasons), own)
+        reasons.insert(sum(x.startswith(FIRST) or bool(TOO_BIG.fullmatch(x)) for x in reasons), own)
     if head != "Run again":
         head = "Use with care" if reasons else head and "Trusted"       # no verdict kept: none made up
     return f"{head}: {'; '.join(reasons)}" if reasons else head
@@ -115,4 +118,4 @@ def _one(p: Mapping, name: str, label: str, unit: str, numbers: Dict) -> dict:
                             cv_percent=cv if exact else None, runs=numbers["runs"], scores=numbers["scores"],
                             tiles=numbers.get("tiles"), noisy=bool(uneven(cv, numbers["runs"], bool(r.get("trust_rule")))),
                             accuracy=accuracy(numbers["runs"], cv if exact else None),
-                            trust=_trust(r, numbers["runs"], cv, numbers["high"])))
+                            trust=_trust(r, numbers["runs"], cv, numbers["high"], label)))

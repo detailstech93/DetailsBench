@@ -201,3 +201,29 @@ def test_a_test_that_ended_in_its_warm_up_says_why():
     assert v["text"] == "No result: the warm-up failed: LM Studio's engine crashed while running a model"
     both = [run(0, warm=True, status="failed", note=why), run(1, status="failed", note=why)]
     assert verdict(export(both), "t")["text"] == "No result: no measured run completed"      # run 1 says it below
+
+
+def test_a_blender_scene_bigger_than_the_card_is_the_first_reason():
+    """ASUS TUF A15, 2026-12-29: Junkshop on a 4 GB card. An integrated GPU works in the PC's memory anyway."""
+    def runs(device, has, need):
+        note = f"Blender: 5.2.0; Device: {device} (OPTIX); Scenes: monster, junkshop"
+        return [dict(run(i, kind="gpu", note=note), metrics={
+            "peak_memory_mb@junkshop": {"value": need}, "peak_memory_mb@monster": {"value": 958.0},
+            "tel_gpu0_vram_total_max": {"value": has}}) for i in (1, 2, 3)]
+    rtx = "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+    said = "Junkshop needs 4.4 GB, the card has 4 GB"
+    assert verdict(export(runs(rtx, 4.0, 4483.0), cv=5.5), "t")["text"] == f"Use with care: {said}; runs differ 5.5%"
+    assert verdict(export(runs(rtx, 4.0, 4483.0)), "t")["reasons"] == [said]
+    assert verdict(export(runs(rtx, 23.9, 4821.0)), "t")["level"] == TRUSTED
+    assert verdict(export(runs("AMD Radeon(TM) 780M Graphics", 4.0, 4483.0)), "t")["level"] == TRUSTED
+    assert verdict(export(runs("AMD Radeon RX 6500 XT", 4.0, 4483.0)), "t")["level"] == CARE
+
+
+def test_the_library_says_it_on_the_total_and_that_scene_only():
+    from app.library.scores import _trust
+    r = {"trust": "Use with care: x", "trust_rule": "2026-12-25", "trust_reasons": [
+        "Junkshop needs 4.4 GB, the card has 4 GB", "Junkshop: average known only to ±6.8%"]}
+    big = "Use with care: Junkshop needs 4.4 GB, the card has 4 GB"
+    assert _trust(r, 5, 1.5, 1.5) == big
+    assert _trust(r, 5, 5.5, 5.5, "Junkshop") == big + "; average known only to ±6.8%"
+    assert _trust(r, 5, 0.3, 0.3, "Classroom") == "Trusted"

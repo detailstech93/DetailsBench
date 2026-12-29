@@ -423,7 +423,7 @@ def _limit_words(part: str, capped: bool, heat_read: bool, power_read: bool) -> 
 
 def _why(t: _Test) -> str:
     """Per tested part: what held it back, in one or two short lines (owner: short, one fact per line)."""
-    from app.trust import frame_limit
+    from app.trust import frame_limit, too_big
     parts = [p for p in TEST_PARTS_SHOWN.get(t.kind, ["cpu"]) if p in PART_KEYS]
     lines = []
     held = frame_limit(t.done) if t.kind == "game" else None
@@ -432,6 +432,8 @@ def _why(t: _Test) -> str:
                      "PC may be faster.</p>"
                      '<p class="why">• Places to look: the game&#39;s settings (FPS limit, VSync), the graphics '
                      "driver, a frame limiter program.</p>")
+    for x in too_big(t.done) if t.kind == "gpu" else []:
+        lines.append(f'<p class="why">• {esc(x["text"])}: the rest was in the PC&#39;s memory, which is slower.</p>')
     best = max((r["score"] for r in t.done), default=None) if not t.lower else \
         min((r["score"] for r in t.done), default=None)
     for n, part in enumerate(parts):

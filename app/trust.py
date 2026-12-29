@@ -8,6 +8,7 @@ the worst first, with at most three short reasons.
   (a heat-limited score depends on the room and the start temperature, so it may not repeat - SPEC CPU's run rules
   ask results to be reproducible); a typed score the app did not watch or that was typed once only; an emulated build; an AI test with MTP on; a game held by a frame
   limit (the score is the limit, not the PC).
+- Use with care, Blender on a graphics card: a scene needs more memory than the card has (too_big() below); said before the spread it causes.
 - Use with care, idle power only: the CPU was busy during a reading, whoever kept it busy, this app too (not_at_rest()).
 - Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
 - No result: no measured run completed.
@@ -57,6 +58,30 @@ def frame_limit(runs: List[Mapping]):
             return None
         held.append(middle)
     return statistics.median(held) if held and max(held) - min(held) <= FLAT * max(held) else None
+
+
+# a card with memory of its own, by its name: an integrated GPU works in the PC's memory anyway
+OWN_MEMORY = re.compile(r"NVIDIA|GeForce|Quadro|Radeon(?:\(TM\))? (?:RX \d{4}|Pro)|Arc.* [AB]\d{3}\b")
+MIN_CARD_GB = 2.0           # as app/ai/model_fit.py: less is an integrated GPU's share of the PC's memory
+
+
+def too_big(done: List[Mapping]) -> List[dict]:
+    """[{"scene", "text"}]: Blender's scenes that need more memory than the graphics card has. The rest of such a scene
+    lies in the PC's memory, slower and not the same each run (ASUS TUF A15, 2026-12-29: Junkshop, 4.4 GB on a 4 GB
+    card, its runs 5.5 % apart, the two small scenes under 0.4 %)."""
+    cards = [m.group(1) for r in done for m in [re.search(r"\bDevice:\s*([^;]+)", str(r.get("note") or ""))] if m]
+    if not cards or not OWN_MEMORY.search(cards[0]):
+        return []
+    has = max((_value(r, key) or 0 for r in done for key in ("tel_gpu0_vram_total_max",
+                                                             "tel_gpumem0_dedicated_total_max")), default=0)
+    needs = {}
+    for r in done:
+        for key in r.get("metrics") or {}:
+            if key.startswith("peak_memory_mb@") and _value(r, key):
+                scene = key.partition("@")[2].capitalize()
+                needs[scene] = max(needs.get(scene, 0), _value(r, key) / 1024)
+    return [{"scene": s, "text": f"{s} needs {gb:.1f} GB, the card has {round(has, 1):g} GB"}
+            for s, gb in sorted(needs.items()) if has >= MIN_CARD_GB and gb > has]
 
 
 def power(export: Mapping, name: str) -> dict:
@@ -211,6 +236,8 @@ def verdict(export: Mapping, name: str) -> dict:
     limit = frame_limit(done) if kind == "game" else None
     if limit:
         reasons.append(f"a frame limit held it at {limit:.0f} FPS")
+    if kind == "gpu":
+        reasons += [x["text"] for x in too_big(done)]
     cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")
     several = scores(name, runs)         # owner 2026-12-25: each of its results is judged, not only the main one
     average = by_average(export)
