@@ -2,7 +2,7 @@
 updates, or the app checks when it opens, says there is an update, and they download it if they want").
 
 Where new versions come from: the GitHub Releases of detailstech93/DetailsBench. A release is a tag vX.Y.Z (a
-"-beta.N" ending is a test version, offered only when "Include beta versions" is on); app/__init__.py's __version__
+"-beta.N" or "-rc.N" ending is a test version, offered only when "Include beta versions" is on); app/__init__.py's __version__
 is this copy's version. The check is one HTTPS GET of the public releases list (GitHub's REST API, no sign-in):
 nothing about this PC is sent. While the repository is private GitHub answers 404 and the check says "no published
 release yet".

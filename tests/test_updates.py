@@ -255,3 +255,13 @@ def test_opening_the_updates_screen_checks_again(qapp, tmp_path):
     UpdateFlow(None, UpdateBar(), fresh, data_dir=tmp_path, check=lambda beta=False: 1 / 0)
     fresh.show()
     assert fresh.status.text() == ""
+
+
+def test_a_trial_version_is_offered_after_the_betas_and_gives_way_to_the_final_one():
+    def found(tag, current, beta):
+        release = updater.newest([{"tag_name": tag, "prerelease": "-" in tag, "assets": []}], current, beta)
+        return release and release.version
+    assert found("v1.0.0-rc.1", "0.1.32", True) == "1.0.0-rc.1" and found("v1.0.0-rc.1", "0.1.32", False) is None
+    assert found("v1.0.0-rc.1", "1.0.0-rc.1", True) is None
+    assert found("v1.0.0-rc.2", "1.0.0-rc.1", True) == "1.0.0-rc.2"
+    assert found("v1.0.0", "1.0.0-rc.1", False) == "1.0.0"

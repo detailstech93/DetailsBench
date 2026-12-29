@@ -67,7 +67,7 @@ class AboutPage(QWidget):
             links.addWidget(b)
         links.addStretch(1)
         box.addLayout(links)
-        version = QLabel(f"Version {__version__}-beta")
+        version = QLabel(f"Version {__version__}")
         version.setProperty("look", "sub")
         box.addWidget(version)
         box.addStretch(1)
