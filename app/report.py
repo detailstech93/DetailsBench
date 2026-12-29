@@ -519,7 +519,7 @@ def _stress_section(export: Mapping) -> str:
         last = runs[-1]
         if last.get("status") != "completed":
             blocks.append(f'<div class="game"><h3>{title}</h3><div class="tiles"><div class="tile bad">'
-                          '<div class="label">Result</div><div class="value">NOT stable</div></div></div>'
+                          '<div class="label">Result</div><div class="value">Not stable</div></div></div>'
                           f'<p>The test did not finish: {esc(failure_reason(last.get("note")))}.</p></div>')
             continue
         m = _mapping(last.get("metrics")) or {}
@@ -559,8 +559,8 @@ def _stress_section(export: Mapping) -> str:
             tiles.append((f"{label} wrong answers", f"{_whole(errors) or 0}", bool(errors)))
         verdict = ('<div class="tile {}"><div class="label">Result</div><div class="value">{}</div></div>'
                    .format("bad" if unstable else "" if unsteady or not judged else "good",
-                           "NOT stable" if unstable else "Too short to judge" if not judged
-                           else "Speed not steady" if unsteady else "Stable"))
+                           "Not stable" if unstable else "Too short" if not judged
+                           else "Speed dropped" if unsteady else "Stable"))
         tile_html = verdict + "".join(
             f'<div class="tile{" bad" if bad else ""}"><div class="label">{label}</div>'
             f'<div class="value">{text}</div></div>' for label, text, bad in tiles)
@@ -583,7 +583,7 @@ def _stress_section(export: Mapping) -> str:
         parts = [p for p in ("cpu", "gpu") if value(f"{p}_stability") is not None or value(f"{p}_errors") is not None]
         blocks.append(
             f'<div class="game"><h3>{title}</h3><div class="tiles">{tile_html}</div>'
-            f'<p class="muted">{_text(said(last.get("note")))}. NOT stable means a wrong answer. Stable means: no wrong answer and the slowest 30 seconds '
+            f'<p class="muted">{_text(said(last.get("note")))}. Not stable means a wrong answer. Stable means: no wrong answer and the slowest 30 seconds '
             "did at least 97 % of the work of the fastest 30 seconds before them (no throttling); a slow start that "
             "speeds up later is not a fall, and the warm-up at the start (the first minute of a run of 3 minutes or "
             "more) is left out."
@@ -1429,13 +1429,13 @@ def _header_section(export: Mapping) -> str:
     used = (_mapping(export.get("manifest")) or {}).get("benchmarks") or []
     titles = {**{str(b.get("name")): str(b.get("display_name")) for b in used     # the badges name each test
                  if isinstance(b, Mapping) and b.get("display_name")}, **_game_titles(export)}
-    from app.trust import AGAIN, power, power_html, verdict
+    from app.trust import AGAIN, power, power_html, shown, verdict
     for name in _tested_names(export):        # one trust line per test, above the numbers (plan 4.2)
         v = verdict(export, name)
         if v["level"] != AGAIN:               # Run again: the badge below says it, with each run
             on = power(export, name)["text"]        # battery or charger, always said (owner 2026-12-13)
             parts.append(f'<p class="badge trust {v["level"]}">{esc(_label(name, _emulated(export), titles))}: '
-                         f'{esc(v["text"])}{" · " + power_html(on) if on else ""}</p>')
+                         f'{esc(shown(v["text"]))}{" · " + power_html(on) if on else ""}</p>')
     for name in _tested_names(export):        # seen at once, above the numbers (owner, 2026-11-12)
         busy = busy_runs(export, name)
         if busy:

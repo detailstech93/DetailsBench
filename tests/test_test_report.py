@@ -64,7 +64,7 @@ def test_faster_is_by_speed_for_times_and_scores():
 
 def test_the_card_the_why_and_the_runs_say_it_short():
     page = render_test_report(_ycruncher())
-    assert "✓ Trusted" in page and "3 runs within 0.3% · nothing else busy" in page
+    assert "✓ Trusted" in page and "3 runs" in page and "nothing else busy" not in page
     assert "19.33" in page and "lower is faster" in page and "Runs differ" in page and "0.3%" in page
     assert "Runs 1-2: no limit" in page and "Run 3: got hot (105 °C), dropped to 119 W, 0.6% slower." in page
     assert "Warm-up <span class=\"mono\">18.87 s</span>, not counted." in page
@@ -193,7 +193,7 @@ def test_a_stress_test_says_its_verdict_and_charts_its_steadiness_as_the_app_jud
     line, worst = steadiness(work)
     assert round(worst[2], 6) == round(stability(work), 6) and min(v for _, v in line) == worst[2]
     page = render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
-    assert '<p class="verdict care">Speed not steady</p>' in page and "this is not a fault" in page
+    assert '<p class="verdict care">Speed dropped</p>' in page and "this is not a fault" in page
     assert "CPU steadiness" in page and "CPU work" in page and "RAM" in page
     assert "why it slowed is not known" in page                 # no clock was read
     # owner's Raspberry Pi 5, 2026-12-23: its one clock held at 2400 MHz through the fall
@@ -204,7 +204,7 @@ def test_a_stress_test_says_its_verdict_and_charts_its_steadiness_as_the_app_jud
         held = render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
         assert words in held and ">Clock</span>" in held
     run["metrics"]["cpu_errors"]["value"] = 1.0
-    assert '<p class="verdict bad">NOT stable</p>' in render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
+    assert '<p class="verdict bad">Not stable</p>' in render_test_report(_export([run], name="stress_system", mean=88.0, cv=None))
     assert "steady needs 97 %" in page and "not measured in this run (no smart plug set)" in page
     assert "10 minutes · High performance" in page      # the plan at the top, as other reports (2026-12-14)
     for bad in ("<script", "http://", "https://", "src="):

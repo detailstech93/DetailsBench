@@ -19,7 +19,7 @@ from app.blender_public import HIGH, LOW, said as public_said
 from app.library import failures
 from app.library.compare import IDLE_POWER, with_word
 from app.stats import MIN_RUNS, average_margin, difference_text, interval_text
-from app.trust import TYPED, is_typed
+from app.trust import TYPED, is_typed, shown as trust_shown
 from app.ui import look
 
 logger = logging.getLogger(__name__)
@@ -835,7 +835,7 @@ class ResultsPage(QWidget):
                 shown.append({"when": r["date"], "who": " · ".join(x for x in (r.get("pc"), r["options"]) if x),
                               "value": _number(mean) if mean is not None else r["result"],
                               "unit": ((q.get("test") or {}).get("unit") or "") if mean is not None else "",
-                              "word": _word(res.get("trust") or "", res.get("typed")), "level": "", "playable": r["playable"], "public": r["public"],
+                              "word": _word(trust_shown(res.get("trust")), res.get("typed")), "level": "", "playable": r["playable"], "public": r["public"],
                               "scores": [float(v) for v in res.get("scores") or [] if v is not None],
                               "left_out": r["left_out"], "then": r["then"], "signed": q.get("signed"), "tiles": res.get("tiles"), "runs": res.get("runs"),
                               "cv": res.get("cv_percent"), "average": bool(res.get("trust_rule"))})

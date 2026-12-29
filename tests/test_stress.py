@@ -156,9 +156,9 @@ def test_report_stress_verdict_numbers_and_charts():
     for bad in ("<script", "http://", "https://", "src=", "@import"):
         assert bad not in page
     unstable = render_session_report(_stress_export({"cpu_stability": (99.0, "%"), "cpu_errors": (2, "count")}, {}))
-    assert ">NOT stable</div>" in unstable and "No readings over time" in unstable
+    assert ">Not stable</div>" in unstable and "No readings over time" in unstable
     slow = render_session_report(_stress_export({"cpu_stability": (94.0, "%"), "cpu_errors": (0, "count")}, {}))
-    assert ">Speed not steady</div>" in slow and ">NOT stable</div>" not in slow
+    assert ">Speed dropped</div>" in slow and ">Not stable</div>" not in slow
     failed = render_session_report(_stress_export({}, {}, status="failed"))
     assert "did not finish" in failed
 
@@ -204,10 +204,10 @@ def test_a_run_under_three_minutes_is_not_judged_unless_it_gave_wrong_answers(tm
     assert result.metrics["stress_minutes"] == (1.0, "min") and "too short to judge" in result.note
     page = render_session_report(_stress_export({"cpu_stability": (60.0, "%"), "cpu_errors": (0, "count"),
                                                  "stress_minutes": (1.0, "min")}, {}))
-    assert "Too short to judge" in page and ">NOT stable</div>" not in page
+    assert ">Too short<" in page and ">Not stable</div>" not in page
     wrong = render_session_report(_stress_export({"cpu_stability": (99.0, "%"), "cpu_errors": (1, "count"),
                                                   "stress_minutes": (1.0, "min")}, {}))
-    assert ">NOT stable</div>" in wrong
+    assert ">Not stable</div>" in wrong
 
 
 def test_gpu_pass_size_ignores_the_fixed_cost_and_hiccups():
@@ -304,7 +304,7 @@ def test_report_shows_memory_stress_like_memtest86():
     export["runs"][0]["benchmark_name"] = "stress_memory"
     page = render_session_report(export)
     part = page[page.index("<h2>Stress tests"):]
-    assert "Memory (RAM) stress test" in part and ">PASS</div>" in part and "NOT stable" not in part
+    assert "Memory (RAM) stress test" in part and ">PASS</div>" in part and "Not stable" not in part
     assert "69.0 <span>GB</span> <span>(72 %)</span>" in part and "70.2 <span>GB/s" in part and ">36</div>" in part
     assert "Speed steadiness (info)" in part and part.count("<svg") == 3
     assert part.index("Memory checked each second") < part.index("The processor running the test")
@@ -557,7 +557,7 @@ def test_whole_system_stress_judges_cpu_gpu_and_the_ram(tmp_path):
     part = part[part.index("<h2>Stress tests"):]
     assert "Whole system stress test" in part and ">Stable</div>" in part and ">PASS</div>" in part
     export["runs"][0]["metrics"]["memory_errors"]["value"] = 2
-    assert ">NOT stable</div>" in render_session_report(export)
+    assert ">Not stable</div>" in render_session_report(export)
 
 
 def test_report_shows_drive_stress_like_h2testw():

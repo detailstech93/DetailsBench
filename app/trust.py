@@ -137,6 +137,78 @@ def uneven(cv, runs: int, average: bool) -> str:
     return f"runs differ {cv:.1f}%" if cv > CV_LIMIT_PERCENT else ""
 
 
+# owner 2026-12-29: the verdict is two or three words, the details stand under "Why this result". The full reasons stay
+# what is stored and compared; they are only shown short, so an older library result reads the same as a new one
+SHORT = [(re.compile(pattern), words) for pattern, words in (
+    (r"(?:(.+): )?average known only to (±[\d.]+%)", r"\1: Uneven runs \2"),
+    (r"(?:(.+): )?runs differ ([\d.]+%(?: or more)?)", r"\1: Uneven runs \2"),
+    (r"(?:(.+): )?runs may differ (up to [\d.]+%)", r"\1: Uneven runs \2"),
+    (r"(\w+) needs [\d.]+ GB, the card has [\d.]+ GB", r"\1: Not enough VRAM"),
+    (r"a frame limit held it at \d+ FPS", "FPS limit"),
+    (r"the CPU was (\d+)% busy, not at rest", r"CPU \1% busy"),
+    (r"1 run\(s\) failed", "1 run failed"),
+    (r"(\d+) run\(s\) failed", r"\1 runs failed"),
+    (r"CPU slowed by heat", "CPU heat limit"),
+    (r"graphics card slowed by heat", "GPU heat limit"),
+    (r"before the run: (?:Other programs at rest|Background load)", "Busy before the run"),
+    (r"before the run: Drivers at rest", "Drivers busy"),
+    (r"before the run: (?:Start temperature|Cooling wait)", "Warm start"),
+    (r"before the run: Power plan", "Power saver on"),
+    (r"before the run: BC-250 GPU governor", "GPU governor off"),
+    (r"before the run: KDE input permission", "Input not allowed"),
+    (r"before the run: Power", "On battery"),          # said by results from before 2026-12-13 only, as is the next
+    (r"typed score", "Typed"),
+    (r"power changed between runs", "Power changed"),
+    (r"power mode changed", "Power mode changed"),
+    (r"typed score, not watched by the app", "Typed, not watched"),
+    (r"typed score, typed once only", "Typed once"),
+    (r"ran emulated", "Emulated"),
+    (r"MTP on \(not the steady speed\)", "MTP on"),
+    (r"no measured run completed", "No run finished"),
+    (r"the warm-up failed: .*", "Warm-up failed"),
+    (r"Skipped by the user.*", "Skipped"),
+    (r"[Ss]peed not steady", "Speed dropped"),
+    (r"NOT stable", "Not stable"),
+    (r"[Tt]oo short to judge", "Too short"),
+)]
+
+
+def short(reason: str) -> str:
+    """One reason in two or three words; one that is not known here stays as it is."""
+    for pattern, words in SHORT:
+        found = pattern.fullmatch(reason)
+        if found:
+            return found.expand(words).removeprefix(": ")
+    return reason
+
+
+def short_reasons(reasons: List[str]) -> List[str]:
+    """Each said once, what belongs to one score together ("Junkshop: Not enough VRAM, uneven runs ±6.8%"), at most
+    MOST_REASONS."""
+    out, more = [], 0
+    for reason in reasons:
+        counted = re.fullmatch(r"and (\d+) more", reason)
+        if counted:
+            more += int(counted[1])
+            continue
+        said = short(reason)
+        label, sep, rest = said.partition(": ")
+        if sep and out and out[-1].startswith(label + sep):
+            out[-1] += ", " + rest[0].lower() + rest[1:]
+        elif said not in out:
+            out.append(said)
+    more += len(out[MOST_REASONS:])
+    return out[:MOST_REASONS] + ([f"and {more} more"] if more else [])
+
+
+def shown(text: str) -> str:
+    """A verdict's stored line as it is shown."""
+    head, sep, said = str(text or "").partition(": ")
+    if head == "No result":
+        return f"{head}: {short(said)}"
+    return f"{head}: {'; '.join(short_reasons(said.split('; ')))}" if sep and head in WORD.values() else short(str(text or ""))
+
+
 def corrections(note) -> List[str]:
     """What a run's note says about typed scores that were put right later: ["Corrected 2026-12-25: Score was 2,210
     (replaces result 45)"]."""
@@ -292,6 +364,6 @@ def session_text(export: Mapping) -> str:
     """One line for the PC and the phone at the end: the tests that are not trusted, by name and reason."""
     from app.report_set import display_names, tested_names
     titles = display_names(export)
-    lines = [f"{titles.get(n, n)}: {v['text']}" for n in tested_names(export)
+    lines = [f"{titles.get(n, n)}: {shown(v['text'])}" for n in tested_names(export)
              for v in [verdict(export, n)] if v["level"] in (CARE, AGAIN)]
     return " · ".join(lines)

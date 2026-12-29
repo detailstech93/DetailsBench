@@ -119,8 +119,8 @@ def _stress_rows(t) -> List[Row]:
     else:
         rows.append(("Stable means", f"no answer was wrong, and the slowest {WINDOW_SECONDS} seconds stayed at "
                                      f"{STABLE_PERCENT:g}% or more of the best"))
-        rows.append(("Speed not steady means", f"no answer was wrong, but the speed fell under {STABLE_PERCENT:g}%"))
-        rows.append(("NOT stable means", "an answer was wrong, or the test crashed"))
+        rows.append(("Speed dropped means", f"no answer was wrong, but the speed fell under {STABLE_PERCENT:g}%"))
+        rows.append(("Not stable means", "an answer was wrong, or the test crashed"))
         rows.append(("Not judged", f"under {JUDGE_MINUTES} minutes, that is mostly warm-up"))
     if t.items:
         rows.append(("Before the run", "the PC was checked (PC and conditions)"))

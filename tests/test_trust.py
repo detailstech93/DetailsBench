@@ -227,3 +227,37 @@ def test_the_library_says_it_on_the_total_and_that_scene_only():
     assert _trust(r, 5, 1.5, 1.5) == big
     assert _trust(r, 5, 5.5, 5.5, "Junkshop") == big + "; average known only to ±6.8%"
     assert _trust(r, 5, 0.3, 0.3, "Classroom") == "Trusted"
+
+
+def test_a_verdict_is_shown_in_a_few_words_old_results_too():
+    """Owner 2026-12-29. What is stored stays the full line."""
+    from app.trust import short_reasons, shown
+    for full, words in {
+            "Use with care: Junkshop needs 4.4 GB, the card has 4 GB; Junkshop: average known only to ±6.8%":
+                "Use with care: Junkshop: Not enough VRAM, uneven runs ±6.8%",
+            "Use with care: average known only to ±6.8%": "Use with care: Uneven runs ±6.8%",
+            "Use with care: runs differ 4.2%; 1 run(s) failed": "Use with care: Uneven runs 4.2%; 1 run failed",
+            "Run again: other programs were using the CPU; CPU slowed by heat; and 2 more":
+                "Run again: other programs were using the CPU; CPU heat limit; and 2 more",
+            "Use with care: a frame limit held it at 160 FPS": "Use with care: FPS limit",
+            "Use with care: the CPU was 9% busy, not at rest": "Use with care: CPU 9% busy",
+            "Use with care: before the run: Start temperature; before the run: Cooling wait; power mode changed":
+                "Use with care: Warm start; Power mode changed",
+            "No result: the warm-up failed: it crashed: badly": "No result: Warm-up failed",
+            "No result: Skipped by the user after 2 of 3 runs": "No result: Skipped",
+            "Use with care: before the run: Power; typed score": "Use with care: On battery; Typed",
+            "Speed not steady": "Speed dropped", "NOT stable": "Not stable", "Trusted": "Trusted", "": ""}.items():
+        assert shown(full) == words
+    assert shown(None) == "" and short_reasons(["a", "b", "c", "d"]) == ["a", "b", "c", "and 1 more"]
+
+
+def test_every_reason_the_verdict_gives_has_short_words_and_its_details():
+    from app.test_report import _details, _Test
+    rest = [{"name": n, "ok": False, "value": "v"} for n in ("Background load", "Drivers at rest", "Power plan",
+            "Start temperature", "BC-250 GPU governor", "KDE input permission")]
+    e = export([run(1, heat=0.5, manual=True), run(2, status="failed", note="it broke; more")], items=rest)
+    reasons = verdict(e, "t")["reasons"]
+    from app.trust import short
+    assert [r for r in reasons if short(r) == r] == ["1 run only"]
+    lines = _details(_Test(dict(e, session={"id": 1})))
+    assert "3 runs are needed." in lines and "Run 2 failed: it broke." in lines and "Power plan: v." in lines

@@ -80,13 +80,14 @@ def _word(t: _Test) -> tuple:
 
 
 def _reason(t: _Test) -> str:
+    from app.trust import short_reasons
     if _stopped(t):
         return "stopped by you" + (f" after {len(t.done)} run{'s' if len(t.done) > 1 else ''}" if t.done else "")
     if t.outcome.get("skipped"):                # the Skip button: how far it got (owner, 2026-10-20)
         return str(t.outcome["skipped"])
     if t.verdict["level"] == "none":
         return str(t.outcome.get("result") or "").replace("FAILED. Why: ", "").split(": ")[0].split("; ")[0]
-    return str((t.verdict.get("reasons") or [""])[0])
+    return (short_reasons(t.verdict.get("reasons") or []) or [""])[0]
 
 
 def _card(t: _Test, file: Optional[str]) -> str:
@@ -94,8 +95,9 @@ def _card(t: _Test, file: Optional[str]) -> str:
     cls = _word(t)[0] + "t"
     text, mark = against_this_pc(t)
     if t.kind == "stress":
+        from app.trust import shown
         ok = level == "trusted"
-        why = (f'<p class="line {"okt" if ok else "caret"}">{esc(t.verdict["text"])}'
+        why = (f'<p class="line {"okt" if ok else "caret"}">{esc(shown(t.verdict["text"]))}'
                + (f" · steadiness {t.mean:.0f}%" if t.unit == "%" and t.mean is not None else "") + "</p>")
     else:
         why = "" if level == "trusted" and not t.outcome.get("skipped") else             f'<p class="line {cls}">{_word(t)[1]}: {esc(_reason(t))}</p>'

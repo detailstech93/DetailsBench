@@ -7,7 +7,7 @@ from typing import Dict, List, Mapping, Optional
 from app import blender_public
 from app.history import REMOTE_ADAPTER
 from app.library import games
-from app.trust import HEAT_RULE, IDLE_RULE, TYPED
+from app.trust import HEAT_RULE, IDLE_RULE, TYPED, shown
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
          ("storage", "Storage"))
@@ -284,7 +284,7 @@ def rest_checks(results: List[Mapping], part_key: str) -> List[dict]:
 def then_said(result: Mapping) -> str:
     """The verdict of its day, where today's rule gives another one."""
     was = result.get("trust_then")
-    return f"when measured: {was} (rule changed {IDLE_RULE if was == 'Trusted' else HEAT_RULE})" if was else ""
+    return f"when measured: {shown(was)} (rule changed {IDLE_RULE if was == 'Trusted' else HEAT_RULE})" if was else ""
 
 
 def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> List[dict]:
@@ -325,7 +325,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
                     else f"Did not work: {r.get('why')}" if a.get("kind") == "failed"
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
                     "accuracy": "" if a.get("kind") == "failed" else
-                    "; ".join(x for x in ("" if stress else r.get("accuracy"), r.get("trust"), r.get("typed") and TYPED, then_said(r)) if x),
+                    "; ".join(x for x in ("" if stress else r.get("accuracy"), shown(r.get("trust")), r.get("typed") and TYPED, then_said(r)) if x),
                     "then": then_said(r),
                     "software": software(p),
                     "variant": "; ".join(x for x in (a.get("variant"), games.options_text(p)) if x),

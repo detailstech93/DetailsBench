@@ -266,23 +266,14 @@ def typed_pill(t: _Test) -> str:
 
 
 def _header(t: _Test) -> str:
-    from app.trust import power, power_html
+    from app.trust import power, power_html, short_reasons
     level = t.verdict["level"]
     pill = {"trusted": ("ok", "✓ Trusted"), "care": ("care", "Use with care"), "again": ("bad", "Run again"),
             "none": ("bad", "No result")}[level]
     if level == "trusted" and len(t.done) > 1:
-        shown = _shown_items(t)        # owner 2026-12-13: the same count as "PC and conditions" (8 vs 7)
-        checks = f" · all {len(shown)} checks OK" if shown else ""
-        every = "all scores: " if t.scores else ""
-        margin = average_margin(t.spread, len(t.done)) if t.average else None
-        sure = f"{len(t.done)} runs within {t.spread or 0:.1f}%" if margin is None else \
-            f"{len(t.done)} runs, average known to ±{margin:.1f}%"
-        why = f"{every}{sure} · nothing else busy{checks}"
+        why = f"{len(t.done)} runs" + (" · all checks OK" if _shown_items(t) else "")
     else:
-        why = "; ".join(t.verdict["reasons"][:3])
-        if level == "again":            # which program, in which run (app/report_set.busy_runs)
-            from app.report_set import busy_runs
-            why = "; ".join(busy_runs(t.export, t.name)[:2]) or why
+        why = "; ".join(short_reasons(t.verdict["reasons"]))
     facts = []
     if t.scores:
         score = _score_cells(t)
@@ -421,19 +412,60 @@ def _limit_words(part: str, capped: bool, heat_read: bool, power_read: bool) -> 
     return "no power limit, its heat limit is not read here" if power_read else "its limits are not read here"
 
 
+def _details(t: _Test) -> List[str]:
+    """What stands behind the verdict's short words, one line per reason. Heat is said by the part's own line (_why)."""
+    from app.automation.runner import CV_LIMIT_PERCENT
+    from app.report_set import busy_runs, failure_reason
+    from app.stats import AVERAGE_WITHIN
+    from app.trust import power, short
+    lines = []
+    for reason in t.verdict["reasons"]:
+        said = short(reason)
+        if "average known only to" in reason:
+            lines.append(f"{said}. The limit is ±{AVERAGE_WITHIN:g}%.")
+        elif "runs differ" in reason:
+            lines.append(f"{said}. The limit is {CV_LIMIT_PERCENT:g}%.")
+        elif reason.startswith("other programs were"):
+            lines += [f"{x[0].upper()}{x[1:]}." for x in busy_runs(t.export, t.name)]
+        elif said == "FPS limit":
+            lines += [f"The FPS stayed at {reason.split()[-2]} in every run: this looks like a frame limit, so the PC may be faster.",
+                      "Places to look: the game's settings (FPS limit, VSync), the graphics driver, a frame limiter program."]
+        elif said.endswith("Not enough VRAM"):
+            lines.append(f"{reason}. The rest used the PC's slower memory.")
+        elif reason.endswith("not at rest"):
+            lines.append(f"{reason[0].upper()}{reason[1:]}.")
+        elif reason.endswith("only") and "run" in reason:
+            lines.append("3 runs are needed.")
+        elif "run(s) failed" in reason:
+            done = {r.get("run_index") for r in t.done}
+            lines += [f"Run {r.get('run_index')} failed: {failure_reason(r.get('note') or r.get('status')).split('; ')[0]}."
+                      for r in t.export.get("runs") or [] if r.get("benchmark_name") == t.name and not r.get("is_warmup")
+                      and r.get("status") not in ("completed", "skipped", "cancelled") and r.get("run_index") not in done]
+        elif reason.startswith("before the run: "):
+            name = reason.partition(": ")[2]
+            lines += [f"{name}: {i.get('value')}." for i in t.items if i.get("name") == name and not i.get("ok")]
+        elif reason.startswith("the warm-up failed: ") or said == "Skipped":
+            lines.append(f"{reason[0].upper()}{reason[1:]}.")
+        elif said == "Power changed":
+            lines.append(power(t.export, t.name)["text"] + ".")
+        elif said in DETAIL:
+            lines.append(DETAIL[said])
+    return lines
+
+
+DETAIL = {"Power mode changed": "The power mode changed during the test.",
+          "Typed, not watched": "The app did not watch this run.",
+          "Typed once": "Type it twice to confirm it.",
+          "Emulated": "This version is not made for this processor.",
+          "MTP on": "MTP makes the speed vary."}
+
+
 def _why(t: _Test) -> str:
     """Per tested part: what held it back, in one or two short lines (owner: short, one fact per line)."""
-    from app.trust import frame_limit, too_big
+    from app.trust import frame_limit
     parts = [p for p in TEST_PARTS_SHOWN.get(t.kind, ["cpu"]) if p in PART_KEYS]
-    lines = []
+    lines = [f'<p class="why">• {esc(x)}</p>' for x in _details(t)]
     held = frame_limit(t.done) if t.kind == "game" else None
-    if held:
-        lines.append(f'<p class="why">• The FPS stayed at {held:.0f} in every run: this looks like a frame limit, so the '
-                     "PC may be faster.</p>"
-                     '<p class="why">• Places to look: the game&#39;s settings (FPS limit, VSync), the graphics '
-                     "driver, a frame limiter program.</p>")
-    for x in too_big(t.done) if t.kind == "gpu" else []:
-        lines.append(f'<p class="why">• {esc(x["text"])}: the rest was in the PC&#39;s memory, which is slower.</p>')
     best = max((r["score"] for r in t.done), default=None) if not t.lower else \
         min((r["score"] for r in t.done), default=None)
     for n, part in enumerate(parts):

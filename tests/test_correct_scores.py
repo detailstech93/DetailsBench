@@ -238,7 +238,7 @@ def test_todays_verdict_comes_from_the_numbers_and_the_file_keeps_its_own():
             result(metrics={}), result(metrics={"tel_gpu0_limit_heat_avg": {"count": 2, "max": 0.0}}),
             result(metrics={"tel_gpu0_limit_heat_avg": {"count": 3, "max": 0.2}}), result(each={"a": [1, 2, 3]}), result(runs=4)]
     assert [verdict_today(p) for p in kept] == [""] * len(kept)
-    assert then_said({}) == "" and "CPU slowed by heat" in then_said({"trust_then": "Use with care: CPU slowed by heat"})
+    assert then_said({}) == "" and "CPU heat limit" in then_said({"trust_then": "Use with care: CPU slowed by heat"})
 
 
 def test_the_index_shows_both_verdicts_and_takes_an_original_back(tmp_path):

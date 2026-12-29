@@ -7,6 +7,7 @@ from collections.abc import Mapping
 from typing import List, Optional
 
 from app.report import esc
+from app.trust import short
 from app.stress.workload import (JUDGE_MINUTES, NOT_STABLE, NOT_STEADY, STABLE, STABLE_PERCENT, WINDOW_SECONDS, state,
                                  warm_up_seconds)
 from app.test_report import _Test, _all_readings, _before, _day, _earlier_means, _experts, _num, _pc
@@ -169,7 +170,7 @@ def _header(t: _Test, run: Mapping) -> str:
             if word == NOT_STEADY:
                 falls.append((score, part))
             parts.append(PART_WORD[part])
-            tiles.append(_tile(PART_WORD[part], f"{score:.0f}" if score is not None else "-", word,
+            tiles.append(_tile(PART_WORD[part], f"{score:.0f}" if score is not None else "-", short(word).lower(),
                                {NOT_STABLE: "badb", NOT_STEADY: "careb", STABLE: "okb"}.get(word, "")))
         ram_errors = _metric(run, "memory_errors")
         if ram_errors is not None:          # the whole system test checks the RAM too
@@ -177,7 +178,7 @@ def _header(t: _Test, run: Mapping) -> str:
                                "badb" if ram_errors else "okb"))
         tiles.append(_tile("Wrong answers", f"{wrong}", " and ".join(parts), "badb" if wrong else "okb"))
         bad = bool(wrong or ram_errors)
-        verdict = "NOT stable" if bad else "Too short to judge" if not judged else "Speed not steady" if falls else "Stable"
+        verdict = "Not stable" if bad else "Too short" if not judged else "Speed dropped" if falls else "Stable"
         if wrong or ram_errors:
             why = "A wrong answer: the parts gave back something else than they should."
         elif falls:
@@ -200,7 +201,7 @@ def _header(t: _Test, run: Mapping) -> str:
     return (f'<div class="card"><p class="title">{esc(t.title)}'
             + (f' <span class="dn">{esc(t.detail)}</span>' if t.detail else "") + "</p>"
             f'<p class="sub">{when} · Session #{esc(session.get("id"))}</p>'
-            f'<p class="verdict {"bad" if bad else "care" if verdict == "Speed not steady" else "ok"}">{esc(verdict)}</p><p class="line">{esc(why)}</p>'
+            f'<p class="verdict {"bad" if bad else "care" if verdict == "Speed dropped" else "ok"}">{esc(verdict)}</p><p class="line">{esc(why)}</p>'
             f'<div class="tiles runs">{"".join(tiles)}</div>'
             + (f'<p class="line sub">{esc(sub)}</p>' if sub else "") + before + "</div>")
 
