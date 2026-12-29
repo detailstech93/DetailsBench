@@ -158,7 +158,7 @@ def usual_spread(results: List[Mapping], test_id: str) -> Optional[dict]:
         if len(scores) < MIN_RUNS or min(scores) <= 0 or condition(p) is None \
                 or trust.startswith("Run again") or "a frame limit held it" in trust:
             continue
-        by_pc.setdefault(p["pc"]["unit_id"], []).append(100 * statistics.stdev(scores) / statistics.mean(scores))
+        by_pc.setdefault(view.unit_of(p), []).append(100 * statistics.stdev(scores) / statistics.mean(scores))
     count = sum(map(len, by_pc.values()))
     if count < USUAL_RESULTS or len(by_pc) < USUAL_PCS:
         return None
@@ -225,7 +225,7 @@ def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] =
     for p in results:
         options, on = games.option_set(p, exact=True), condition(p)
         if options and on and _scorable(p):
-            groups.setdefault((_test_name(p).lower(), _test_key(p), p["pc"]["unit_id"], on), {}) \
+            groups.setdefault((_test_name(p).lower(), _test_key(p), view.unit_of(p), on), {}) \
                 .setdefault(options, []).append(p)
     out, devices = [], view._device_keys(results)
     several = len({view.pc_name(p, names or {}, devices) for sets in groups.values() for ps in sets.values()

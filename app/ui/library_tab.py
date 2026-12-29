@@ -295,6 +295,7 @@ class LibraryTab(QWidget):
         from app.paths import save_setting
         save_setting(data, sync.FOLDER_KEY, str(Path(chosen)))
         logger.info("Results library folder: %s", chosen)
+        self._new_folder = True
         self.refresh()                  # the new folder shows at once; the library itself is read in the background
         self.send()
 
@@ -320,6 +321,11 @@ class LibraryTab(QWidget):
         self._reading = False
         for b in (self.choose, self.send_now):
             b.setEnabled(True)
+        if getattr(self, "_new_folder", False):
+            self._new_folder = False
+            if self.window is not None:
+                from app.ui import same_device_box
+                same_device_box.check_later(self.window)
         self.refresh(text)              # also turns Refresh and Add earlier back on when a folder is chosen
 
     def add_earlier(self) -> None:

@@ -72,6 +72,17 @@ def one_build(key: Optional[str]) -> Optional[str]:
     return m.group(1) if m else key
 
 
+SAME_UNIT = "unit:"         # a same-device record between two unit ids: a system installed again (same_device.py)
+
+
+def same_records(db) -> Dict[str, str]:
+    """{device key, or "unit:" and a unit id: the one it is}, the newest record of each; "" takes it back."""
+    out = {}
+    for key, same_as in db.execute("SELECT part_key, same_as FROM same ORDER BY path"):
+        out[one_build(key)] = one_build(same_as)
+    return out
+
+
 def name_memory(pkg: dict, names: Dict[str, str]) -> None:
     """Say it is RAM ("15 GB" alone in a list said nothing, owner 2026-12-23). Where the modules could not be read
     (Linux) the size is what the system can use, and it is no part to know again: the StarLite's and the BC-250's
@@ -303,6 +314,11 @@ class LibraryIndex:
                 out[one_build(key)] = name
         return {k: v for k, v in out.items() if v}
 
+    def same(self) -> dict:
+        """The same-device records (same_records)."""
+        with self._db() as db:
+            return same_records(db)
+
     def results(self, include_deleted: bool = False, part: Optional[str] = None) -> List[dict]:
         gone, used, names = self.deleted(), self.used(), self.names()
         query, args = "SELECT json, COALESCE(code, ''), path FROM packages LEFT JOIN signed USING (path)", []
@@ -320,9 +336,10 @@ class LibraryIndex:
                 pc = json.loads(text).get("pc") or {}
                 if pc.get("system_key"):
                     systems.append((one_build(pc["system_key"]), device_name(pc)))
-            same = same_devices(systems)
-            for key, same_as in db.execute("SELECT part_key, same_as FROM same ORDER BY path"):
-                same[one_build(key)] = one_build(same_as)         # a record in the library wins over the name; empty takes it back
+            records = same_records(db)
+            # a device installed again has two keys, and is one device for its imported results too
+            systems = [(k if k.startswith(IMPORTED) else records.get(k) or k, name) for k, name in systems]
+            same = {**same_devices(systems), **records}       # a record in the library wins over the name
             same = {k: v for k, v in same.items() if v}
             for text, code, path in db.execute(query + " ORDER BY created_at", args):
                 pkg = json.loads(text)
@@ -338,7 +355,12 @@ class LibraryIndex:
                                                       or device_name(pkg["signed_by"]), at[:10], pkg["signed_code"],
                                                       pkg["signed_by"]["unit_id"], own, approved)
                 if pkg["pc"].get("system_key"):
-                    pkg["pc"]["system_key"] = one_build(pkg["pc"]["system_key"])
+                    raw = pkg["pc"]["raw_key"] = pkg["pc"]["system_key"] = one_build(pkg["pc"]["system_key"])
+                    if not raw.startswith(IMPORTED):
+                        pkg["pc"]["system_key"] = records.get(raw) or raw
+                unit = records.get(SAME_UNIT + str(pkg["pc"].get("unit_id")))
+                if unit:
+                    pkg["pc"]["same_unit"] = unit.removeprefix(SAME_UNIT)
                 if pkg["attribution"].get("part") == "system":
                     pkg["attribution"]["part_key"] = one_build(pkg["attribution"].get("part_key"))
                 key = same.get(pkg["attribution"].get("part_key"))

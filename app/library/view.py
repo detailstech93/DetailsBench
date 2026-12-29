@@ -239,6 +239,11 @@ def _pc(device: Mapping) -> str:
     return " ".join(x for x in (maker, model if model != maker else None) if x)
 
 
+def unit_of(pkg: Mapping) -> str:
+    """The unit a result ran on; after its system was installed again, the unit it was before (same_device.py)."""
+    return pkg["pc"].get("same_unit") or pkg["pc"]["unit_id"]
+
+
 def _device_keys(results: List[Mapping]) -> Dict[str, str]:
     """unit id -> its device's part key, from its device results (packages before system_key was kept)."""
     out: Dict[str, str] = {}
@@ -298,7 +303,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
     groups: Dict[tuple, List[Mapping]] = {}
     for p in pkgs:
         if p["attribution"].get("kind") not in ("info", "stress", "failed"):
-            groups.setdefault((p["pc"]["unit_id"], p["test"]["id"], p["test"].get("fingerprint"), ai_settings(p)), []).append(p)
+            groups.setdefault((unit_of(p), p["test"]["id"], p["test"].get("fingerprint"), ai_settings(p)), []).append(p)
     setups = {pid: s for g in groups.values() for pid, s in _setups(g).items()}
     out = []
     for p in pkgs:

@@ -106,7 +106,7 @@ def on_device(results: List[Mapping], part_key: str, names: Optional[Mapping[str
     by_id = {p["package_id"]: p for p in kept}
     here = [by_id[r["package_id"]] for r in view.rows(kept, part_key, names)]
     when = lambda p: str(p["session"].get("created_at") or "").replace("T", " ")
-    same = lambda p: (p["pc"]["unit_id"], os_family(p), p["test"].get("run_as") or p["test"]["id"], p["test"].get("name"))
+    same = lambda p: (view.unit_of(p), os_family(p), p["test"].get("run_as") or p["test"]["id"], p["test"].get("name"))
     works = {}
     for p in kept:
         if not is_failure(p):

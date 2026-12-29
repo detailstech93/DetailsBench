@@ -1776,6 +1776,8 @@ class MainWindow(QMainWindow):
         self.refresh_environment_view()
         self.this_pc_page.set_profile(profile.to_dict())
         self.refresh_tests_page()
+        from app.ui import same_device_box
+        same_device_box.check_later(self, start_only=True)
         if self.db is not None:
             try:
                 self.environment_snapshot_id = self.db.save_environment_snapshot(profile.to_dict())

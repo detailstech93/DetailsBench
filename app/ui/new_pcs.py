@@ -257,6 +257,9 @@ def check_later(window, data_dir: Path, start: Callable = None, every: bool = Fa
         if old is not None and old.isVisible():
             old.raise_()
             return
+        from app.ui.same_device_box import one_at_a_time
+        if one_at_a_time(window, ("_same_device_box",), lambda: say(found)):
+            return
         window._new_pc_box = ApprovePCs(window, data_dir, found, approved)
         window._new_pc_box.show()
     post.found.connect(say)

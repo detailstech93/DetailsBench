@@ -62,18 +62,22 @@ def _library(hw: Mapping, index: Optional[Path]) -> tuple:
     if index is None or not Path(index).is_file():
         return "", []
     from app.library.attribution import system_part
-    from app.library.index import one_build
+    from app.library.index import SAME_UNIT, one_build, same_records
     try:
         with closing(sqlite3.connect(index)) as db:
             names = {one_build(k): n for k, n in db.execute("SELECT part_key, name FROM names ORDER BY path")}
+            same = same_records(db)
             rows = db.execute("SELECT unit_id, json FROM packages WHERE unit_id NOT LIKE 'imported-%' "
                               "GROUP BY unit_id").fetchall()
+        # the same device before its system was installed again is no second unit of its name (same_device.py)
+        first = lambda unit: same.get(f"{SAME_UNIT}{unit}") or f"{SAME_UNIT}{unit}"
+        of_key = lambda key: names.get(same.get(one_build(key)) or one_build(key))
         others = []
         for unit, text in rows:
             pc = json.loads(text)["pc"]
-            if unit != hw.get("unit_id"):
-                others.append((unit, tidy(names.get(one_build(pc.get("system_key"))) or firmware_name(pc)), _system(pc)))
-        return tidy(names.get(one_build((system_part(hw) or {}).get("part_key")))), others
+            if first(unit) != first(hw.get("unit_id")):
+                others.append((unit, tidy(of_key(pc.get("system_key")) or firmware_name(pc)), _system(pc)))
+        return tidy(of_key((system_part(hw) or {}).get("part_key"))), others
     except (sqlite3.Error, ValueError, KeyError, TypeError):
         logger.exception("Device names not read from the library's index")
         return "", []

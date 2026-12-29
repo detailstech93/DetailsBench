@@ -21,6 +21,7 @@ def index(tmp_path, names=(), units=()):
     path = tmp_path / "library_index.db"
     with sqlite3.connect(path) as db:
         db.execute("CREATE TABLE names (path TEXT, part_key TEXT, name TEXT, at TEXT)")
+        db.execute("CREATE TABLE same (path TEXT, part_key TEXT, same_as TEXT, at TEXT)")
         db.execute("CREATE TABLE packages (package_id TEXT, unit_id TEXT, json TEXT)")
         db.executemany("INSERT INTO names VALUES (?, ?, ?, '')", names)
         db.executemany("INSERT INTO packages VALUES (?, ?, ?)",
