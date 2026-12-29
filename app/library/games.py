@@ -1,7 +1,7 @@
 """Game results in the library (owner, 2026-11-12, Decisions.md).
 
 A group is the game + its build + resolution + preset level: results in one group line up and compare. The
-upscaler (with its mode), frame generation and ray tracing (on/off only) are kept on each result and shown next to
+upscaler (with its mode), frame generation and ray tracing (on/off, or Psycho / Overdrive) are kept on each result and shown next to
 it, with filters, so a result with and without them can be compared. Each result keeps the game's own preset name
 and a common level: the game's top preset is "Max", the ones below it "Max-1", "Max-2"... Only the games below,
 measured over their built-in benchmark, are taken.
@@ -87,11 +87,16 @@ def game_settings(name: str, note: Optional[str], whole: bool) -> Optional[dict]
                             _forced(forced, "dxr_shadows"), _value(used, "Ray tracing"),
                             _value(used, "Ray traced reflections"), _value(used, "Ray traced shadows"))
           if v is not None] if has_rt else [True]
+    # far heavier than the other levels: never compared with them as "On". The game itself says "Ray tracing: Off" with
+    # path tracing on
+    above = next((x for x in ("Psycho", "Overdrive") if (_forced(forced, "ray_tracing") or "").lower() == x.lower()), None)
+    if above is None and has_rt and _off(_value(used, "Path tracing")) is False:
+        above = "Overdrive"
     return {"game": game, "resolution": res, "preset": hit, "level": "Max" if place == 0 else f"Max-{place}",
             "build": _value(used, "Game version"),
             "upscaler": "Off" if _off(upscaler) else upscaler,
             "frame_gen": "Off" if _off(fg) else fg,
-            "ray_tracing": None if not rt else "Off" if all(rt) else "On"}
+            "ray_tracing": above or (None if not rt else "Off" if all(rt) else "On")}
 
 
 def of(pkg: Mapping) -> Optional[dict]:
@@ -185,7 +190,8 @@ def passes(pkg: Mapping, rt: str = "", upscaling: str = "") -> bool:
     g = of(pkg)
     if not g:
         return True
-    if rt and (g.get("ray_tracing") or "").lower() != rt:
+    has = (g.get("ray_tracing") or "").lower()
+    if rt and ("on" if has in ("psycho", "overdrive") else has) != rt:
         return False
     if upscaling and upscaled(pkg) is not (upscaling == "on"):
         return False

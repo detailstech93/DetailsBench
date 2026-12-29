@@ -252,3 +252,21 @@ def test_two_devices_compare_on_everything_they_ran():
         ("blender", [100, 80]), ("gravity", [50, 60])]
     # one part alone still holds only its own
     assert [r["test"] for r in compare.compare(results, ["cpu:one", "cpu:two"])["rows"] if r["all"]] == ["blender"]
+
+
+def test_psycho_and_overdrive_are_not_on():
+    """Path tracing takes far more than Ultra: a result with it never lines up with one of the other levels."""
+    from app.library import games
+    def of(rt, used="Ray tracing: True, Path tracing: False"):
+        note = f"Settings used: Resolution: 1920x1080, Preset: Ultra, {used}, Game version: 2.51; Forced: preset Ultra" + (
+            f", ray_tracing {rt}" if rt else "")
+        return games.game_settings("Cyberpunk 2077 built-in benchmark", note, True)["ray_tracing"]
+    assert [of(x) for x in ("Low", "Ultra", "Psycho")] == ["On", "On", "Psycho"]
+    drawn = "Ray tracing: False, Path tracing: True"            # what the game reports with path tracing
+    assert of("Overdrive", drawn) == of("", drawn) == "Overdrive"
+    assert of("Off", "Ray tracing: False, Path tracing: False") == "Off"
+    sets = {games.option_set({"test": {"settings": {"game": {"ray_tracing": x, "upscaler": "Off", "frame_gen": "Off"}}}})
+            for x in ("On", "Psycho", "Overdrive")}
+    assert len(sets) == 3
+    pkg = {"test": {"settings": {"game": {"ray_tracing": "Overdrive"}}}}
+    assert games.passes(pkg, rt="on") and not games.passes(pkg, rt="off")

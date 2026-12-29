@@ -507,6 +507,13 @@ def test_upscaler_with_its_mode_and_ray_tracing_levels():
             for n in ("ResolutionScaling", "FSR2", "DLSS")] == [("FSR2", 2), ("Performance", 3), ("Auto", 0)]
     assert cp.read_settings(out)["ray_tracing"] == "Low"
     assert cp.plan(out, {"upscaler": "FSR Ultra Performance"}, {})[1]["upscaler"].startswith("not one of: Off, DLSS")
+    # Psycho and Overdrive, as the game wrote them (2026-12-29)
+    now = lambda d: [cp.find_option(d, "/graphics/raytracing", n)["value"] for _, n in cp.RT_OPTIONS]
+    for level, held in (("Psycho", [True, True, True, True, "Psycho", False]),
+                        ("Overdrive", [False, False, True, False, "Ultra", True])):
+        out = cp.apply(out, cp.plan(out, {"ray_tracing": level}, {})[0])
+        assert now(out) == held and cp.read_settings(out)["ray_tracing"] == level
+        assert cp.verify(out, {"ray_tracing": level}) == {}
 
 
 def test_frame_generation_follows_the_upscaler():

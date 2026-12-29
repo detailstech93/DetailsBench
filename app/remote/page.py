@@ -318,7 +318,7 @@ function fillSelect(sel, pairs, value) {
 // the choice nearest the wanted one when a game lacks it (owner 2026-12-11: Ultra on SOTTR became Lowest, Upscaling +
 // FG on a game without FG became Raw and hid DLSS): Highest for Ultra, Upscaling for Upscaling + FG, the closest size
 const RANK = { mode: ["raw", "upscaling", "upscaling_fg"], quality: ["lowest", "low", "medium", "high", "highest", "ultra"],
-               ray_tracing: ["off", "low", "medium", "high", "ultra", "on"] };   // On: the game's highest level
+               ray_tracing: ["off", "low", "medium", "high", "ultra", "on", "psycho", "overdrive"] };   // On is Ultra
 function nearest(pairs, value, kind) {
   if (pairs.some((p) => p[0] === value)) return value;
   const rank = (v) => kind === "resolution" ? (/^\d+x\d+$/.test(v) ? v.split("x").reduce((x, y) => x * y) : null)

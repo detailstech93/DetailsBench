@@ -13,7 +13,9 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 KEEP = "keep"
 RESOLUTIONS = (KEEP, "1280x720", "1920x1080", "2560x1440", "3840x2160")
 UPSCALERS = (KEEP, "off", "dlss", "fsr", "xess")
-RAY_TRACING = (KEEP, "off", "low", "medium", "high", "ultra", "on")      # the levels only where the game has them
+# the levels only where the game has them; Cyberpunk's Psycho and Overdrive (path tracing) are above "on", which stays
+# Ultra: its results stay comparable
+RAY_TRACING = (KEEP, "off", "low", "medium", "high", "ultra", "on", "psycho", "overdrive")
 FRAME_GEN = (KEEP, "off", "x2", "x3", "x4")      # off, or on with that many frames shown per rendered one
 # how strong the upscaler is (owner, 2026-10-29: DLSS strength); offered only where the game has the mode
 UPSCALER_MODES = (KEEP, "ultra_quality", "quality", "balanced", "performance", "ultra_performance")
@@ -24,12 +26,13 @@ QUALITY_ORDER = (KEEP, "lowest", "low", "medium", "high", "ultra", "highest")
 
 LABELS = {KEEP: "Keep the game's own", "off": "Off", "on": "On", "dlss": "DLSS", "fsr": "FSR", "xess": "XeSS",
           "lowest": "Lowest", "low": "Low", "medium": "Medium", "high": "High", "highest": "Highest", "ultra": "Ultra",
+          "psycho": "Psycho", "overdrive": "Overdrive",
           "ultra_quality": "Ultra Quality", "quality": "Quality", "balanced": "Balanced", "performance": "Performance",
           "ultra_performance": "Ultra Performance",
           "x2": "On, 2x", "x3": "On, 3x (multi frame)", "x4": "On, 4x (multi frame)"}
 # offered only where the game's own list has them (owner, 2026-10-29: Shadow of the Tomb Raider's own presets and
 # ray tracing levels), never as a value "not seen yet"
-GAME_ONLY = {"quality": ("lowest", "highest"), "ray_tracing": ("low", "medium", "high", "ultra"),
+GAME_ONLY = {"quality": ("lowest", "highest"), "ray_tracing": ("low", "medium", "high", "ultra", "psycho", "overdrive"),
              "upscaler_mode": UPSCALER_MODES[1:]}
 CHOICE_NAMES = {"resolution": "Resolution", "upscaler": "Upscaler", "upscaler_mode": "Upscaler mode", "ray_tracing": "Ray tracing",
                 "frame_gen": "Frame generation", "quality": "Quality"}
@@ -101,7 +104,7 @@ def _contains(choice: str, offered: list) -> Optional[object]:
 
 def _on_off(choice: str, offered: list) -> Optional[object]:
     # a level on a game with only on / off is on (owner, 2026-11-17: Far Cry 6 was left out of an RT Ultra line)
-    choice = "on" if choice in ("low", "medium", "high", "ultra") else choice
+    choice = "on" if choice in GAME_ONLY["ray_tracing"] else choice
     if choice not in ("on", "off"):
         return None
     value = choice == "on"

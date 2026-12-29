@@ -59,7 +59,14 @@ def test_each_game_lists_its_own_ray_tracing_levels():
     from app.games import cyberpunk2077 as cp, presets
     levels = list(presets.RAY_TRACING[1:])
     assert game_values(1091500, {"ray_tracing": list(cp.RT_LEVELS)}, "ray_tracing", levels) == [
-        "off", "low", "medium", "ultra"]
+        "off", "low", "medium", "ultra", "psycho", "overdrive"]
+    # "On" stays Ultra, and a game with only on / off is on for both (its earlier results stay comparable)
+    def asked(app_id, level, offered):
+        return plan_preset(app_id, GamePreset(ray_tracing=level), offered)[0]
+    assert [asked(1091500, x, {"ray_tracing": list(cp.RT_LEVELS)})["ray_tracing"] for x in ("on", "psycho", "overdrive")
+            ] == ["Ultra", "Psycho", "Overdrive"]
+    assert asked(2369390, "overdrive", {"dxr_reflections": [True, False], "dxr_shadows": [True, False]}) == {
+        "dxr_reflections": True, "dxr_shadows": True}
     assert game_values(2369390, None, "ray_tracing", levels) == ["off", "on"]
     assert [v for v, _ in presets.page_game_lists(2369390, None)["ray_tracing"]] == ["off", "on"]
     # one level for several games still turns Far Cry 6's ray tracing on (owner 2026-11-17)

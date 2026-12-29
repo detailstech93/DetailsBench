@@ -77,7 +77,11 @@ RT_OPTIONS = tuple(("/graphics/raytracing", n) for n in ("RayTracing", "RayTrace
 RT_LEVELS: Dict[str, tuple] = {"Off": (False, False, False, False, "Off", False),
                                "Low": (True, False, False, True, "Off", False),
                                "Medium": (True, False, True, True, "Medium", False),
-                               "Ultra": (True, True, True, True, "Ultra", False)}
+                               "Ultra": (True, True, True, True, "Ultra", False),
+                               # as the game's own file held them on 2026-12-29: Psycho is Ultra with its strongest
+                               # lighting; Overdrive (path tracing) turns the other ray tracing off
+                               "Psycho": (True, True, True, True, "Psycho", False),
+                               "Overdrive": (False, False, True, False, "Ultra", True)}
 # Frame generation follows the upscaler (FSR's read with the owner 2026-10-29, DLSS's from the owner's own file):
 # choosing FrameGeneration alone took DLSS's switch with FSR. XeSS's runs on Intel Arc only (presets.frame_gens_for).
 FRAME_GEN_OPTIONS = tuple(("/graphics/presets", n) for n in ("FrameGeneration", "DLSSFrameGen", "FSR3_FrameGeneration",
