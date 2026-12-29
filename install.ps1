@@ -145,7 +145,9 @@ function Install-DetailsBench {
     & $venv -m pip install --upgrade pip
     & $venv -m pip install -r (Join-Path $dir "requirements.txt")
     if ($LASTEXITCODE -ne 0) { Fail "installing the Python libraries failed (see above). Run this again to retry." }
-    & $venv -c "from PySide6 import __version__" 2>$null       # an update cut off, or Qt's own to 6.12.1, left it without this
+    # an update cut off, or Qt's own to 6.12.1, left it without PySide6/__init__.py. The check itself prints nothing: with
+    # "Stop" above, Windows PowerShell ends the script at a program's first error line, 2>$null or not (GEEKOM, 2026-12-29)
+    & $venv -c "import sys, importlib.util as u; s = u.find_spec('PySide6'); sys.exit(0 if s and s.origin else 3)"
     if ($LASTEXITCODE -ne 0) {
         Say "Some library files are missing: installing the libraries again"
         & $venv -m pip install --force-reinstall --no-deps -r (Join-Path $dir "requirements.txt")

@@ -1,6 +1,8 @@
 """install.sh: the one-command Linux install (owner, 2026-10-20). Read only: nothing is run."""
 
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve().parent.parent / "install.sh"
@@ -51,3 +53,12 @@ def test_shell_scripts_keep_lf_endings():
 
 def test_the_project_has_its_license():
     assert "GNU GENERAL PUBLIC LICENSE" in (SCRIPT.parent / "LICENSE").read_text(encoding="utf-8")[:200]
+
+
+def test_the_windows_installers_library_check_is_silent():
+    """An error line there ended install.ps1 before its repair (owner's GEEKOM, 2026-12-29)."""
+    text = (SCRIPT.parent / "install.ps1").read_text(encoding="utf-8")
+    code = re.search(r'& \$venv -c "(import sys, importlib[^"]+)"', text).group(1)
+    for name, exit_code in (("json", 0), ("no_such_module_here", 3)):
+        res = subprocess.run([sys.executable, "-c", code.replace("PySide6", name)], capture_output=True, timeout=60)
+        assert (res.returncode, res.stderr) == (exit_code, b"")
