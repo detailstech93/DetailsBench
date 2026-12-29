@@ -322,8 +322,10 @@ def _busy(export: Mapping, name: str, prefix: str, what: str) -> List[str]:
                         if k.startswith(prefix) and k.endswith("_avg") and k != prefix + "avg"
                         and isinstance(v.get("value"), (int, float))), key=lambda p: -p[1])[:3]
         which = ", ".join(f"{n} {v:.0f}%" for n, v in named)
+        others = sorted(v for other, v, _ in runs if other is not r)
+        low, high = (f"{others[0]:.0f}", f"{others[-1]:.0f}") if others else ("", "")
         out.append(f"run {r.get('run_index')}: {what}{share:.0f}%" + (f" ({which})" if which else "")
-                   + (f", the other runs {said:.0f}%" if said is not None else
+                   + (f", the other runs {low if low == high else low + '-' + high}%" if others else
                       f", {rest:.0f}% at rest" if rest is not None else ""))
     return out
 

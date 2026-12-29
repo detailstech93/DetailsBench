@@ -41,10 +41,17 @@ def _export():
 
 def test_a_busy_run_is_named_with_its_programs_and_a_warmup_is_not():
     from app.report_set import busy_runs, test_outcome
-    assert busy_runs(_export(), "frames_bl3") == ["run 2: 14% (chrome.exe 9%, x.exe 2%), the other runs 8%"]
+    assert busy_runs(_export(), "frames_bl3") == ["run 2: 14% (chrome.exe 9%, x.exe 2%), the other runs 1%"]
     assert test_outcome(_export(), "frames_bl3")["busy"] == busy_runs(_export(), "frames_bl3")
     clean = dict(_export(), runs=_export()["runs"][:2])
     assert busy_runs(clean, "frames_bl3") == []
+
+
+def test_the_other_runs_are_the_others_not_this_one():
+    """2026-12-29, Windows updating itself during a memory test: a run at 19% said "the other runs 19%"."""
+    from app.report_set import busy_runs
+    export = dict(_export(), runs=[_run(1, 19.0), _run(2, 24.9), _run(3, 8.7)])
+    assert busy_runs(export, "frames_bl3") == ["run 1: 19%, the other runs 9-25%", "run 2: 25%, the other runs 9-19%"]
 
 
 def test_the_report_says_run_again_at_the_top():
