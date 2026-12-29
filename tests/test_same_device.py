@@ -120,9 +120,9 @@ def test_a_record_taken_back_parts_them_again(lib):
     lib.add(hw(NEW, NO_NAME))
     same_device.join(lib.path, hw(NEW, NO_NAME), same_device.alike(hw(NEW, NO_NAME), lib.index)[0])
     assert len(lib.devices()) == 1
-    for key in (f"system:cwl:cwl:{NEW}", f"unit:{NEW}"):
-        store.write_same(lib.path, key, "", NEW)
-    assert len(lib.devices()) == 2
+    same_device.take_back(lib.path, hw(NEW, NO_NAME), lib.index.same())
+    assert len(lib.devices()) == 2 and not any(lib.index.same().values())
+    assert [d["unit"] for d in same_device.alike(hw(NEW, NO_NAME), lib.index)] == [OLD]     # asked again
 
 
 @pytest.fixture
@@ -179,6 +179,35 @@ def test_two_like_it_none_chosen_and_a_library_gone_says_so(window, lib):
     assert window.status_label.text().startswith("Not saved") and not window.refreshed
 
 
+@pytest.mark.parametrize("button, said", [("yes", "Yes"), ("no", "No")])
+def test_an_answer_pressed_by_mistake_is_given_again(window, lib, button, said):
+    from app.ui import same_device_box
+    lib.add(hw(NEW, NO_NAME))
+    assert same_device_box.answer(window) == ""                         # nothing to take back: no row in Advanced
+    getattr(opened(window), button).click()
+    assert same_device_box.answer(window).startswith(said + ":")
+    assert len(lib.devices()) == (1 if button == "yes" else 2)
+    now = lambda fn: fn()
+    window.busy, window._same_device_box = True, None
+    same_device_box.again(window, start=now)
+    assert same_device_box.answer(window) and window._same_device_box is None       # not during a test
+    window.busy = False
+    same_device_box.again(window, start=now)
+    assert same_device_box.answer(window) == "" and len(lib.devices()) == 2
+    box = window._same_device_box
+    assert box.isVisible()
+    (box.no if button == "yes" else box.yes).click()                    # the right one this time
+    assert len(lib.devices()) == (2 if button == "yes" else 1)
+
+
+def test_an_answer_stays_when_the_library_cannot_be_reached(window, lib):
+    from app.ui import same_device_box
+    opened(window).yes.click()
+    lib.path.rename(lib.root / "away")
+    same_device_box.again(window, start=lambda fn: fn())
+    assert window.status_label.text().startswith("Not changed") and same_device_box.answer(window)
+
+
 def test_one_question_after_the_other(window):
     from PySide6.QtWidgets import QDialog
     window._new_pc_box = other = QDialog(window)
@@ -202,3 +231,24 @@ def test_a_library_folder_just_chosen_is_looked_at_and_a_plain_refresh_is_not(qa
     tab.choose_folder()
     tab.send()
     assert asked == [main]
+
+
+def test_advanced_shows_the_answer_only_when_there_is_one(qapp, tmp_path, monkeypatch):     # noqa: F811
+    from unittest.mock import patch
+    from app.database import Database
+    from app.ui import same_device_box
+    from app.ui.main_window import MainWindow
+    with patch.object(MainWindow, "start_scan", lambda self: None):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {})
+    page, said, pressed = w.advanced_page, [""], []
+    monkeypatch.setattr(same_device_box, "answer", lambda window: said[0])
+    monkeypatch.setattr(same_device_box, "again", pressed.append)
+    page.fill()
+    assert all(x.isHidden() for x in page.same_row) and not page.values["Devices"].isHidden()
+    said[0] = "No: another"
+    page.fill()
+    assert not any(x.isHidden() for x in page.same_row) and page.values["Same device"].text() == "No: another"
+    page.same_row[-1].setEnabled(True)
+    page.same_row[-1].click()
+    assert pressed == [w]
+    w.close()

@@ -289,6 +289,10 @@ def game_settings_issue(name: str, before: Optional[Mapping], now: Optional[Mapp
                            "scores may come from different settings."}
     differ = [f"{k} {_show(a[k])} -> {_show(b[k])}" for k in sorted(set(a) & set(b)) if a[k] != b[k]]
     one_side = sorted(set(a) ^ set(b))
+    # far heavier than the other levels: beside a session whose level was not kept it said "faster" or "slower" of two
+    # different things (owner 2026-12-29: Psycho against a session of 11 November, drawn with Ultra)
+    if "ray_tracing" in one_side and (level := a.get("ray_tracing", b.get("ray_tracing"))) in ("Psycho", "Overdrive"):
+        differ.append(f"ray_tracing {level}, its level not recorded in the other session")
     seconds = _capture_seconds(before), _capture_seconds(now)
     if seconds[0] is not None and seconds[1] is not None and seconds[0] != seconds[1]:
         differ.append(f"measured time {seconds[0]} s -> {seconds[1]} s")

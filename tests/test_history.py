@@ -183,6 +183,11 @@ def test_game_scores_are_compared_only_with_the_same_settings():
     partly = game_settings_issue("game_x", forced, game({"preset": "High", "dlss_mode": "Quality"},
                                                         {"preset": "Ultra"}))
     assert partly["level"] == "warn" and partly["message"] == "Known for one run only: ray_tracing."
+    # owner 2026-12-29: Psycho said "0.6% faster" of a session whose level was not kept (it was Ultra)
+    unknown = game({"preset": "High", "dlss_mode": "Quality"})
+    for level, how in (("Psycho", "block"), ("Overdrive", "block"), ("Ultra", "warn")):
+        now = game(dict(base, ray_tracing=level))
+        assert [game_settings_issue("game_x", *pair)["level"] for pair in ((unknown, now), (now, unknown))] == [how, how]
     declared = {"run_settings": {"steam_app_id": "1", "game_settings": {"declared": {"preset": "High"}}}}
     assert effective_game_settings(declared) == {"preset": "High"}
     assert game_settings_issue("cyberpunk2077_builtin_benchmark", {}, forced)["code"] == "game_settings_unknown"

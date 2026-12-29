@@ -52,6 +52,14 @@ def alike(hw: Mapping, index: LibraryIndex, other: List[str] = ()) -> List[dict]
     return sorted(found.values(), key=lambda r: r["last"], reverse=True)
 
 
+def take_back(library: Path, hw: Mapping, same: Mapping) -> None:
+    """The owner answers again (from Advanced): what join() wrote no longer counts. The unit's record last, as there."""
+    unit = hw["unit_id"]
+    for key in (one_build((system_part(hw) or {}).get("part_key")), f"{SAME_UNIT}{unit}"):
+        if key and same.get(key):
+            store.write_same(library, key, "", unit)
+
+
 def join(library: Path, hw: Mapping, device: Mapping) -> None:
     """The owner said yes. The unit's record last: until it is there the question comes again."""
     unit, key = hw["unit_id"], one_build(system_part(hw)["part_key"])

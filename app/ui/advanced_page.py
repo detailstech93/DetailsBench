@@ -94,13 +94,15 @@ class AdvancedPage(QScrollArea):
                 ("Check the library", lambda: library.send(every=True), "Check now"),
                 ("PCs that sign", self.approve_pcs, "Approve..."),
                 ("Deleted results", self.open_library, "Show and restore..."),
-                ("Devices", self.open_library, "Name..."))
+                ("Devices", self.open_library, "Name..."),
+                ("Same device", self.answer_again, "Answer again..."))      # last: hidden until it was answered
         self.buttons = {}
         for n, (name, slot, action) in enumerate(rows):
             if n:
                 line = look.mark(QFrame(), "line")
                 grid.addWidget(line, 2 * n - 1, 0, 1, 3)
-            grid.addWidget(look.mark(QLabel(name), "sub"), 2 * n, 0)
+            label = look.mark(QLabel(name), "sub")
+            grid.addWidget(label, 2 * n, 0)
             value = QLabel("")
             value.setStyleSheet("font-weight: bold;")
             grid.addWidget(value, 2 * n, 1)
@@ -112,6 +114,7 @@ class AdvancedPage(QScrollArea):
                 grid.addWidget(b, 2 * n, 2, Qt.AlignRight)
             else:
                 grid.addWidget(action, 2 * n, 2, Qt.AlignRight)
+        self.same_row = (line, label, value, b)
         box.addLayout(grid)
         library.status.setProperty("look", "sub")
         box.addWidget(library.status)          # what the last send or add did
@@ -240,7 +243,12 @@ class AdvancedPage(QScrollArea):
         self.buttons["PCs that sign"].setEnabled(bool(waits))
         self.values["Deleted results"].setText("Hidden, never erased")
         self.values["Devices"].setText("Give a device a name")
-        for name in ("Waiting on this PC", "Earlier sessions", "Check the library"):
+        from app.ui import same_device_box
+        said = same_device_box.answer(self.window_)
+        self.values["Same device"].setText(said)
+        for widget in self.same_row:
+            widget.setVisible(bool(said))
+        for name in ("Waiting on this PC", "Earlier sessions", "Check the library", "Same device"):
             self.buttons[name].setEnabled(folder is not None)
         self._fill_opencl(data)
         from app import notify
@@ -277,6 +285,11 @@ class AdvancedPage(QScrollArea):
         from app.library import signing
         data = Path(self.library.data_dir())
         return signing.waiting(getattr(self.library, "all_results", []), signing.own_code(data), signing.known(data))
+
+    def answer_again(self):
+        """After "Yes, the same" or "Another device" pressed by mistake: the question comes again."""
+        from app.ui import same_device_box
+        same_device_box.again(self.window_)
 
     def approve_pcs(self):
         """One window for all the PCs that sign and were not approved here yet."""
