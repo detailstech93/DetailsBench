@@ -192,7 +192,7 @@ class AutomationRunner:
                  keep_awake: Optional[Callable] = None, cool: Optional[Callable] = None,
                  ask_long: Optional[Callable[[str], bool]] = None, on_test_over: Optional[Callable] = None):
         self.db = db
-        self.on_test_over = on_test_over    # (name, its records, last=nothing follows): between two tests
+        self.on_test_over = on_test_over    # (name, its records, last=, session=): between two tests
         self._told: set = set()
         self.ask_long = ask_long            # a single test whose first run was long: go on? (text) -> bool
         self.cool = cool                    # conditions.cool_down: before each test's first run (trust fix 3b)
@@ -561,7 +561,8 @@ class AutomationRunner:
                 continue
             self._told.add(wid)
             name = next((i.workload.display_name for i in self.plan if i.workload.id == wid), wid)
-            self.on_test_over(name, [r for r in summary.records if r.workload_id == wid], last=not rest)
+            self.on_test_over(name, [r for r in summary.records if r.workload_id == wid], last=not rest,
+                              session=(self.db, self.session_id))
 
     def _run_loop(self, summary, schedule, stamp, retried, extra, position) -> RunSummary:
         while True:

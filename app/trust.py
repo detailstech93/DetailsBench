@@ -22,6 +22,7 @@ from typing import List, Mapping
 TRUSTED, CARE, AGAIN, NONE = "trusted", "care", "again", "none"
 HEAT_SHARE = 0.05          # share of a run at the heat limit: slowed by heat (app/report.py HEAT_SHARE, 5 %)
 MOST_REASONS = 3
+WORD = {TRUSTED: "Trusted", CARE: "Use with care", AGAIN: "Run again"}
 TYPED = "Typed by you"      # beside the verdict: where the numbers come from, not how good they are
 TWICE = "typed twice"       # in a run's note: its scores were typed twice and agreed
 # tests built to run once (fixed_counts (0, 1)): Cinebench averages its own passes over its ~10 min (owner 2026-10-19)
@@ -256,7 +257,7 @@ def verdict(export: Mapping, name: str) -> dict:
     level = AGAIN if busy else CARE if reasons else TRUSTED
     shown = reasons[:MOST_REASONS] + ([f"and {len(reasons) - MOST_REASONS} more"]
                                       if len(reasons) > MOST_REASONS else [])
-    head = {TRUSTED: "Trusted", CARE: "Use with care", AGAIN: "Run again"}[level]
+    head = WORD[level]
     return {"level": level, "text": head + (": " + "; ".join(shown) if shown else ""), "reasons": reasons}
 
 

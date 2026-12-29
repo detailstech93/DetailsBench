@@ -3,8 +3,8 @@ nobody looked; vault "Plan - phone notifications"). Off until the owner turns it
 
 Two ways: Home Assistant's companion app (POST /api/services/notify/mobile_app_<phone>, with the address and token of
 the smart plug's window) or ntfy (JSON to the server's root). A note carries the device's name, the test's name, its
-score or the reason, nothing else. Notes leave between two tests, never while one measures, and a note that cannot be
-sent never stops a run. After the owner's own Stop or Skip nothing is sent."""
+score with the report's trust word, or the reason, nothing else. Notes leave between two tests, never while one
+measures, and a note that cannot be sent never stops a run. After the owner's own Stop or Skip nothing is sent."""
 
 import json
 import logging
@@ -128,6 +128,19 @@ def _reason(text) -> str:
     return text if len(text) <= MAX_REASON else text[:MAX_REASON - 1].rstrip() + "…"
 
 
+def _word(session, test_id: str) -> str:
+    """The word at the top of the test's report (owner 2026-12-29): Trusted, Use with care or Run again. "" unknown."""
+    try:
+        from app import trust
+        from app.export import build_session_export
+        db, session_id = session
+        row = next(s for s in db.search_sessions(include_test=True) if s["id"] == session_id)
+        return trust.WORD.get(trust.verdict(build_session_export(db, session_id, listed=row), test_id)["level"], "")
+    except Exception:                       # the note goes without the word
+        logger.exception("Phone note: no trust word")
+        return ""
+
+
 def outcome(name: str, records) -> dict:
     """{"name", "kind": ok, failed or skipped, "text", "tell": worth a note of its own when only problems are sent}."""
     from app.automation.runner import DROPPED_BY_USER, GPU_NOT_RUN, SKIPPED_BY_USER, gpu_hung
@@ -148,7 +161,7 @@ def outcome(name: str, records) -> dict:
         lost = ({r.run_index for r in bad if not r.is_warmup} - {r.run_index for r in good})
         if lost:
             text += f" ({len(lost)} of {len(lost | {r.run_index for r in good})} runs failed: {_reason(bad[-1].result.error)})"
-        return {"name": name, "kind": "ok", "text": text, "tell": bool(lost)}
+        return {"name": name, "kind": "ok", "text": text, "tell": bool(lost), "scored": True}
     last = (bad or list(records))[-1].result
     error = str(last.error or "")
     if last.status == "skipped":
@@ -185,11 +198,16 @@ def _over(result: dict, last: bool) -> None:
         flush()
 
 
-def one_over(name: str, records, last: bool = False) -> None:
-    """A test ended (the runner's thread, before the next test starts). `last`: nothing follows it in its plan."""
+def one_over(name: str, records, last: bool = False, session=None) -> None:
+    """A test ended (the runner's thread, before the next test starts). `last`: nothing follows it in its plan.
+    session: (database, session id), for the trust word."""
     try:
         if records:
-            _over(outcome(name, records), last)
+            result = outcome(name, records)
+            if result.pop("scored", False) and session and missing(settings()) is None:
+                word = _word(session, records[0].workload_id)
+                result["text"] += f" · {word}" if word else ""
+            _over(result, last)
     except Exception:                       # a note is never worth a failed run
         logger.exception("Phone note")
 

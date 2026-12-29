@@ -1473,7 +1473,8 @@ class FrameCapturePanel(QGroupBox):
         stopped = event is not None and event.is_set()
         if game and not stopped:                # a Stop or Skip is the owner's own: no note
             if isinstance(summary, RunSummary) and summary.records:
-                notify.one_over(self.worker.spec.game_name, summary.records, last=True)
+                notify.one_over(self.worker.spec.game_name, summary.records, last=True,
+                                session=(self.db, self.last_session_id))
             else:
                 notify.failed(self.worker.spec.game_name, getattr(self.worker, "capture_message", "") or summary)
         if self.on_game_finished is not None and game:

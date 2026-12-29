@@ -104,12 +104,29 @@ def test_every_test_with_its_score_and_one_note_for_a_run_of_one(sent, tmp_path)
     turn_on(every=True)
     run(tmp_path, Tool("a", [ok(14768.4), ok(14768.0)]), Tool("b", [ok(30.56), ok(30.56)]), runs=2)
     notify.run_over()
-    assert texts(sent) == [("DetailsBench: test done", "a: 14,768 MIPS"),
-                           ("DetailsBench: run ended", "2 OK\nb: 30.56 MIPS")]
+    assert texts(sent) == [("DetailsBench: test done", "a: 14,768 MIPS · Use with care"),
+                           ("DetailsBench: run ended", "2 OK\nb: 30.56 MIPS · Use with care")]
     sent.clear()
     run(tmp_path, Tool("a", [bad("timeout", "timed_out")]))
     notify.run_over()
     assert texts(sent) == [("DetailsBench: run ended", "a: failed: timeout")]
+
+
+def test_the_note_carries_the_word_at_the_top_of_the_report(sent, tmp_path):
+    """Owner 2026-12-29: the word only, no reasons."""
+    turn_on(every=True)
+    run(tmp_path, Tool("a", [ok(100.0), ok(100.2), ok(100.1)]), Tool("b", [ok(100.0), ok(140.0), ok(70.0)]), runs=3)
+    assert texts(sent) == [("DetailsBench: test done", "a: 100.1 MIPS · Trusted")]
+    notify.run_over()
+    assert texts(sent)[1][1] == "2 OK\nb: 103.3 MIPS · Use with care"
+
+
+def test_a_note_leaves_without_the_word_when_it_cannot_be_read(sent):
+    turn_on()
+    r = types.SimpleNamespace(is_warmup=False, run_index=1, workload_id="a", result=ok(5.0))
+    notify.one_over("a", [r], last=True, session=(None, 1))
+    notify.run_over()
+    assert texts(sent) == [("DetailsBench: run ended", "a: 5 MIPS")]
 
 
 def test_a_try_that_worked_the_second_time_is_no_problem(sent, tmp_path):
@@ -239,7 +256,7 @@ def test_a_plan_started_from_advanced_ends_with_a_note(qapp, sent, tmp_path):
     p.worker = AutomationWorker(db, p.last_session_id, [PlanItem(Tool("a", [ok(2.0)]), 1, 0)], tmp_path / "o", 0, False)
     p.worker.finished_plan.connect(p._on_finished)
     p.worker.run()
-    assert texts(sent) == [("DetailsBench: run ended", "a: 2 MIPS")]
+    assert texts(sent) == [("DetailsBench: run ended", "a: 2 MIPS · Use with care")]
 
 
 def test_a_typed_test_asks_for_its_scores_and_links_no_empty_report(sent, monkeypatch):
