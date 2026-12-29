@@ -150,10 +150,10 @@ def test_an_error_half_way_puts_the_old_files_back(tmp_path, monkeypatch):
     root = _files(tmp_path / "copy", OLD, "0.1.0")
     before, real = _content(root), zip_copy.shutil.copyfile
 
-    def copy(source, target):
-        if Path(source).name == "build_info.json":
+    def copy(source, target, **kw):         # Linux copies whole folders through it too: only the move itself fails
+        if Path(target).name == "build_info.json.new":
             raise PermissionError("in use")
-        return real(source, target)
+        return real(source, target, **kw)
     monkeypatch.setattr(zip_copy.shutil, "copyfile", copy)
     out = _update(root, _zip())
     assert not out.ok and "the old ones are back" in out.message and _content(root) == before
