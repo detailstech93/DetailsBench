@@ -908,6 +908,7 @@ class TestsPage(QWidget):
                 self.set_checked(e.id, True)
 
     def update_run_button(self):
+        from app.ui.run_tests import game_of
         n = len(self.selected())
         k = len(self.selected_to_install())
         self.install_btn.setEnabled(k > 0 and not self.blocked())
@@ -920,11 +921,14 @@ class TestsPage(QWidget):
         every = len([e for e in self.section_entries()
                      if not e.waits_for_typed_score() and (e.can_run() or self.can_install(e))])
         kind = ("game" if self.section == "games" else "test") + ("" if every == 1 else "s")
-        self.run_btn.setText(f"Run selected ({n})..." if n else f"Run all {every} {kind}...")
+        lists = self.game_box.sets() if self.section == "games" and hasattr(self.game_box, "sets") else {}
+        plays = {e.id: max(1, len(lists.get((game_of(e) or ("",))[0], ()))) for e in self.selected()}
+        count = f"{n} game{'' if n == 1 else 's'} · {sum(plays.values())} settings" if sum(plays.values()) > n else str(n)
+        self.run_btn.setText(f"Run selected ({count})..." if n else f"Run all {every} {kind}...")
         self.hint.setVisible(not n and self.section != "games")
         if self.section == "games":
             chosen = self.selected() or [e for e in self.section_entries() if e.can_run()]
-            minutes = sum(e.expected_minutes or 0 for e in chosen)
+            minutes = sum((e.expected_minutes or 0) * plays.get(e.id, 1) for e in chosen)
             self.games_info.setText(f"<b>{len(chosen)} games</b>&nbsp;&nbsp;"
                                     + (f"<b>about {round(minutes)} min</b>&nbsp;&nbsp;" if minutes else "")
                                     + '<span style="color:#9BA1A9">rest check before · one summary at the end'

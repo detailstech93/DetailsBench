@@ -1582,6 +1582,8 @@ def test_a_game_card_keeps_several_settings_for_the_line(qapp):
     assert card.add_set.isEnabled()
     card.add_set.click()
     assert [p.quality for p in box.sets()["1091500"]] == ["ultra", "low"]
+    page.set_checked("steam_1091500")                       # owner 2026-12-29: "(1)" looked like one run
+    assert page.run_btn.text() == "Run selected (1 game · 2 settings)..."
     quality.setCurrentIndex(quality.findData("high"))       # not added: only the list runs
     profile = SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0)
     window = QWidget()
@@ -1593,6 +1595,7 @@ def test_a_game_card_keeps_several_settings_for_the_line(qapp):
     assert "2 tests" in said and "· Ultra)" in said and "· Low)" in said and "· High)" not in said
     card._drop_set(card.sets[0])
     assert [p.quality for p in box.sets()["1091500"]] == ["low"]
+    assert page.run_btn.text() == "Run selected (1)..."
     for w in (dialog, window, page):
         w.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)

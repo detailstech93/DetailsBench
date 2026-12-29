@@ -1163,7 +1163,8 @@ def _game_header(t: _Test) -> str:
     # a setting without a value ("not read", "not in the game's file") stays in the settings table, out of the title
     from app.library.games import NOT_READ
     s = {k: v for k, v in _game_settings_list(t) if not v.startswith(NOT_READ)}
-    rt = s.get("Ray tracing")
+    # its level: with path tracing the game itself says "Ray tracing: Off"
+    rt = settings_parts(t)["ray_tracing"] or s.get("Ray tracing")
     pick = [s.get("Resolution", "").replace("x", "×"), s.get("Quality preset") or s.get("Preset"),
             f"Ray tracing {rt}" if rt and rt not in ("0", "Off") else "",
             f"DLSS {s['DLSS']}" if s.get("DLSS") else (f"Upscaler {s['Upscaler']}" if s.get("Upscaler") else ""),

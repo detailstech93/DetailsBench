@@ -222,3 +222,19 @@ def test_the_written_report_shows_the_scene_of_a_game_without_a_benchmark(tmp_pa
     assert "one scene, not the whole game" in page and "Measured in a still scene" in page
     assert "background-image:url(data:image/png;base64," in page
     assert 'class="sub game"' not in page and "<td>not read (" in page      # in the table, not under the title
+
+
+def test_the_title_says_the_ray_tracing_level():
+    """Cyberpunk with path tracing says "Ray tracing: Off" itself: the title said nothing of it (2026-12-29)."""
+    from app.test_report import render_test_report
+    for level, own in (("Overdrive", "Ray tracing: Off, Path tracing: On"), ("Psycho", "Ray tracing: On, Path tracing: Off"),
+                       ("Off", "Ray tracing: Off, Path tracing: Off")):
+        run = {"benchmark_name": "cyberpunk2077_benchmark", "benchmark_type": "game", "status": "completed", "score": 50.0,
+               "unit": "FPS", "run_index": 1, "is_warmup": False, "is_test": False, "metrics": {},
+               "note": f"Settings used: Resolution: 1920x1080, Preset: Custom, Upscaler: Off, Frame generation: Off, {own}, "
+                       f"Game version: 2.51; Forced: resolution 1920x1080, upscaler Off, ray_tracing {level}, preset Ultra"}
+        page = render_test_report({
+            "session": {"id": 1, "name": "s"}, "runs": [run], "summaries": {}, "metric_summaries": {}, "manifest": {
+                "benchmarks": [{"name": run["benchmark_name"], "display_name": "Cyberpunk 2077 built-in benchmark"}]}})
+        title = page.split('class="sub game">')[1].split("</p>")[0]
+        assert (f"Ray tracing {level}" in title) if level != "Off" else ("Ray tracing" not in title)
