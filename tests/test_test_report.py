@@ -56,6 +56,18 @@ def test_one_test_that_is_not_a_game_or_stress_gets_the_new_report():
     assert "Why this result" in export_to_html(_ycruncher())
 
 
+def test_a_score_a_run_did_not_give_is_said():
+    """ASUS TUF A15, 2026-12-30: DiskSpd's run 1 had no 4K read; the report showed runs 2 to 5 only."""
+    runs = [_run(i, 2800.0, kind="storage", name="diskspd", unit="MiB/s") for i in (1, 2, 3)]
+    for r in runs:
+        r["metrics"]["seq1m_q8t1_write_mib_s"] = {"value": 1500.0, "unit": "MiB/s"}
+        if r["run_index"] != 1:
+            r["metrics"]["rnd4k_q32t1_read_iops"] = {"value": 100000.0, "unit": "IOPS"}
+    page = export_to_html(_export(runs, kind="storage", name="diskspd", mean=2800.0))
+    assert "4K read&#58; no result in run 1. Its average is of 2 of 3 runs." in page.replace(": no", "&#58; no")
+    assert page.count("no result in run") == 1
+
+
 def test_faster_is_by_speed_for_times_and_scores():
     assert round(faster_percent(19.33, 20.16, lower=True), 1) == 4.3       # a shorter time: 4.3% faster
     assert round(faster_percent(20.16, 19.33, lower=True), 1) == -4.1

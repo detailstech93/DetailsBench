@@ -450,6 +450,12 @@ def _details(t: _Test) -> List[str]:
             lines.append(power(t.export, t.name)["text"] + ".")
         elif said in DETAIL:
             lines.append(DETAIL[said])
+    # ASUS TUF A15, 2026-12-30: DiskSpd gave no 4K read in run 1, and the average was of 4 runs without a word
+    for s in t.scores:
+        got = {id(r) for r, _ in s["values"]}
+        gone = [r.get("run_index") for r in t.done if id(r) not in got]
+        if gone:
+            lines.append(f"{s['label']}: no result in {_runs_text(gone).lower()}. Its average is of {len(got)} of {len(t.done)} runs.")
     return lines
 
 
