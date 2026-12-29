@@ -138,9 +138,9 @@ sys.exit(0 if glibc >= (2, 39) and sys.version_info >= (3, 12) else 1)'; then
         fi
     elif ! python3 -c "$new_enough"; then
         # python-build-standalone (the builds uv uses): needs only glibc 2.17; the version is renewed with the libraries
-        local py=3.11.18 build=20261211 sum=""
+        local py=3.11.18 build=20261215 sum=""
         case "$(uname -m)" in
-            x86_64) sum=b1b490d2bd4345cf064f50dbaca19ada9a98b226beb8f3c2a17d39196c1e080a ;;
+            x86_64) sum=5f30d27b1b62ad31d6a229d8da25a8d331fecde5ee64f8aef0ed53be0dadd0a3 ;;
             *) fail "Python 3.11 or newer is needed; this one is $(python3 -V 2>&1)." ;;
         esac
         python="$dir/.python/$py-$build/python/bin/python3.11"
