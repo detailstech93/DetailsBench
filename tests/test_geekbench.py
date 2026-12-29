@@ -105,6 +105,19 @@ def test_gpu_list_and_the_biggest_gpu_is_picked():
     assert gb.pick_device([], "x") is None
 
 
+def test_never_the_smaller_card_when_the_big_one_is_not_listed():
+    """ASUS TUF A15, 2026-12-29: Geekbench 7's Vulkan test ran on the built-in AMD graphics beside an RTX 3050 Ti."""
+    amd, rtx = "AMD Radeon(TM) Graphics", "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+    assert gb.pick_device([(0, 0, amd)], rtx, [amd]) is None
+    assert gb.pick_device([(0, 0, amd), (0, 1, rtx)], rtx, [amd]) == (0, 1, rtx)
+    assert gb.pick_device([(0, 0, amd), (1, 0, "gfx1100")], "AMD Radeon RX 7900 XT", [amd]) == (1, 0, "gfx1100")
+    assert gb.pick_device([(0, 0, "gfx1035")], amd) == (0, 0, "gfx1035")       # one card, another name for it
+    wl = gb.GeekbenchWorkload("geekbench7_gpu_vulkan", exe="gb.exe", gpu_name=lambda: rtx, smaller=lambda: [amd])
+    wl._listed = lambda: [(0, 0, amd)]
+    device, why = wl._device()
+    assert device is None and why == f"Geekbench lists only {amd} for Vulkan, not {rtx}: not run on another card"
+
+
 def test_gpu_list_of_geekbench_6_4_without_a_table():
     # Geekbench 6.4.0's own output on the owner's Olares One, 2026-12-26
     apis = gb.parse_gpu_list("Geekbench 6.4.0 : https://www.geekbench.com/\n\nOpenCL\n"
@@ -139,7 +152,8 @@ def _workload(test_id, out_text, monkeypatch, listed=GPU_LIST, exit_code=0):
         assert command[1:] == ["--gpu-list"]
         return subprocess.CompletedProcess(command, 0, stdout=listed, stderr="")
     wl = gb.GeekbenchWorkload(test_id, exe=r"C:\GB\geekbench7.exe",
-                              gpu_name=lambda: "NVIDIA GeForce RTX 5090 Laptop GPU", runner=runner)
+                              gpu_name=lambda: "NVIDIA GeForce RTX 5090 Laptop GPU", runner=runner,
+                              smaller=lambda: ["Intel(R) Graphics"])
     wl._opencl_present = lambda: True       # never the host's own OpenCL drivers (GitHub's Linux has none)
     wl._opencl_plan = lambda: gb.opencl.Plan("system", "")       # nor the host's own graphics card
     wl._test_hung = lambda *a: None
