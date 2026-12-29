@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (QFrame, QGridLayout, QHBoxLayout, QLabel, QPushBu
                                QSizePolicy, QVBoxLayout, QWidget)
 
 from app.environment.profile import DETECTED, UNVERIFIED
+from app.telemetry import gpu_sleep
 from app.telemetry.sources import LHM_NO_CPU
 from app.ui import look
 
@@ -214,6 +215,9 @@ def missing_notes(result) -> Dict[str, str]:
         notes.update({"GPU temperature": "same chip as the CPU", "VRAM in use": "uses the RAM"})
         if "power" in pi:
             notes.update({"CPU power": WHOLE_CHIP, "GPU power": "in the CPU power"})
+    asleep = getattr(result, "left_out", {}).get("gpu0_power")      # a laptop's second graphics card, switched off
+    if asleep:
+        notes.update({label: asleep for label in ("GPU temperature", "GPU power", "VRAM in use")})
     return notes
 
 
@@ -222,7 +226,7 @@ def live_texts(reading: dict, missing: Optional[Dict[str, str]] = None) -> List[
     out = []
     for label, keys, unit, extra in LIVE:
         key = next((k for k in keys if k in reading), None)
-        if key is None:
+        if key is None or (missing or {}).get(label) == gpu_sleep.NOTE:     # then a value is another GPU's
             out.append((label, "—", (missing or {}).get(label, "not read on this PC")))
             continue
         value, read_unit = reading[key]

@@ -214,7 +214,7 @@ def _read_temperatures() -> dict:
                 out.update(source.read())
         except Exception:
             pass                    # a sensor that cannot be read is left out
-    return out
+    return {key: value for key, value in out.items() if value[0] is not None}       # None: a sleeping card's
 
 
 def _hot_parts(reading: dict) -> dict:

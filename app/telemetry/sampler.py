@@ -26,6 +26,7 @@ class TelemetryResult:
     errors: Dict[str, int] = field(default_factory=dict)                 # source name -> failed reads
     last_error: Dict[str, str] = field(default_factory=dict)
     available: Dict[str, str] = field(default_factory=dict)              # source name -> what it reads
+    left_out: Dict[str, str] = field(default_factory=dict)               # key -> why it has no value now
 
 
 def _finite(value) -> bool:
@@ -68,8 +69,12 @@ class TelemetrySampler:
         for src in self._active:
             try:
                 for key, (value, unit) in (src.read() or {}).items():
-                    if _finite(value):
+                    if value is None:               # said not to be known (a sleeping card): another's is not its
+                        reading.pop(key, None)
+                        self.result.left_out[key] = unit
+                    elif _finite(value):
                         reading[key] = (float(value), unit)
+                        self.result.left_out.pop(key, None)
             except Exception as e:
                 self.result.errors[src.name] = self.result.errors.get(src.name, 0) + 1
                 self.result.last_error[src.name] = str(e)

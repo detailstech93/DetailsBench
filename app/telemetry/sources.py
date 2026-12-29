@@ -36,6 +36,7 @@ from typing import Callable, Dict, Optional, Tuple
 from pathlib import Path
 from urllib.parse import urlparse
 
+from app.telemetry import gpu_sleep
 from app.telemetry.gpu_memory import GpuMemorySource
 from app.telemetry.lhm import parse_lhm_data, pick
 from app.telemetry.nvidia_smi import parse_query_output, query_args
@@ -58,8 +59,11 @@ def _nvidia_smi_path() -> Optional[str]:
 class NvidiaSmiSource:
     name = "nvidia-smi"
 
-    def __init__(self, executable: Optional[str] = None, runner: Callable = subprocess.run):
+    def __init__(self, executable: Optional[str] = None, runner: Callable = subprocess.run,
+                 sleeping: Optional[Callable[[], int]] = None):
         self.executable = executable if executable is not None else _nvidia_smi_path()
+        # a sleeping card is left asleep: nvidia-smi would wake it at each reading (app/telemetry/gpu_sleep.py)
+        self.sleeping = sleeping or (gpu_sleep.sleeping if runner is subprocess.run else lambda: 0)
         self.runner = runner
 
     def _query(self):
@@ -70,6 +74,9 @@ class NvidiaSmiSource:
     def available(self) -> Tuple[bool, str]:
         if not self.executable:
             return False, "nvidia-smi not found (no NVIDIA driver)"
+        asleep = self.sleeping()
+        if asleep:
+            return True, f"{asleep} NVIDIA GPU(s)"
         try:
             parsed = self._query()
         except Exception as e:
@@ -77,6 +84,9 @@ class NvidiaSmiSource:
         return (False, parsed.error) if parsed.error else (True, f"{len(parsed.gpus)} NVIDIA GPU(s)")
 
     def read(self) -> Reading:
+        asleep = self.sleeping()
+        if asleep:
+            return {key: value for n in range(asleep) for key, value in gpu_sleep.reading(n).items()}
         parsed = self._query()
         if parsed.error:
             raise RuntimeError(parsed.error)
@@ -622,7 +632,11 @@ class AmdGpuSource:
         for card in cards:
             device = f"{self.root}/{card}/device"
             try:
-                self.read_text(f"{device}/gpu_busy_percent")
+                # a sleeping card: older kernels wake it for a reading, newer ones refuse it (EPERM), and the
+                # processor's own graphics were then taken for the only one
+                if not (gpu_sleep.device_asleep(device, self.read_text)
+                        and int(self.read_text(f"{device}/vendor"), 16) == gpu_sleep.AMD):
+                    self.read_text(f"{device}/gpu_busy_percent")
                 self._busy_file[device] = True
             except OSError as e:
                 if e.errno != errno.EOPNOTSUPP:
@@ -632,7 +646,8 @@ class AmdGpuSource:
                 hw = sorted(n for n in self.listdir(f"{device}/hwmon") if n.startswith("hwmon"))
             except OSError:
                 hw = []
-            self._found.append((device, f"{device}/hwmon/{hw[0]}" if hw else None, self._apu(device)))
+            self._found.append((device, f"{device}/hwmon/{hw[0]}" if hw else None,
+                                not gpu_sleep.device_asleep(device, self.read_text) and self._apu(device)))
         # shortcut: one AMD GPU is read, a graphics card before an APU; read more when a report shows gpu1
         self._found.sort(key=lambda f: f[2])
         self._found = self._found[:1]
@@ -667,6 +682,9 @@ class AmdGpuSource:
     def read(self) -> Reading:
         out: Reading = {}
         for device, hwmon, apu in self._find():
+            if not apu and gpu_sleep.device_asleep(device, self.read_text):
+                out.update(gpu_sleep.reading())
+                continue
             load = self._number(f"{device}/gpu_busy_percent") if self._busy_file.get(device, True) else self._fdinfo_load(device)
             if load is not None:
                 out["gpu0_load"] = (load, "%")
@@ -776,6 +794,9 @@ class IntelGpuSource:
         if self._card is None:
             return out
         card, pdev = self._card
+        if not pdev.startswith("0000:00:") and gpu_sleep.device_asleep(f"{self.root}/{card}/device", self.read_text):
+            self._last = None
+            return gpu_sleep.reading()          # a graphics card, not the processor's own graphics
         for name in self.CLOCKS:
             try:
                 mhz = float(self.read_text(f"{self.root}/{card}/{name}").strip())
