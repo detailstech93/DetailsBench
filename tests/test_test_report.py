@@ -314,3 +314,21 @@ def test_graphics_that_work_in_the_ram_show_the_shared_memory_not_a_vram_of_zero
         assert own not in integrated and integrated.count(ram) == 1
     card = page(6.0, 0.4)
     assert own in card and ram not in card              # a card with memory of its own: as before
+
+
+def test_how_it_ran_says_the_runs_there_were():
+    """G2 Plus, 2026-12-29: Geekbench leaves the warm-up out, its report said "3 + 1 warm-up"."""
+    from app.test_report import render_test_report
+    planned = {"run_settings": {"repetitions": 3, "warmup_runs": 1}}
+    def said(runs, title="y-cruncher (Pi)", version="0.8.7"):
+        export = _export(runs)
+        export["manifest"].update(planned, benchmarks=[{"name": "ycruncher_pi_1b", "display_name": title,
+                                                        "version": version}])
+        return render_test_report(export)
+    three = [_run(i, 19.3) for i in (1, 2, 3)]
+    assert "3 + 0 warm-up" in said(three)
+    assert "3 + 1 warm-up" in said([_run(0, 19.5, warmup=True)] + three)
+    assert "4 + 0 warm-up" in said(three + [_run(4, 19.3)])                  # one was added by "Run again"
+    assert "3 + 0 warm-up" in said(three + [dict(_run(3, 19.3), id=99)])     # a second try is the same run
+    html = said(three, "Geekbench 7 (GPU, OpenCL)", "7")
+    assert "Geekbench 7 7" not in html and "y-cruncher 0.8.7" in said(three)

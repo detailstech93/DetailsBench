@@ -223,6 +223,8 @@ class _Test:
         manifest = export.get("manifest") or {}
         self.version = next((str(b.get("version")) for b in manifest.get("benchmarks") or []
                              if isinstance(b, Mapping) and b.get("name") == self.name and b.get("version")), "")
+        # "Geekbench 7", not "Geekbench 7 7"
+        self.program = self.title if self.title.endswith(f" {self.version}") else f"{self.title} {self.version}".strip()
         conditions = manifest.get("conditions") or {}
         self.items = [i for i in conditions.get("items") or [] if isinstance(i, Mapping)]
         self.env = {k: (v.get("value") if isinstance(v, Mapping) else v)
@@ -948,13 +950,13 @@ def _experts(t: _Test) -> str:
         rows.append(f'<tr><td>{label}</td><td class="n">{result}</td><td class="n">{_started(r)}</td>'
                     f'<td class="n">{esc(number(took, "s")) if _num(took) else "-"}</td></tr>')
     manifest = t.export.get("manifest") or {}
-    settings = manifest.get("run_settings") or {}
     app = t.export.get("app") or {}
     commit = str(app.get("git_commit") or "")[:7]
     how = [("Test", t.title + (f" ({t.detail})" if t.detail else "")),
-           ("Program", f"{t.title} {t.version}".strip()
+           ("Program", t.program
             + (" (typed in by you)" if any(r.get("is_manual") for r in t.done) else "")),
-           ("Runs", f"{settings.get('repetitions', len(t.measured))} + {settings.get('warmup_runs', len(t.warmups))} "
+           # what ran, not what was planned: Geekbench leaves the warm-up out, "Run again" adds runs
+           ("Runs", f"{len({r.get('run_index') for r in t.measured})} + {len([r for r in t.runs if r.get('is_warmup')])} "
                     f"warm-up · {'emulated' if t.name in _emulated(t.export) else 'native'}"),
            *_notes(t),
            ("App", f"DetailsBench {app.get('version') or '-'}" + (f" · {commit}" if commit else "")),
@@ -991,7 +993,7 @@ def _notes(t: _Test) -> list:
 
 
 def _footer(t: _Test) -> str:
-    bits = ["DetailsBench", f"{t.title} {t.version}".strip()]
+    bits = ["DetailsBench", t.program]
     if t.done:
         bits.append(f"average of {len(t.done)} run{'s' if len(t.done) > 1 else ''}"
                     + (f" after {len(t.warmups)} warm-up" if t.warmups else ""))
