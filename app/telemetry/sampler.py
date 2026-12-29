@@ -45,6 +45,8 @@ class TelemetrySampler:
 
     def start(self):
         for src in self.sources:
+            if self._stop.is_set():             # stopped while it was starting
+                break
             try:
                 ok, reason = src.available()
             except Exception as e:
@@ -56,8 +58,9 @@ class TelemetrySampler:
                 self.result.unavailable[src.name] = reason
         self._started = self.clock()
         if self._active:
-            self._thread = threading.Thread(target=self._loop, name="telemetry", daemon=True)
-            self._thread.start()
+            thread = threading.Thread(target=self._loop, name="telemetry", daemon=True)
+            thread.start()
+            self._thread = thread               # once it runs: stop() may come from another thread
         return self
 
     def sample_once(self):

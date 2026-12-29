@@ -1,6 +1,7 @@
 """This PC: the first screen. The PC's specs as cards; values come from the environment profile
 (detected / not certain / not available) and, until it is ready, from the quick system summary."""
 
+import threading
 from typing import Any, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import QTimer, Qt, Signal
@@ -275,8 +276,9 @@ class ThisPcPage(QWidget):
     choose_tests = Signal()
     runs_requested = Signal()
     report_requested = Signal()
+    live_started = Signal(object, str)          # the sampler, and why it could not start
 
-    def __init__(self, system_info: dict, parent=None, sampler_factory=None, busy=None):
+    def __init__(self, system_info: dict, parent=None, sampler_factory=None, busy=None, in_background=None):
         super().__init__(parent)
         self.system_info = system_info or {}
         self.profile: Optional[dict] = None
@@ -284,6 +286,12 @@ class ThisPcPage(QWidget):
         self.sampler_factory = sampler_factory
         self.busy = busy or (lambda: False)
         self.sampler = None
+        # its start asks each source once: 2 s for LibreHardwareMonitor when it is off, and the window stood still each
+        # time this screen opened (owner 2026-12-29)
+        self.starting = None
+        self.in_background = in_background or (lambda fn: threading.Thread(target=fn, name="live-start",
+                                                                           daemon=True).start())
+        self.live_started.connect(self._live_started)
         self.lhm = None
 
         from app.ui import look
@@ -492,9 +500,55 @@ class ThisPcPage(QWidget):
         self.stop_live()
 
     def stop_live(self):
-        if self.sampler is not None:
-            self.sampler.stop(timeout=0)        # its thread ends by itself after the read it is in
-            self.sampler = None
+        for sampler in (self.sampler, self.starting):
+            if sampler is not None:
+                sampler.stop(timeout=0)         # its thread ends by itself after the read it is in
+        self.sampler = self.starting = None
+
+    def start_live(self):
+        factory = self.sampler_factory
+        if factory is None:
+            from app.telemetry.sources import new_sampler as factory
+        try:
+            sampler = self.starting = factory(1.0)
+        except Exception as e:
+            self.live_note.setText(f"Not read: {e}")
+            return
+
+        def work():
+            why = ""
+            try:
+                sampler.start()
+            except Exception as e:
+                why = str(e) or type(e).__name__
+            try:
+                self.live_started.emit(sampler, why)
+            except RuntimeError:                # the window was closed meanwhile
+                sampler.stop(timeout=0)
+        self.in_background(work)
+
+    def _live_started(self, sampler, why: str):
+        if sampler is not self.starting:        # stopped meanwhile
+            sampler.stop(timeout=0)
+            return
+        self.starting = None
+        if why:
+            self.live_note.setText(f"Not read: {why}")
+            return
+        self.sampler = sampler
+        unavailable = getattr(sampler.result, "unavailable", {})
+        read = getattr(sampler.result, "available", {})
+        arm = WINDOWS_ARM in read
+        off = "LibreHardwareMonitor" in unavailable
+        no_cpu = not arm and LHM_NO_CPU in str(read.get("LibreHardwareMonitor", ""))
+        self.live_note.setText(("The drive temperature comes" if arm else
+                                "CPU temperature, clock and power and the drive temperature come") +
+                               " from LibreHardwareMonitor, which is not running: Check device starts it."
+                               if off else "LibreHardwareMonitor gives no CPU temperature, clock or power: its "
+                               "driver may be missing." if no_cpu else "")
+        self.sensors_btn.setVisible((off or no_cpu)
+                                    and not (self.lhm and (self.lhm.busy() or self.lhm.declined)))
+        self.power_btn.setVisible("root only" in str(unavailable.get("RAPL", "")))
 
     def tick(self):
         if self.busy():
@@ -503,28 +557,10 @@ class ThisPcPage(QWidget):
             self.sensors_btn.hide()
             self.power_btn.hide()
             return
+        if self.sampler is None and self.starting is None:
+            self.start_live()
         if self.sampler is None:
-            factory = self.sampler_factory
-            if factory is None:
-                from app.telemetry.sources import new_sampler as factory
-            try:
-                self.sampler = factory(1.0).start()
-            except Exception as e:
-                self.live_note.setText(f"Not read: {e}")
-                return
-            unavailable = getattr(self.sampler.result, "unavailable", {})
-            read = getattr(self.sampler.result, "available", {})
-            arm = WINDOWS_ARM in read
-            off = "LibreHardwareMonitor" in unavailable
-            no_cpu = not arm and LHM_NO_CPU in str(read.get("LibreHardwareMonitor", ""))
-            self.live_note.setText(("The drive temperature comes" if arm else
-                                    "CPU temperature, clock and power and the drive temperature come") +
-                                   " from LibreHardwareMonitor, which is not running: Check device starts it."
-                                   if off else "LibreHardwareMonitor gives no CPU temperature, clock or power: its "
-                                   "driver may be missing." if no_cpu else "")
-            self.sensors_btn.setVisible((off or no_cpu)
-                                        and not (self.lhm and (self.lhm.busy() or self.lhm.declined)))
-            self.power_btn.setVisible("root only" in str(unavailable.get("RAPL", "")))
+            return                              # still starting: the next second looks again
         samples = self.sampler.result.samples
         if samples:
             reading = samples[-1][1]

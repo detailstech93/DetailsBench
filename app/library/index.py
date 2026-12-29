@@ -388,6 +388,18 @@ class LibraryIndex:
                 pkg["pc"]["device"] = {**(pkg["pc"].get("device") or {}), "kind": "mini PC"}
         return out
 
+    def stamp(self) -> Optional[tuple]:
+        """The same as long as results() and names() would give the same: SQLite's own count of changes (bytes 24-27
+        of the file), and which PCs' signatures are this PC's or approved. None when it cannot be told."""
+        try:
+            with open(self.path, "rb") as f:
+                count = f.read(28)[24:]
+            st = self.path.stat()
+            return (str(self.path), st.st_mtime_ns, st.st_size, count, signing.own_code(self.path.parent),
+                    json.dumps(signing.known(self.path.parent), sort_keys=True))
+        except OSError:
+            return None
+
     def info(self) -> dict:
         with self._db() as db:
             return dict(db.execute("SELECT key, value FROM info"))

@@ -66,7 +66,15 @@ def pass_loops(one_pass, target: float, clock=time.perf_counter, start: int = 64
         n *= 8
 
 
+_found = ""         # the card's answer, kept until the app closes; a "no" is asked again
+
+
 def available() -> tuple:
+    """Asked for three tests each time the list of tests is made, in the window's thread: 0.2 s each, and it wakes a
+    laptop's sleeping graphics card (ASUS TUF A15, 2026-12-29: errors 0x887A0005 while the app opened)."""
+    global _found
+    if _found:
+        return True, _found
     try:
         import wgpu
     except ImportError as e:
@@ -82,7 +90,8 @@ def available() -> tuple:
     if adapter is None:
         return False, "no GPU for compute"
     info = adapter.info
-    return True, f"{info.get('device', 'GPU')} ({info.get('backend_type', '?')})"
+    _found = f"{info.get('device', 'GPU')} ({info.get('backend_type', '?')})"
+    return True, _found
 
 
 class GpuStress:

@@ -1087,7 +1087,7 @@ def test_this_pc_reads_live_every_second_but_never_while_tests_run(qapp):
 
     made, busy = [], [False]
     page = ThisPcPage({}, sampler_factory=lambda interval: made.append(Fake()) or made[-1],
-                      busy=lambda: busy[0])
+                      busy=lambda: busy[0], in_background=lambda work: work())
     page.tick()
     assert page.live_labels["CPU load"].text() == "5 %" and len(made[0].result.samples) == 1
     busy[0] = True

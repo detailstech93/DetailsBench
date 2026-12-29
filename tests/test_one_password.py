@@ -386,7 +386,8 @@ def test_this_pc_offers_read_power_only_where_root_alone_reads_it(qapp, monkeypa
 
         def stop(self, timeout=None):
             pass
-    page = ThisPcPage({}, sampler_factory=lambda interval: made.append(Sampler()) or made[-1], busy=lambda: busy[0])
+    page = ThisPcPage({}, sampler_factory=lambda interval: made.append(Sampler()) or made[-1], busy=lambda: busy[0],
+                      in_background=lambda work: work())
     monkeypatch.setattr(rapl_helper, "hold", lambda: answers.pop(0))
     page.tick()
     assert not page.power_btn.isHidden()

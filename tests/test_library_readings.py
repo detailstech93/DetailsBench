@@ -106,6 +106,9 @@ def test_screen_button_and_dialog(qapp, tmp_path):
 
         def info(self):
             return {}
+
+        def stamp(self):
+            return None
     shown = []
     tab = LibraryTab(lambda: tmp_path, save_as=lambda start: str(tmp_path / "r.html"))
     tab.show_dialog = shown.append

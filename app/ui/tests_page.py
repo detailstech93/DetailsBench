@@ -629,7 +629,7 @@ class TestsPage(QWidget):
             f = top.font(0)
             f.setBold(True)
             top.setFont(0, f)
-            self.tree.addTopLevelItem(top)
+            rows = []
             for e in members:
                 item = QTreeWidgetItem([name_text(e), state_text(e), mode_text(e),
                                         "yes" if e.verified else "not yet",
@@ -653,9 +653,11 @@ class TestsPage(QWidget):
                     place.fill(Qt.transparent)
                     item.plain = QIcon(place)       # no box to tick: the name still stands under the others'
                     item.setIcon(0, item.plain)
-                top.addChild(item)
+                rows.append((item, self._action_button(e)))
                 self.items[e.id] = item
-                button = self._action_button(e)
+            top.addChildren([item for item, _ in rows])
+            self.tree.addTopLevelItem(top)      # with all its rows: one by one, each measured the columns again
+            for item, button in rows:
                 if button is not None:
                     self.tree.setItemWidget(item, 5, button)
             top.setExpanded(True)
@@ -1184,12 +1186,14 @@ class TestsPage(QWidget):
             # idle power test measured it (G2 Plus, 2026-12-25: 12.5 W, 10.1 W in the rest check before it)
             if getattr(item, "drawn", None) != (mark, color, place):
                 item.drawn = (mark, color, place)
+                self.tree.blockSignals(True)        # a dot is no tick: the Run button was worked out again for each
                 item.setIcon(0, _dot(color, place) if color else _dot(None, place) if blinks else
                              getattr(item, "plain", QIcon()))
                 if isinstance(item, GameCard):
                     item.set_state(mark)
                 if mark:
                     item.setToolTip(0, (f"{place} in the run. " if place else "") + MARK_TEXT[mark])
+                self.tree.blockSignals(False)
             if blinks and first_blink is None:
                 first_blink = test_id
                 if test_id != self.scrolled_to:

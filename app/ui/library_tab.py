@@ -67,6 +67,7 @@ class LibraryTab(QWidget):
         self.results = []
         self.all_results = []
         self.names = {}
+        self._loaded = None             # the index as it was when its results were last read (LibraryIndex.stamp)
         self._fitted = False
         layout = QVBoxLayout(self)
         outer = layout
@@ -276,7 +277,8 @@ class LibraryTab(QWidget):
             line += (f"\nNot taken from the library ({len(trouble)}):\n" + "\n".join(trouble[:TROUBLE_LINES])
                      + (f"\nand {len(trouble) - TROUBLE_LINES} more, see the log" if len(trouble) > TROUBLE_LINES else ""))
         self.status.setText((text + "\n" if text else "") + line)
-        self.load()
+        if self._loaded is None or self._index().stamp() != self._loaded:
+            self.load()     # only when it changed: each click in Advanced read the whole library (owner 2026-12-29)
 
     def _save_auto(self, on: bool) -> None:
         from app.paths import save_setting
@@ -352,8 +354,12 @@ class LibraryTab(QWidget):
     def load(self) -> None:
         try:
             index = self._index()
-            self.all_results = index.results(include_deleted=True)
-            self.names = index.names()
+            stamp = index.stamp()               # before the reading: a change during it is read next time
+            if stamp is None or stamp != self._loaded:
+                self._loaded = None
+                self.all_results = index.results(include_deleted=True)
+                self.names = index.names()
+                self._loaded = stamp
         except Exception:
             logger.exception("Results library: index not read")
             self.all_results, self.names = [], {}

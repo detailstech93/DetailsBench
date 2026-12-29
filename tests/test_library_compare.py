@@ -125,6 +125,9 @@ def test_compare_screen_and_report(qapp, tmp_path):
 
         def info(self):
             return {}
+
+        def stamp(self):
+            return None
     opened = []
     tab = LibraryTab(lambda: tmp_path, save_as=lambda start: str(tmp_path / "c.html"), opener=opened.append)
     tab._index = lambda: Index()
@@ -275,6 +278,9 @@ def test_screen_drivers_ranking_and_filters(qapp, tmp_path):
 
         def info(self):
             return {}
+
+        def stamp(self):
+            return None
     tab = LibraryTab(lambda: tmp_path, save_as=lambda start: "", opener=lambda p: None)
     tab._index = lambda: Index()
     tab.refresh()
