@@ -1307,6 +1307,8 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
             line[:] = [w for w in line if w not in steps]
             _end_helper(window)
             window.line_sessions = None
+            line_progress.over(window, None, stopped=True)
+            line_progress.show(window)
             return False
         window.status_label.setText(f"{steps[0].name} first; then, each alone: "
                                     + ", ".join(w.name for w in steps[1:]) + ". Stopping one stops the rest.")
@@ -1327,6 +1329,8 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
             line[:] = [w for w in line if w not in rest]
             _end_helper(window)
             window.line_sessions = None
+            line_progress.over(window, None, stopped=True)
+            line_progress.show(window)
             return False
         window.status_label.setText(f"{steps[0].name} first; then, each alone: "
                                     + ", ".join(w.name for w in rest) + ". Stopping one stops the rest."
@@ -1578,6 +1582,7 @@ def line_next(window, stopped: bool = False, start=None):
     run ends the line: what you stop, the tests after it do not start."""
     line = getattr(window, "run_line", None)
     if not line:
+        line_progress.show(window)
         _end_helper(window)             # the line is over: the administrator helper of a games line ends
         line_summary(window)
         notify.run_over(stopped, _report_link(window))
@@ -1586,6 +1591,7 @@ def line_next(window, stopped: bool = False, start=None):
         _end_helper(window)
         names = ", ".join(w.name for w in line)
         line.clear()
+        line_progress.show(window)
         window.status_label.setText(f"{window.status_label.text()} Stopped: the tests in line were not started "
                                     f"({names}).".strip())
         line_summary(window)
@@ -1639,16 +1645,22 @@ def start_waiting(window, opener=open_report) -> bool:
     line = getattr(window, "run_line", [])
     while line and not running(window):
         w = line.pop(0)
+        frame = getattr(window, "frame_panel", None)
+        if frame is not None:
+            frame.user_stopped = False          # a Stop of an earlier game is not this one's
         started = begin(window, w.prepared, opener, after=lambda stopped: line_next(window, stopped))
-        if started and window.tests_page.busy:
+        stopped = getattr(frame, "user_stopped", False)     # asked first: the screen can still be busy with the last game
+        if started and window.tests_page.busy and not stopped:
             return True
-        if getattr(getattr(window, "frame_panel", None), "user_stopped", False):
+        if stopped:
+            line_progress.over(window, None, stopped=True)
             line_next(window, stopped=True)     # owner 2026-12-15: Stop in its rest check ends the line, not one game
             return False
         line_progress.over(window, None)
         window.status_label.setText(f"{w.name} (in line) did not start.")
         notify.failed(w.name, "it did not start")
     if not line and not running(window):
+        line_progress.show(window)
         _end_helper(window)
     if not running(window):
         notify.run_over(link=_report_link(window))

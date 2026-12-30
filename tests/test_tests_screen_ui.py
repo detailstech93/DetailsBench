@@ -438,6 +438,63 @@ def test_several_games_run_one_after_another_with_one_dialog(qapp, tmp_path, mon
         w.close()
 
 
+def test_stop_in_the_rest_check_leaves_no_row_of_the_line_on_the_cards(qapp, tmp_path, monkeypatch):
+    """Owner's laptop, 2026-12-30: Stop before the first game opened; the cards still said it ran and "In line"."""
+    import app.ui.run_tests as rt
+    from app.games.presets import GamePreset
+    from app.ui import line_progress as lp
+    from app.ui.tests_page import rest_done, rested, resting
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / "w.db")), {"cpu_brand": "quick name"})
+    page, frame, now = w.tests_page, w.frame_panel, {"running": False, "stop": True}
+    try:
+        frame.data_dir = tmp_path / "data"
+        frame.data_dir.mkdir()
+        monkeypatch.setattr(rt, "read_offered", lambda games, data_dir: dict(OFFERED))
+        monkeypatch.setattr(frame, "refresh_games", lambda: None)
+        monkeypatch.setattr(frame, "select_game", lambda app_id: True)
+        monkeypatch.setattr(frame, "is_running", lambda: now["running"])
+
+        def bench(**kw):
+            frame.user_stopped = False
+            resting(w, frame.rest_ids, frame)(5)
+            seen.append(rows())
+            rest_done(w)
+            frame.rest_left = None
+            if now["stop"]:
+                rested(w, False)
+                frame.user_stopped = True
+                return False
+            now["running"] = True
+            return True
+        monkeypatch.setattr(frame, "benchmark_game", bench)
+        games = [entry(i, mode=ASSISTED, group="game", source="steam",
+                       ref={"app_id": i, "name": f"Game {i}", "store": "steam"}) for i in ("1", "2")]
+        page.set_entries(games)
+        page.set_section("games")
+        rows = lambda: {i: [r["state"] for r in page.items[i].shown_runs] for i in ("1", "2")}
+        seen = []
+        choice = RunChoice(3, 1, 0, GamePreset())
+        start_tests(w, games, ask=lambda *a: choice)            # Stop before the first game opened
+        assert seen == [{"1": ["running"], "2": ["queued"]}]
+        assert w.run_line == [] and rows() == {"1": [], "2": []}
+        now["stop"] = False
+        assert start_tests(w, games, ask=lambda *a: choice)     # Stop before the second one
+        now.update(running=False, stop=True)
+        lp.over(w, None)
+        rt.start_waiting(w)
+        assert w.run_line == [] and rows() == {"1": ["failed"], "2": ["stopped"]}
+        now["stop"] = False
+        assert start_tests(w, games, ask=lambda *a: choice)     # Stop while a game runs
+        lp.over(w, None, stopped=True)
+        rt.line_next(w, stopped=True)
+        assert rows() == {"1": [], "2": []}
+    finally:
+        now["running"] = False
+        page.timer.stop()
+        w.close()
+
+
 def test_a_line_of_games_cancelled_at_the_first_leaves_nothing_in_line(qapp, tmp_path, monkeypatch):
     import app.ui.run_tests as rt
     from app.games.presets import GamePreset

@@ -37,6 +37,14 @@ def started(window, entries, settings: str = "", new: bool = True) -> None:
     page = getattr(window, "tests_page", None)
     if hasattr(page, "show_line"):
         page.line_on = True
+    show(window)
+
+
+def show(window) -> None:
+    """The cards as the line is now. Once nothing runs no timer does it (owner 2026-12-30: after Stop in the rest check
+    the cards still said "In line")."""
+    page = getattr(window, "tests_page", None)
+    if hasattr(page, "show_line"):
         page.show_line()
 
 
