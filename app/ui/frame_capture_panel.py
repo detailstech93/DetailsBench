@@ -984,7 +984,7 @@ class FrameCapturePanel(QGroupBox):
             if problem:
                 if self._setting_path():
                     self.status_label.setText(f"{problem}. Use 'Select PresentMon...' to choose it again.")
-                elif not self._download_then(lambda: self.benchmark_game()):
+                elif not self._download_then(lambda: self.benchmark_game(tools_ready, ask_settings, counts, confirmed)):
                     self.status_label.setText("Still looking for PresentMon; press Benchmark game... again in a "
                                               "moment.")
                 return False

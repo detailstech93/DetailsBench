@@ -806,3 +806,21 @@ def test_a_game_in_a_line_is_not_started_in_a_remote_desktop_session(qapp, panel
     p.worker.wait(10000)
     qapp.processEvents()
     assert "Remote Desktop session" in str(p.last_summary) and seen == [] and p.forced_factory.log == []
+
+
+def test_a_game_keeps_its_cards_choices_after_presentmon_is_downloaded(qapp, panel):
+    """ASUS TUF A15, 2026-12-30: the first game on a PC asked again, in the settings window, and lost the runs chosen."""
+    p, _, tmp = panel
+    p.games = lambda: [dict(GAMES[0], app_id="397540", name="Borderlands 3")]
+    p.refresh_games()
+    p.telemetry_box.setChecked(False)
+    p._ask_game_settings = lambda: pytest.fail("asked for the settings again")
+    seen, later = [], []
+    p.benchmark_factory = fake_benchmark(seen=seen)
+    p._download_then = lambda after: later.append(after) or True
+    assert p.benchmark_game(ask_settings=False, counts=(1, 3)) is False and seen == []
+    p.select_presentmon()                       # it is here now
+    assert later[0]() is True
+    p.worker.wait(10000)
+    qapp.processEvents()
+    assert (seen[0][0].warmup_runs, seen[0][0].repetitions) == (1, 3)
