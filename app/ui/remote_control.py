@@ -247,18 +247,21 @@ def _page_presets(entries, game_presets: Optional[dict], game_sets: Optional[dic
 
 def cannot_run(window, ids: List[str], game_presets: Optional[dict] = None, game_sets: Optional[dict] = None) -> dict:
     """{"texts": a warning for each run the page asks for that this PC was found not to run, "others": the line has
-    other runs}: asked on the phone before the start (owner 2026-12-30)."""
+    other runs, "nvidia": the NVIDIA App changes game settings here, or ""}: asked on the phone before the start
+    (owner 2026-12-30)."""
+    from app.environment import nvidia_app
     from app.ui import run_tests
     entries = [e for e in remote_entries(window.tests_page.entries) if e.id in ids]
     games = [g for g in (run_tests.game_of(e) for e in entries) if g]
     if not games or not game_presets:
-        return {"texts": [], "others": False}
+        return {"texts": [], "others": False, "nvidia": ""}
     chosen, sets = _page_presets(entries, game_presets, game_sets)
     p = run_tests.Prepared([], entries, run_tests.RunChoice(1, 0, 0, None, game_presets=chosen, game_sets=sets or None),
                            games, run_tests.read_offered(games, window.frame_panel.data_dir))
     found = run_tests.cannot_run(window, p)
     return {"texts": [f"{name}: {why}" for _, _, name, why in found],
-            "others": bool(found) and run_tests.leave_out(p, found) is not None}
+            "others": bool(found) and run_tests.leave_out(p, found) is not None,
+            "nvidia": f"{nvidia_app.TEXT}\n\n{nvidia_app.HOW}" if nvidia_app.optimizes_games() else ""}
 
 
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,

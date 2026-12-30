@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (QApplication, QCheckBox, QComboBox, QDialog, QDia
 
 from app import notify
 from app.catalog import TestEntry
+from app.environment import nvidia_app
 from app.games import presets
 from app.ui import line_progress
 from app.ui.look import mark
@@ -1180,8 +1181,25 @@ def leave_out(p: Prepared, flagged) -> Optional[Prepared]:
     return out if out.automatic or out.others else None
 
 
+def ask_nvidia(window) -> bool:
+    """Whether to go on although the NVIDIA App changes game settings by itself (owner 2026-12-30)."""
+    from app.ui.long_question import ask_buttons
+    text = f"WARNING before the run:\n\n{nvidia_app.TEXT}\n\n{nvidia_app.HOW}"
+    while nvidia_app.optimizes_games():
+        answer = ask_buttons(window, "Run tests", text, [("I turned it off", "again"), ("Run anyway", "anyway"),
+                                                         ("Cancel", None)])
+        if answer != "again":
+            return answer == "anyway"
+        text = f"It is still on.\n\n{nvidia_app.TEXT}\n\n{nvidia_app.HOW}"
+    return True
+
+
 def warned(window, p: Optional[Prepared], ask_fit=None) -> Optional[Prepared]:
-    """The runs after the warning about those that do not run here, or None (Cancel, or nothing left)."""
+    """The runs after the warnings about games (the NVIDIA App, those that do not run here), or None (Cancel, or
+    nothing left)."""
+    if p is not None and p.games and not ask_nvidia(window):
+        window.status_label.setText("Nothing was run.")
+        return None
     flagged = cannot_run(window, p) if p is not None else []
     if not flagged:
         return p

@@ -46,6 +46,13 @@ def _llama_benchy_book_there(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_nvidia_app(monkeypatch):
+    """Before a game the NVIDIA App's own switch is read; never this computer's (tests of it pass their folders)."""
+    from app.environment import nvidia_app
+    monkeypatch.setattr(nvidia_app, "optimizes_games", lambda: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_steam_log(monkeypatch):
     """A game that does not start is explained from Steam's own log; tests never read this computer's log."""
     from app.steam import launch

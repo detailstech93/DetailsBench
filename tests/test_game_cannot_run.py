@@ -294,7 +294,7 @@ def test_the_page_asks_before_it_starts_and_sends_the_answer():
     from tests.test_remote_start import FakeApi, call
     assert "d.ask.texts" in PAGE and 'body.cannot = "without"' in PAGE and 'body.cannot = "anyway"' in PAGE
     api = FakeApi()
-    api.cannot_run = lambda ids, one, several: {"texts": ["RDR2: does not run"], "others": False}
+    api.cannot_run = lambda ids, one, several: {"texts": ["RDR2: does not run"], "others": False, "nvidia": ""}
     server = rs.RemoteServer(api, local_only=True, port=0, code="ABCD2345")
     server.start()
     try:

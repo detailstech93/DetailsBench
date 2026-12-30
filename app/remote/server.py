@@ -443,7 +443,7 @@ def _handler(server: "RemoteServer"):
                     return
                 if request.get("game_presets") and "cannot" not in request:
                     asks = server.api.cannot_run(request["ids"], request["game_presets"], request.get("game_sets"))
-                    if asks["texts"]:
+                    if asks["texts"] or asks["nvidia"]:
                         self._json(409, {"ok": False, "text": "Nothing was run.", "ask": asks})
                         return
                 ok, text = server.api.start(**request)
