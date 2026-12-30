@@ -291,11 +291,17 @@ class StorageWorkload(Workload):
                                                           str(folder)), encoding="utf-8")
         common = {"command": commands[0] if commands else None, "exit_code": 0, "duration_seconds": round(total, 3),
                   "stdout_path": str(out) if out else None, "stderr_path": str(err) if err else None}
-        first = rows[0][1].get("mib_s") if rows else None
-        if first is None:
+        gone = [(test.label, error) for test, values, error in rows if "mib_s" not in values]
+        if len(gone) == len(rows):
             return WorkloadResult(status="invalid", error=f"output not usable: {rows[0][2] if rows else 'no tests'}",
                                   metrics=metrics, **common)
         metrics["tests_with_errors"] = ", ".join(t.label for t, _v, e in rows if e)
+        if gone:
+            # owner 2026-12-30: a run without one of its results has failed, and is run once more. A result that is gone
+            # because the drive stalled is not gone by chance: the average of the others would come out too good
+            return WorkloadResult(status="failed", error="; ".join(f"{label} gave no result ({why})" for label, why in gone),
+                                  metrics=metrics, **common)
+        first = rows[0][1]["mib_s"]
         notes = [rest_note(rest)] if rest >= 1 else []
         if self.tool is FIO and windows_arm():
             notes.append("fio's x64 build, run emulated by Windows on ARM (fio has no ARM build for Windows)")

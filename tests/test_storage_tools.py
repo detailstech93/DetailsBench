@@ -69,13 +69,17 @@ class FakeDiskSpd(dt.StorageWorkload):
 
 READ_ONLY = ("import sys\nopen('" + dt.TEST_FILE + "', 'wb').write(b'x')\n"
              "print(open(r'" + str(DATA / "diskspd_2.3_seq1m_read.xml") + "', encoding='utf-8').read())\n")
+BOTH = READ_ONLY.replace(".read())", ".read().replace('<WriteBytes>0<', '<WriteBytes>1048576<'))")   # all four
 
 
 def test_workload_runs_four_tests_writes_report_and_removes_only_its_file(tmp_path):
     keep = tmp_path / "other.dat"
     keep.write_bytes(b"keep")
     result = FakeDiskSpd(READ_ONLY).run(RunContext(output_dir=tmp_path, timeout_seconds=60))
-    assert result.status == "completed" and result.score == 6772.26 and result.unit == "MiB/s"
+    assert result.status == "failed" and result.score is None       # a run without all its results is run once more
+    assert result.error.startswith("SEQ1M Q8T1 write gave no result (no write bytes in the result); RND4K")
+    from app.automation.runner import should_retry
+    assert should_retry(result)
     assert result.metrics["seq1m_q8t1_read_iops"] == (6772.3, "IOPS")
     assert "seq1m_q8t1_write_mib_s" not in result.metrics           # the fake XML has no writes: absent, not 0
     assert "SEQ1M Q8T1 write" in result.metrics["tests_with_errors"]
@@ -114,7 +118,7 @@ def test_a_disk_run_right_after_another_lets_the_drive_rest(tmp_path, monkeypatc
     # overnight run 2026-10-20: fio's sequential write 1,513 MiB/s right after DiskSpd (its warm-up: 5,765)
     monkeypatch.setattr(dt, "REST_SECONDS", 120)
     now = [1000.0]
-    first, second = FakeDiskSpd(READ_ONLY), FakeDiskSpd(READ_ONLY)
+    first, second = FakeDiskSpd(BOTH), FakeDiskSpd(BOTH)
     for wl in (first, second):
         wl.clock = lambda: now[0]
     stop = Waits()
@@ -130,7 +134,7 @@ def test_a_disk_run_right_after_another_lets_the_drive_rest(tmp_path, monkeypatc
     assert r2.note.startswith("the drive rested 90 s before this run")
     now[0] += 500
     stop.set()                                                       # long after: no wait, so stop is not seen here
-    third = FakeDiskSpd(READ_ONLY)
+    third = FakeDiskSpd(BOTH)
     third.clock = lambda: now[0]        # the same fake clock: the real one counts from boot (a PC just turned on
     assert third.run(RunContext(output_dir=tmp_path / "b", timeout_seconds=60,   # could be near 1000 s)
                                 stop_event=Waits())).note is None
@@ -141,7 +145,7 @@ def test_stop_during_the_rest_cancels(tmp_path, monkeypatch):
     monkeypatch.setattr(dt, "_last_end", [dt.StorageWorkload.clock()])
     stop = Waits()
     stop.set()
-    r = FakeDiskSpd(READ_ONLY).run(RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=stop))
+    r = FakeDiskSpd(BOTH).run(RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=stop))
     assert r.status == "cancelled" and not (tmp_path / dt.REPORT_FILE).exists()
 
 

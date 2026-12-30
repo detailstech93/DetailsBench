@@ -227,6 +227,9 @@ def test_the_library_says_it_on_the_total_and_that_scene_only():
     assert _trust(r, 5, 1.5, 1.5) == big
     assert _trust(r, 5, 5.5, 5.5, "Junkshop") == big + "; average known only to ±6.8%"
     assert _trust(r, 5, 0.3, 0.3, "Classroom") == "Trusted"
+    few = {**r, "trust_reasons": ["4K read: 2 of 5 runs gave it"]}
+    assert _trust(few, 2, 0.3, 0.3, "4K read") == "Use with care: 4K read: 2 of 5 runs gave it"
+    assert _trust(few, 5, 0.3, 0.3, "4K write") == "Trusted"
 
 
 def test_a_verdict_is_shown_in_a_few_words_old_results_too():
@@ -261,3 +264,20 @@ def test_every_reason_the_verdict_gives_has_short_words_and_its_details():
     assert [r for r in reasons if short(r) == r] == ["1 run only"]
     lines = _details(_Test(dict(e, session={"id": 1})))
     assert "3 runs are needed." in lines and "Run 2 failed: it broke." in lines and "Power plan: v." in lines
+
+
+def test_a_score_only_two_runs_gave_is_not_trusted():
+    """Owner 2026-12-30: how sure its average is, is not known under 3 values, and nothing said so."""
+    from app.trust import shown
+    def runs(gave):
+        return [dict(run(i, kind="storage"), metrics={"seq1m_q8t1_write_mib_s": {"value": 1500.0, "unit": "MiB/s"}, **(
+            {"rnd4k_q32t1_read_iops": {"value": 90000.0, "unit": "IOPS"}} if i <= gave else {})}) for i in (1, 2, 3)]
+    def said(gave):
+        e = export(runs(gave))
+        for r in e["runs"]:
+            r["benchmark_name"] = "diskspd"
+        e["summaries"] = {"diskspd": e["summaries"]["t"]}
+        return verdict(e, "diskspd")["text"]
+    assert said(3) == "Trusted"
+    assert said(2) == "Use with care: 4K read: 2 of 3 runs gave it"
+    assert shown(said(2)) == "Use with care: 4K read: Only 2 results"

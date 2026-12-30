@@ -8,6 +8,7 @@ from typing import Dict, List, Mapping, Optional, Tuple
 
 DIFFER = re.compile(r"(?:.+: )?(?:runs differ|average known only to) ±?[\d.]+%")    # app/trust.py's reason for a spread
 TOO_BIG = re.compile(r"(\w+) needs [\d.]+ GB, the card has [\d.]+ GB")       # app/trust.py too_big(): one scene
+FEW = re.compile(r"(.+): \d+ of \d+ runs gave it")        # app/trust.py: one score that runs did not give
 FIRST = ("other programs were using", "a frame limit held")     # said before the spread, as app/trust.py does
 STEPS = ("Lowest", "Middle", "Highest")
 
@@ -89,6 +90,7 @@ def _trust(r: Mapping, runs: int, low: Optional[float], high: Optional[float], l
     head, _, said = (r.get("trust") or "").partition(": ")
     reasons = [x for x in r.get("trust_reasons") or said.split("; ") if x and not DIFFER.fullmatch(x)]
     reasons = [x for x in reasons if not label or not TOO_BIG.fullmatch(x) or TOO_BIG.fullmatch(x).group(1) == label]
+    reasons = [x for x in reasons if not label or not FEW.fullmatch(x) or FEW.fullmatch(x).group(1) == label]
     own = None
     if r.get("trust_rule"):                 # such a result kept every run of every score
         own = uneven(low, runs, True)

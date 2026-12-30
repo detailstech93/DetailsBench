@@ -143,6 +143,7 @@ SHORT = [(re.compile(pattern), words) for pattern, words in (
     (r"(?:(.+): )?average known only to (±[\d.]+%)", r"\1: Uneven runs \2"),
     (r"(?:(.+): )?runs differ ([\d.]+%(?: or more)?)", r"\1: Uneven runs \2"),
     (r"(?:(.+): )?runs may differ (up to [\d.]+%)", r"\1: Uneven runs \2"),
+    (r"(.+): (\d+) of \d+ runs gave it", r"\1: Only \2 results"),
     (r"(\w+) needs [\d.]+ GB, the card has [\d.]+ GB", r"\1: Not enough VRAM"),
     (r"a frame limit held it at \d+ FPS", "FPS limit"),
     (r"the CPU was (\d+)% busy, not at rest", r"CPU \1% busy"),
@@ -325,6 +326,9 @@ def verdict(export: Mapping, name: str) -> dict:
         hw = ((export.get("manifest") or {}).get("environment") or {}).get("hardware") or {}
         why = not_at_rest(max((_value(r, "tel_cpu_load_avg") or 0 for r in done)), (hw.get("cpu") or {}).get("threads"))
         reasons += [why] if why else []
+    for s in several:                       # owner 2026-12-30: how sure its average is, is not known under 3 values
+        if len(s["values"]) < 3 <= len(done):
+            reasons.append(f"{s['label']}: {len(s['values'])} of {len(done)} runs gave it")
     if len(done) < 3 and not name.startswith(ONE_RUN_BY_DESIGN):
         reasons.append(f"{len(done)} run{'s' if len(done) > 1 else ''} only")
     # a run stopped with Stop is no failure (owner 2026-12-15, BC-250: the second extra run, stopped, read "1 run failed")
