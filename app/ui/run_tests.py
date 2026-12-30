@@ -1451,6 +1451,20 @@ def _line_session(window, session_id) -> None:
         sessions.append(session_id)
 
 
+def _report_root(window, session_id: int, folder: Path) -> Path:
+    """Where a run's report goes: in a line of games, the line's own folder from its first game on (owner 2026-12-30:
+    they lay loose until the whole line had ended). A run of several tests has its own folder."""
+    sessions = getattr(window, "line_sessions", None)
+    if sessions is None:
+        return folder
+    from app.export import build_session_export
+    from app.report_set import line_folder, tested_names
+    if len(tested_names(build_session_export(window.db, session_id))) > 1:
+        return folder
+    first = next((s for s in sessions if not isinstance(s, dict)), session_id)
+    return line_folder(build_session_export(window.db, first), folder)
+
+
 def line_summary(window, opener=None) -> Optional[Path]:
     """The line is over (or stopped): one general report of its runs, with each test's report again (owner,
     2026-11-04). Nothing for fewer than two runs."""
@@ -1651,7 +1665,7 @@ def launch(window, automatic: List[TestEntry], choice: RunChoice, opener=open_re
         if folder is None:
             return None
         try:
-            path = write_report(window.db, session_id, folder)
+            path = write_report(window.db, session_id, _report_root(window, session_id, folder))
         except Exception as e:
             logger.exception("Could not write the report")
             result["final"] = (done, total, f"{first} The report could not be written: {e}")
@@ -2044,7 +2058,7 @@ def game_report(window, session_id: Optional[int], summary, opener=None) -> Opti
     if folder is None:
         return None
     try:
-        path = write_report(window.db, session_id, folder)
+        path = write_report(window.db, session_id, _report_root(window, session_id, folder))
     except Exception as e:
         logger.exception("Could not write the report")
         window.status_label.setText(f"Session #{session_id} done; the report could not be written: {e}")

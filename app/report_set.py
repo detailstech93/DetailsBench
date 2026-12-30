@@ -427,22 +427,30 @@ def write_report_set(export: Mapping, root: Path, only: Optional[str] = None, at
     return summary
 
 
+def line_folder(first: Mapping, root: Path) -> Path:
+    """The folder of a line of games, named after its first run."""
+    from app.device_name import for_files
+    return Path(root) / f"{stamp((first.get('session') or {}).get('created_at'))}_games {for_files(first)}".strip()
+
+
 def write_line_summary(exports: List[Mapping], root: Path, failed=()) -> Path:
     """A line of games (and the plan before it) ran as one run (owner, 2026-11-04: a general report as for apps, plus
-    each game's own): a folder with every test's report again and a final report of all of them. Returns it."""
+    each game's own): a folder with every test's report (a game's is there since it ended) and a final report of all of
+    them. Returns it."""
     from app.export import write_export
     from app.run_report import render_run_report
     first = exports[0]
-    from app.device_name import for_files
-    folder = _free(Path(root) / f"{stamp((first.get('session') or {}).get('created_at'))}_games {for_files(first)}".strip())
+    folder = line_folder(first, root)
     folder.mkdir(parents=True, exist_ok=True)
     files = {}
     for export in exports:
         titles, when = display_names(export), stamp((export.get("session") or {}).get("created_at"))
         for name in tested_names(export):
             title = titles.get(name, name)
-            files[id(export), name] = write_export(      # a game can be in the line more than once
-                one_test(export, name), _free(folder / file_name(export, title, when)), "html").name
+            path = folder / file_name(export, title, when)
+            if path.name in files.values():              # a game can be in the line more than once
+                path = _free(path)
+            files[id(export), name] = write_export(one_test(export, name), path, "html").name
     summary = folder / file_name(first, "Summary", stamp((first.get("session") or {}).get("created_at")))
     partial = summary.with_name(summary.name + ".partial")
     partial.write_text(render_run_report(exports, files, failed), encoding="utf-8")   # the group report (4.4)
