@@ -354,3 +354,22 @@ def test_the_seconds_a_game_counted_are_found_in_the_frames():
         assert max(kept) < 400.0 and abs(len(kept) - len(scene)) <= 3
         assert counted_seconds(frames, own[::-1], 51.6) is None
         assert counted_seconds(frames, [], 51.6) is None
+
+
+def test_fades_held_at_a_frame_limit_are_found_when_the_scenes_are_slow_enough():
+    """ASUS TUF A15, 2026-12-30: fades held at 144 FPS, scenes at 40-75 FPS, so a fade was never 3 times faster than
+    the scenes and all 4 whole runs were refused."""
+    from app.frames.segments import faded_scenes
+    fade = [6.9] * 720                                                       # 5 s
+    frames = [17.0] * 600
+    for ms in (20.0, 20.0, 25.0, 20.0):
+        frames += fade + [ms] * int(25_000 / ms)
+    last = [14.0] * 1500 + [17.0] * 2900 + [20.0] * 3250                     # 135 s, three paces
+    frames += fade + last + [6.5, 6.8] + [21.0] * 400                        # the cut, then the results screen
+    assert faded_scenes(frames, 0.0, 5, last_seconds=130) is None
+    found, _, _ = faded_scenes(frames, 0.0, 5, last_seconds=130, capped=True)
+    assert [len(s) for s in found] == [1250, 1250, 1000, 1250, len(last)]
+    # scenes near the limit's own pace are not told apart: nothing is said rather than a wrong score
+    assert faded_scenes([6.9 if ms == 6.9 else 9.0 for ms in frames], 0.0, 5, last_seconds=130, capped=True) is None
+    # no cut to the results: the recording ended inside the last scene
+    assert faded_scenes(frames[:-402], 0.0, 5, last_seconds=130, capped=True) is None

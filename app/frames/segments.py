@@ -116,8 +116,21 @@ HITCH_SPEED = 3.0          # a frame this many times the scenes' own is the last
 HITCH_GAP_SECONDS = 1.0    # hitches closer than this are one load
 
 
+CAP_SPEED = 1.5            # fades at a frame limit: at least this many times faster than the scenes' own
+CAP_MARGIN = 1.15          # and within this of the limit (TUF A15: 99 % of its fades' frames within 1.10)
+
+
+def _fastest_pace(frametimes_ms: List[float], ends: List[float], after: float, until: float) -> Optional[float]:
+    """The shortest frame time (ms) held as the median of a whole second."""
+    seconds: dict = {}
+    for ms, end in zip(frametimes_ms, ends):
+        if after < end <= until:
+            seconds.setdefault(int(end), []).append(ms)
+    return min((sorted(one)[len(one) // 2] for one in seconds.values()), default=None)
+
+
 def faded_scenes(frametimes_ms: List[float], after: float, scenes: int, look_seconds: float = 270.0,
-                 last_seconds: float = MIN_SCENE_SECONDS) -> Optional[Tuple[List[List[float]], float, float]]:
+                 last_seconds: float = MIN_SCENE_SECONDS, capped: bool = False) -> Optional[Tuple[List[List[float]], float, float]]:
     """A benchmark of `scenes` scenes, each after a black fade, found in the frames: (each scene's frames, start,
     end) in game seconds, or None when the frames do not show it whole.
 
@@ -129,6 +142,9 @@ def faded_scenes(frametimes_ms: List[float], after: float, scenes: int, look_sec
     Owner's laptop (RTX, 2026-11-14): its fades alternate 0.3 ms and 16 ms frames, so a frame between two fast
     ones counts as fast; and its last scene had lone fast frames 28, 40 and 120 s in, so the last scene ends
     only after last_seconds (the spec's last_scene_min_seconds).
+
+    capped: its fades are held at a frame limit, too near the scenes to be FADE_SPEED times faster (ASUS TUF A15,
+    2026-12-30: fades at 144 FPS, scenes at 40-75). A fade is then what runs at the fastest pace held for a second.
     """
     ends, at = [], 0.0
     for ms in frametimes_ms:
@@ -143,6 +159,11 @@ def faded_scenes(frametimes_ms: List[float], after: float, scenes: int, look_sec
         if run >= half:
             break
     limit = typical / FADE_SPEED
+    if capped:
+        pace = _fastest_pace(frametimes_ms, ends, after, after + look_seconds)
+        if pace is None or typical < CAP_SPEED * pace:
+            return None                     # the scenes run about as fast as the fades: not told apart
+        limit = pace * CAP_MARGIN
     # the frames after `after` as fades and the stretches between them: [is_fade, start s, frames]
     parts: List[list] = []
     fast: List[float] = []
