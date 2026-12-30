@@ -9,7 +9,7 @@ the worst first, with at most three short reasons.
   ask results to be reproducible); a typed score the app did not watch or that was typed once only; an emulated build; an AI test with MTP on; a game held by a frame
   limit (the score is the limit, not the PC).
 - Use with care, Blender on a graphics card: a scene needs more memory than the card has (too_big() below); said before the spread it causes.
-- Use with care, a game: the graphics card's memory was full and held it back (memory_full() below); said first as well.
+- Use with care, a game: the graphics card's memory held it back (memory_full() below) and its runs differ; said first as well.
 - Use with care, idle power only: the CPU was busy during a reading, whoever kept it busy, this app too (not_at_rest()).
 - Run again: other programs or drivers were busy during the runs (report_set.busy_runs).
 - No result: no measured run completed.
@@ -88,17 +88,19 @@ def too_big(done: List[Mapping]) -> List[dict]:
 # ASUS TUF A15 (4 GB), 2026-12-30: Far Cry 6 with ray tracing, its memory 99.5-99.9 % full on average, the card 100 % busy
 # at its highest clock but only 54-62 W of 82, its runs up to 15.5 % apart. The 8 other results of that card that day kept
 # 97.3 % or less and were held by their power limit 79-100 % of the time. FULL lies between, an estimate from one card.
-# "Full" alone is no sign (a game fills what it finds), nor is the shared memory (Far Cry 6: 2 GiB on a 24 GB card too)
-FULL, FULL_BUSY, FULL_POWER, FULL_CLOCK = 98.5, 95, 0.5, 0.95
+# "Full" alone is no sign (a game fills what it finds), nor is a little shared memory (Far Cry 6: 2 GiB on a 24 GB card too).
+# SHARED: a game with much of itself in the PC's RAM is held back with the card only 89 % full. Tomb Raider with ray tracing
+# there, 2026-12-30: 0.9 of the card's memory in the RAM, and the slower the run, the more it carried over from the RAM
+FULL, FULL_BUSY, FULL_POWER, FULL_CLOCK, SHARED = 98.5, 95, 0.5, 0.95, 0.75
 
 
 def memory_full(run: Mapping) -> bool:
-    """A game's run held back by the graphics card's full memory: full all the time, the card busy, and yet not at its
-    power limit. Only where that limit is read (NVIDIA): elsewhere it is not known, and nothing is said."""
+    """A game's run held back by the graphics card's memory: full all the time, or much of the game in the PC's RAM, the
+    card busy, and yet not at its power limit. Only where that limit is read (NVIDIA): elsewhere it is not known, and nothing is said."""
     full, busy, power, has = (_value(run, key) for key in (
         "tel_gpumem0_dedicated_pct_avg", "tel_gpu0_load_avg", "tel_gpu0_limit_power_avg", "tel_gpumem0_dedicated_total_max"))
-    return None not in (full, busy, power, has) and has >= MIN_CARD_GB and full >= FULL and busy >= FULL_BUSY \
-        and power < FULL_POWER
+    return None not in (full, busy, power, has) and has >= MIN_CARD_GB and busy >= FULL_BUSY and power < FULL_POWER \
+        and (full >= FULL or (_value(run, "tel_gpumem0_shared_avg") or 0) >= SHARED * has)
 
 
 def heat_share(run: Mapping, part: str):
@@ -174,6 +176,7 @@ SHORT = [(re.compile(pattern), words) for pattern, words in (
     (r"(.+): (\d+) of \d+ runs gave it", r"\1: Only \2 results"),
     (r"(\w+) needs [\d.]+ GB, the card has [\d.]+ GB", r"\1: Not enough VRAM"),
     (r"the graphics card's memory was full.*", "Not enough VRAM"),
+    (r"the game needs more than the graphics card's memory.*", "Not enough VRAM"),
     (r"a frame limit held it at \d+ FPS", "FPS limit"),
     (r"the CPU was (\d+)% busy, not at rest", r"CPU \1% busy"),
     (r"1 run\(s\) failed", "1 run failed"),
@@ -350,11 +353,17 @@ def verdict(export: Mapping, name: str) -> dict:
         reasons.append(f"a frame limit held it at {limit:.0f} FPS")
     if kind == "gpu":
         reasons += [x["text"] for x in too_big(done)]
-    if kind == "game" and any(memory_full(r) for r in done):
-        used, has = (max(_value(r, f"tel_gpumem0_dedicated_{k}") or 0 for r in done) for k in ("max", "total_max"))
-        reasons.append(f"the graphics card's memory was full ({used:.1f} of {has:.1f} GB)" if used else
-                       "the graphics card's memory was full")
     cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")
+    # only with uneven runs (owner 2026-12-30): even ones are what the card gives, whatever its memory
+    held = [r for r in done if memory_full(r)] if kind == "game" and uneven(cv, len(done), by_average(export)) else []
+    if held:
+        used, has = (max(_value(r, f"tel_gpumem0_dedicated_{k}") or 0 for r in done) for k in ("max", "total_max"))
+        if any((_value(r, "tel_gpumem0_dedicated_pct_avg") or 0) >= FULL for r in held):
+            reasons.append(f"the graphics card's memory was full ({used:.1f} of {has:.1f} GB)" if used else
+                           "the graphics card's memory was full")
+        else:
+            ram = max(_value(r, "tel_gpumem0_shared_avg") or 0 for r in held)
+            reasons.append(f"the game needs more than the graphics card's memory ({ram:.1f} GB of it was in the PC's RAM)")
     several = scores(name, runs)         # owner 2026-12-25: each of its results is judged, not only the main one
     average = by_average(export)
     if several:

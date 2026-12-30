@@ -432,7 +432,8 @@ def _details(t: _Test) -> List[str]:
             lines += [f"The FPS stayed at {reason.split()[-2]} in every run: this looks like a frame limit, so the PC may be faster.",
                       "Places to look: the game's settings (FPS limit, VSync), the graphics driver, a frame limiter program."]
         elif said.endswith("Not enough VRAM"):
-            lines.append(f"{reason[0].upper()}{reason[1:]}. The rest used the PC's slower memory.")
+            rest = "That memory is slower" if reason.endswith("in the PC's RAM)") else "The rest used the PC's slower memory"
+            lines.append(f"{reason[0].upper()}{reason[1:]}. {rest}.")
         elif reason.endswith("not at rest"):
             lines.append(f"{reason[0].upper()}{reason[1:]}.")
         elif reason.endswith("only") and "run" in reason:

@@ -233,12 +233,28 @@ def test_a_game_held_back_by_a_full_card_says_so_and_not_heat():
     assert verdict(export(runs(99.7, 0.05, 59.0), cv=15.5), "t")["reasons"] == [said, "runs differ 15.5%"]
     assert short(said) == "Not enough VRAM"
     hot = "graphics card slowed by heat"
-    assert verdict(export(runs(99.7, 0.05, 59.0, clock=1500.0)), "t")["reasons"] == [said, hot]     # heat too: the clock fell
+    assert verdict(export(runs(99.7, 0.05, 59.0, clock=1500.0), cv=15.5), "t")["reasons"] == [
+        said, "runs differ 15.5%", hot]                                                     # heat too: the clock fell
+    assert verdict(export(runs(99.7, 0.05, 59.0)), "t")["level"] == TRUSTED     # even runs: what this card gives
     assert verdict(export(runs(97.3, 1.0, 85.0, heat=0.0)), "t")["level"] == TRUSTED         # nearly full, at its power limit
     assert verdict(export(runs(99.7, 1.0, 85.0, heat=0.0)), "t")["level"] == TRUSTED
     assert verdict(export(runs(99.7, None, 59.0, heat=0.0)), "t")["level"] == TRUSTED        # its limit is not read: not known
     assert verdict(export(runs(99.7, 0.05, 59.0, heat=0.0, tel_gpumem0_dedicated_total_max=0.5)), "t")["level"] == TRUSTED
     assert verdict(export(runs(97.3, 0.8, 75.0)), "t")["reasons"] == [hot]                   # as before
+
+
+def test_a_game_with_much_of_itself_in_the_ram_names_the_memory_only_when_its_runs_differ():
+    """Owner 2026-12-30, Tomb Raider with ray tracing on a 4 GB card: 89 % full, the rest in the PC's RAM."""
+    def runs(ram, cap=0.3):
+        values = {"tel_gpumem0_dedicated_pct_avg": 89.0, "tel_gpu0_load_avg": 98.0, "tel_gpu0_limit_power_avg": cap,
+                  "tel_gpumem0_dedicated_total_max": 4.0, "tel_gpumem0_dedicated_max": 3.7, "tel_gpumem0_shared_avg": ram}
+        return [dict(run(i, kind="game"), metrics={k: {"value": v} for k, v in values.items()}) for i in (1, 2, 3)]
+    said = "the game needs more than the graphics card's memory (3.4 GB of it was in the PC's RAM)"
+    assert verdict(export(runs(3.4), cv=6.0), "t")["reasons"] == [said, "runs differ 6.0%"]
+    assert short(said) == "Not enough VRAM"
+    assert verdict(export(runs(3.4), cv=2.0), "t")["level"] == TRUSTED
+    assert verdict(export(runs(2.0), cv=6.0), "t")["reasons"] == ["runs differ 6.0%"]
+    assert verdict(export(runs(3.4, cap=0.7), cv=6.0), "t")["reasons"] == ["runs differ 6.0%"]     # at its power limit
 
 
 def test_the_library_says_it_on_the_total_and_that_scene_only():
