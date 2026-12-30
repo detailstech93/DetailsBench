@@ -352,6 +352,17 @@ def test_what_held_it_back_from_the_driver_and_the_sensors():
     assert r["cpu_at_heat_limit"] == (1.0, "share")
 
 
+def test_a_cpu_temperature_of_zero_is_a_failed_read():
+    """ASUS TUF A15 (Ryzen 7 6800H), 2026-12-30: 0 C as the lowest of four loaded tests."""
+    from app.telemetry.lhm import LhmSensor
+    from app.telemetry.sources import lhm_cpu_reading
+
+    def tctl(value):
+        return [LhmSensor("/amdcpu/0/temperature/2", "/amdcpu/0", "CPU", "Core (Tctl/Tdie)", "Temperature", value, "C")]
+    assert "cpu_temperature_hottest" not in lhm_cpu_reading(tctl(0.0))
+    assert lhm_cpu_reading(tctl(89.0))["cpu_temperature_hottest"] == (89.0, "C")
+
+
 def test_linux_reads_the_cpu_power_limit():
     from tests.test_lhm_provision import FakeSys
     fs = FakeSys({"intel-rapl:0": ("package-0", 0, 10**12)})

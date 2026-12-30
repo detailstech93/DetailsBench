@@ -128,7 +128,8 @@ def lhm_cpu_reading(sensors) -> Reading:
     """
     out: Reading = {}
     temps = [s.value for p in _CPU_HW_PREFIXES for s in pick(sensors, "Temperature", p)
-             if "distance" not in s.name.lower() and "tjmax" not in s.name.lower()]
+             if "distance" not in s.name.lower() and "tjmax" not in s.name.lower()
+             and s.value > 0]       # Ryzen 7 6800H, 2026-12-30: now and then 0 C in a loaded run, a failed read
     # Intel: a core 0-1 C from TjMax is at its heat limit and slows itself (owner 2026-12-02: what held it back)
     headroom = [s.value for p in _CPU_HW_PREFIXES for s in pick(sensors, "Temperature", p)
                 if "distance to tjmax" in s.name.lower()]
