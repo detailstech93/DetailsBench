@@ -1634,14 +1634,15 @@ def test_a_game_card_keeps_several_settings_for_the_line(qapp):
     page.set_game_box(box)
     card = box.box("1091500")
     assert box.sets() == {} and card.sets_box.isHidden() and card.add_set.isEnabled()
+    assert page.run_btn.text() == "Run all 1 game..." and not page.selected_ids()
     card.add_set.click()
-    assert not card.add_set.isEnabled()                     # the same settings twice: no
+    assert page.selected_ids() == ["steam_1091500"]         # owner 2026-12-30: added settings, and "Run all 5 games"
+    assert not card.add_set.isEnabled() and card.add_set.text().startswith("Added")     # the same settings twice: no
     quality = card.combos["quality"]
     quality.setCurrentIndex(quality.findData("low"))
-    assert card.add_set.isEnabled()
+    assert card.add_set.isEnabled() and card.add_set.text().startswith("+ Add")
     card.add_set.click()
-    assert [p.quality for p in box.sets()["1091500"]] == ["ultra", "low"]
-    page.set_checked("steam_1091500")                       # owner 2026-12-29: "(1)" looked like one run
+    assert [p.quality for p in box.sets()["1091500"]] == ["ultra", "low"]       # owner 2026-12-29: "(1)" looked like one run
     assert page.run_btn.text() == "Run selected (1 game · 2 settings)..."
     quality.setCurrentIndex(quality.findData("high"))       # not added: only the list runs
     profile = SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0)

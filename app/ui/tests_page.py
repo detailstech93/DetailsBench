@@ -795,12 +795,21 @@ class TestsPage(QWidget):
                 old.deleteLater()
         self.game_box = box
         if box is not None:
-            for one in box.boxes.values():
+            for app_id, one in box.boxes.items():
+                if hasattr(one, "add_set"):         # as on the phone: added settings are meant to run
+                    one.add_set.clicked.connect(lambda checked=False, a=app_id: self._tick_game(a))
                 for combo in one.combos.values():
                     combo.currentIndexChanged.connect(lambda *_: self.refresh_presets())
                 one.on_sets = self.refresh_presets
         self._place_settings()
         self.refresh_presets()
+
+    def _tick_game(self, app_id: str) -> None:
+        from app.ui.run_tests import game_of
+        for test_id in self.items:
+            e = self.entry(test_id)
+            if e is not None and (game_of(e) or ("",))[0] == app_id:
+                self.set_checked(test_id)
 
     def preset_text(self, e: TestEntry) -> str:
         return ""                           # owner 2026-12-15: the card shows its settings themselves

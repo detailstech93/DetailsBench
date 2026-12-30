@@ -487,7 +487,9 @@ class PresetBox(QGroupBox):
 
     def _sync_add(self):
         """Nothing to add twice, and nothing the game lacks."""
-        self.add_set.setEnabled(self.preset() not in self.sets and not self.missing(self.games[0][0]))
+        there = self.preset() in self.sets
+        self.add_set.setText("Added: change the settings to add more" if there else "+ Add these settings to the line")
+        self.add_set.setEnabled(not there and not self.missing(self.games[0][0]))
 
     def lines(self) -> List[str]:
         out = []
