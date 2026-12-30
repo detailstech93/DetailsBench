@@ -219,15 +219,19 @@ def is_typed(done: List[Mapping]) -> bool:
     return any(r.get("is_manual") for r in done)
 
 
+def idle_limit(threads) -> float:
+    """The CPU load an idle power reading may have (the reasons: not_at_rest)."""
+    from app.report_set import BUSY_PERCENT
+    return min(BUSY_PERCENT, max(2.0, 50.0 / threads)) if threads else BUSY_PERCENT
+
+
 def not_at_rest(load, threads) -> str:
     """Why an idle power result is not the PC at rest, or "": the CPU's whole load, this app's own share in it (G2 Plus,
     2026-12-25: 9% busy, 2.6% of it other programs, "Trusted"). The limit is report_set.BUSY_PERCENT, and at most half
     a thread, as 5% of 24 threads is a whole core at work; never under 2%: a quiet Windows keeps 0.3-1.7% busy."""
-    from app.report_set import BUSY_PERCENT
     if not isinstance(load, (int, float)):
         return ""
-    limit = min(BUSY_PERCENT, max(2.0, 50.0 / threads)) if threads else BUSY_PERCENT
-    return f"the CPU was {load:.0f}% busy, not at rest" if load > limit else ""
+    return f"the CPU was {load:.0f}% busy, not at rest" if load > idle_limit(threads) else ""
 
 
 def held_its_score(name: str, runs: List[Mapping], done: List[Mapping]) -> bool:
@@ -334,6 +338,9 @@ def verdict(export: Mapping, name: str) -> dict:
                 kind == "gpu" and part == "cpu" and held_its_score(name, runs, done)):
             reasons.append(f"{label} slowed by heat")
     items = (((export.get("manifest") or {}).get("conditions") or {}).get("items")) or []
+    if kind == "idle":
+        from app.environment.conditions import idle_items
+        items = idle_items([i for i in items if isinstance(i, Mapping)], (hw.get("cpu") or {}).get("threads"))
     # owner 2026-12-13: Firefox open in the rest check, closed from the warm-up on: the runs themselves were measured
     # quiet (busy_runs found nothing), so the rest row before them is no reason any more
     from app.report_set import DRIVER, OTHER

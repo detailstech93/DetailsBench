@@ -800,8 +800,12 @@ def _pc(t: _Test, tests: Optional[list] = None) -> str:
 
 def _shown_items(t: "_Test") -> list:
     """The rest-check rows the report shows: a CPU or drive test leaves out the graphics driver settings."""
-    from app.environment.conditions import battery_is_the_test
-    return [i for i in (battery_is_the_test(t.items) if t.kind == "idle" else t.items)
+    from app.environment.conditions import idle_items
+    items = t.items
+    if t.kind == "idle":
+        hw = ((t.export.get("manifest") or {}).get("environment") or {}).get("hardware") or {}
+        items = idle_items(items, (hw.get("cpu") or {}).get("threads"))
+    return [i for i in items
             if not (t.kind in NO_GPU_KINDS and str(i.get("name")).startswith("Driver settings"))]
 
 

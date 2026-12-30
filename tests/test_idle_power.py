@@ -219,6 +219,26 @@ def test_the_report_does_not_ask_for_the_charger_when_the_battery_is_measured():
     assert "plug the charger in" in render_test_report(export)
 
 
+def test_other_programs_before_it_are_held_to_its_own_limit():
+    """TUF A15 2026-12-30: 2.3% at rest, many small programs, stopped at the 2% that is about CPU scores; a reading of
+    this test may have 3.1% on 16 threads."""
+    from app.environment.conditions import idle_items, rest_item
+    from app.trust import idle_limit, verdict
+    assert idle_limit(16) == 3.125 and idle_limit(64) == 2.0 and idle_limit(4) == idle_limit(None) == 5.0
+    row = lambda rest, threads: idle_items([rest_item(rest, {})], threads)[0]
+    assert row(2.3, 16)["ok"] and row(2.3, 16)["value"] == "2.3% of the CPU" and not row(2.3, 16)["advice"]
+    assert not row(3.4, 16)["ok"] and "every core" not in row(3.4, 16)["advice"]
+    assert not row(2.3, 32)["ok"] and row(1.9, 32)["ok"]
+    unread = {"name": "Other programs at rest", "value": "?", "ok": False, "advice": ""}
+    assert not idle_items([unread], 16)[0]["ok"]
+
+    def judged(rest):
+        export = _idle_export(1.0, 16)
+        export["manifest"]["conditions"] = {"items": [rest_item(rest, {})]}
+        return verdict(export, "idle_power")["reasons"]
+    assert judged(2.3) == [] and judged(3.4) == ["before the run: Other programs at rest"]
+
+
 def _idle_export(load, threads):
     runs = []
     for i in range(4):

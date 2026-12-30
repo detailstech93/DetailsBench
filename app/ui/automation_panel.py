@@ -15,6 +15,7 @@ so the worker asks the panel for one and waits at most 10 s for it.
 """
 
 import logging
+import os
 import threading
 import time
 from datetime import datetime
@@ -700,7 +701,7 @@ class AutomationPanel(QGroupBox):
                 try:
                     now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
                     if workloads and all(wl.id == "idle_power" for wl in workloads):
-                        now["items"] = pc_now.battery_is_the_test(now["items"])
+                        now["items"] = pc_now.idle_items(now["items"], os.cpu_count())
                     # a program that runs once only (PassMark 12, Olares One 2026-12-29: its window stood open and all
                     # 49 runs failed at once)
                     still_open = [getattr(wl, "open_item", lambda: None)() for wl in workloads]

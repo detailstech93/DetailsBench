@@ -97,11 +97,24 @@ def battery_item(read=None) -> Optional[dict]:
     return _item("Power", "plugged in", True)
 
 
-def battery_is_the_test(items: list) -> list:
-    """Idle power measures the battery's drain: "on battery" is what it needs, not a thing to fix (owner 2026-12-27,
-    StarLite s17: "plug the charger in", after which it could not measure)."""
-    return [{**i, "ok": True, "advice": ""} if i.get("name") == "Power" and str(i.get("value")).startswith("on battery")
-            else i for i in items]
+def idle_items(items: list, threads: Optional[int]) -> list:
+    """The rows as idle power needs them. It measures the battery's drain: "on battery" is what it needs, not a thing
+    to fix (owner 2026-12-27, StarLite s17: "plug the charger in", after which it could not measure).
+    REST_LIMIT is about the scores of tests that load every core; idle power has no such score. Its other programs are
+    held to the limit its own readings are judged by (trust.idle_limit), so that the check does not stop a PC whose
+    result would be fine (TUF A15, 2026-12-30: 1.6-2.4% at rest with nothing to close, 16 threads, limit 3.1)."""
+    from app.trust import idle_limit
+    out = []
+    for i in items:
+        value = str(i.get("value"))
+        if i.get("name") == "Power" and value.startswith("on battery"):
+            i = {**i, "ok": True, "advice": ""}
+        elif i.get("name") == "Other programs at rest" and not i.get("ok"):
+            share = re.match(r"[\d.]+(?=% of the CPU)", value)
+            quiet = bool(share) and float(share.group()) <= idle_limit(threads)
+            i = {**i, "ok": quiet, "advice": "" if quiet else "Close the other programs: this test measures the PC at rest"}
+        out.append(i)
+    return out
 
 
 def windows_plan_item(run=None) -> Optional[dict]:

@@ -412,7 +412,9 @@ def test_idle_power_on_battery_is_not_asked_about_the_charger(qapp, tmp_path, mo
     from app.environment import conditions
     from app.ui import check_dialog
     said = {"name": "Power", "value": "on battery (94%)", "ok": False, "advice": "plug the charger in"}
-    monkeypatch.setattr(conditions, "timed_check", lambda **kw: {"read_at": "t", "items": [said]})
+    monkeypatch.setattr("app.ui.automation_panel.os.cpu_count", lambda: 16)
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: {
+        "read_at": "t", "items": [said, conditions.rest_item(2.3, {})]})       # TUF A15 2026-12-30: under its 3.1%
     panel, db = make_panel(tmp_path, [workload("idle_power", "print('SCORE=1')"),
                                       workload("selftest_a", "print('SCORE=1')")])
     asked = []
