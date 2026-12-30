@@ -16,8 +16,10 @@ stays only in the run folder's output). A run with no score line (no internet: t
 invalid, never a number.
 
 --gpu-list prints one table per API ("| Platform ID | Device ID | Description |"). The app picks the GPU with the most
-dedicated memory (app/telemetry/gpu_memory.py, any vendor) when it is in the API's table, else the first one that is
-not a smaller card of this PC (none: the test is not run), and names the device in the note. Scores compare only with the same Geekbench major version, test and API.
+dedicated memory (app/telemetry/gpu_memory.py, any vendor) when it is in the API's table, else Geekbench's default
+(0, 0), and names the device in the note. The numbers of that list are not always the numbers of the run (ASUS TUF
+A15, 2026-12-30, Vulkan: 0 and 1 swapped), so the name the run itself prints is checked: opened_another().
+Scores compare only with the same Geekbench major version, test and API.
 
 Geekbench 6 (owner, 2026-10-20: "yes, I allow it", its uploads too) runs the same way: geekbench6(.exe) from Program
 Files/Geekbench 6 with --cpu / --gpu OpenCL|Vulkan (Geekbench 6 has no CUDA test).
@@ -190,36 +192,35 @@ def parse_gpu_list(text: str) -> dict:
     return out
 
 
-def pick_device(devices: List[tuple], preferred: Optional[str], smaller=()) -> Optional[tuple]:
-    """The row of the preferred GPU (its name), else the first row (Geekbench's default) that is not one of this PC's
-    `smaller` cards by name; None when nothing else is listed."""
+def pick_device(devices: List[tuple], preferred: Optional[str]) -> Optional[tuple]:
+    """The row of the preferred GPU (its name), else the first row (Geekbench's default); None for an empty table."""
+    if not devices:
+        return None
     if preferred:
         for row in devices:
             if row[2].strip().lower() == preferred.strip().lower():
                 return row
-    known = {n.strip().lower() for n in smaller}
-    return next((row for row in devices if row[2].strip().lower() not in known), None)
+    return devices[0]
 
 
-def gpu_names_by_memory() -> List[str]:
-    """This PC's GPUs, the one with the most dedicated memory first (Windows, DXGI); [] when not known."""
+def opened_another(text: str, row: tuple, rows: List[tuple]) -> str:
+    """The name of the other listed card this run opened instead of `row`'s; "" when it is the right one, not printed
+    yet, or a name the list does not have (OpenCL calls the AMD card "gfx1035", the list "AMD Radeon(TM) Graphics")."""
+    names = DEVICE.findall(text)
+    same = lambda a, b: a.strip().lower() == b.strip().lower()
+    return names[-1] if names and not same(names[-1], row[2]) and any(same(names[-1], r[2]) for r in rows) else ""
+
+
+def biggest_gpu_name() -> Optional[str]:
+    """The name of the GPU with the most dedicated memory (Windows, DXGI), or None."""
     if sys.platform != "win32":
-        return []
+        return None
     try:
         from app.telemetry.gpu_memory import MICROSOFT_VENDOR, dxgi_adapters
         adapters = [a for a in dxgi_adapters() if a.vendor_id != MICROSOFT_VENDOR]
     except Exception:
-        return []
-    return [a.name for a in sorted(adapters, key=lambda a: -a.dedicated_total)]
-
-
-def biggest_gpu_name() -> Optional[str]:
-    return next(iter(gpu_names_by_memory()), None)
-
-
-def smaller_gpu_names() -> List[str]:
-    names = gpu_names_by_memory()
-    return [n for n in names if n != names[0]]
+        return None
+    return max(adapters, key=lambda a: a.dedicated_total).name if adapters else None
 
 
 ICD_DIRS = ("/etc/OpenCL/vendors", "/usr/share/OpenCL/vendors")
@@ -349,8 +350,7 @@ class GeekbenchWorkload(Workload):
 
     def __init__(self, test_id: str = "geekbench7_cpu", exe: Optional[str] = None,
                  finder: Optional[Callable[[], Optional[str]]] = None,
-                 gpu_name: Callable[[], Optional[str]] = biggest_gpu_name, runner: Callable = subprocess.run,
-                 smaller: Callable[[], List[str]] = smaller_gpu_names):
+                 gpu_name: Callable[[], Optional[str]] = biggest_gpu_name, runner: Callable = subprocess.run):
         self.id = test_id
         self.major = MAJORS.get(test_id, MAJOR)
         self.title, self.options, self.expected = MODES[test_id]
@@ -371,7 +371,8 @@ class GeekbenchWorkload(Workload):
         if exe is None:
             exe = finder() if finder is not None else program_path(major=self.major)
         self.exe = exe
-        self._gpu_name, self._run, self._smaller = gpu_name, runner, smaller
+        self._gpu_name, self._run = gpu_name, runner
+        self._rows: List[tuple] = []
         self._started: Optional[float] = None
         self._opencl_linux = self.options[1:] == ["OpenCL"] and sys.platform.startswith("linux")
         self._opencl_present = opencl_driver_present
@@ -448,14 +449,10 @@ class GeekbenchWorkload(Workload):
                     listed = self._listed()
         except (OSError, subprocess.SubprocessError) as e:
             return None, f"--gpu-list failed: {e}"
-        rows = [r for r in listed if not software_gpu.software_renderer(r[2])]
-        card = self._gpu_name()
-        row = pick_device(rows, card, self._smaller())
+        rows = self._rows = [r for r in listed if not software_gpu.software_renderer(r[2])]
+        row = pick_device(rows, self._gpu_name())
         if row:
             return row, ""
-        if rows and card:       # ASUS TUF A15, 2026-12-29: Vulkan ran on the built-in AMD graphics beside the RTX
-            return None, (f"Geekbench lists only {rows[0][2]} for {self.options[1]}, not {card}: "
-                          "not run on another card")
         if listed:      # WSL, 2026-10-21: Vulkan listed only llvmpipe, and the "GPU" score was the CPU's
             return None, "Geekbench: " + software_gpu.why(software_gpu.software_renderer(listed[0][2]), self.options[1])
         if self.options[1] == "Vulkan" and without_vulkan(self.exe):
@@ -497,17 +494,35 @@ class GeekbenchWorkload(Workload):
         folder = Path(ctx.output_dir)
         folder.mkdir(parents=True, exist_ok=True)
         command, device = [self.exe, *self.options], None
-        if self.gpu:
-            device, why = self._device()
-            if device is None:
-                return WorkloadResult(status="skipped", error=why)
-            command += ["--gpu-platform-id", str(device[0]), "--gpu-device-id", str(device[1])]
+        if not self.gpu:
+            return self._run_once(ctx, folder, command, None)
+        device, why = self._device()
+        if device is None:
+            return WorkloadResult(status="skipped", error=why)
+        other = ""
+        for number in [device, *(r for r in self._rows if r[:2] != device[:2])]:
+            result = self._run_once(ctx, folder, [*command, "--gpu-platform-id", str(number[0]),
+                                                  "--gpu-device-id", str(number[1])], device)
+            if result is not None:
+                return result
+            out = folder / "stdout_geekbench.txt"
+            other = opened_another(out.read_text(encoding="utf-8", errors="replace"), device, self._rows)
+        return WorkloadResult(status="invalid", error=f"Geekbench opened {other}, not {device[2]}: not run on another card")
+
+    def _run_once(self, ctx: RunContext, folder: Path, command: List[str],
+                  device: Optional[tuple]) -> Optional[WorkloadResult]:
+        """One start of Geekbench; None when it opened another card than `device` (it is closed at once)."""
         out, err = folder / "stdout_geekbench.txt", folder / "stderr_geekbench.txt"
+        stuck = self._stuck(out, err)
+
+        def wrong_card() -> bool:
+            return bool(device and out.is_file() and opened_another(
+                out.read_text(encoding="utf-8", errors="replace"), device, self._rows))
         self._started = time.monotonic()
         try:
             outcome = run_process([*self._prefix(), *command], out, err, ctx.timeout_seconds or self.timeout_seconds, ctx.stop_event,
                                   cwd=str(Path(self.exe).parent), env=self._env,
-                                  give_up=self._stuck(out, err) if self.gpu else None)
+                                  give_up=(lambda: wrong_card() or stuck()) if self.gpu else None)
         finally:
             self._started = None
             if self._prefix():
@@ -515,6 +530,8 @@ class GeekbenchWorkload(Workload):
         common, ended = run_ended(outcome, [*self._prefix(), *command], out, err, ctx.timeout_seconds or self.timeout_seconds)
         if ended:
             return ended
+        if wrong_card():
+            return None
         text = out.read_text(encoding="utf-8", errors="replace")
         hang = err.read_text(encoding="utf-8", errors="replace") if err.is_file() else ""
         if any(mark in hang for mark in CARD_HANG):
