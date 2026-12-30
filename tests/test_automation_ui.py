@@ -96,14 +96,19 @@ def test_plan_runs_in_new_test_session(qapp, tmp_path):
 
 
 def test_emergency_stop(qapp, tmp_path):
-    panel, db = make_panel(tmp_path, [workload("tool_slow", "import time; time.sleep(30)")],
+    began = tmp_path / "began"
+    panel, db = make_panel(tmp_path, [workload("tool_slow", f"import time; open({str(began)!r}, 'w').close(); "
+                                                            "time.sleep(30)")],
                            profile=RunProfile(name="p", repetitions=3, warmup_runs=0))
     panel.set_checked("tool_slow")
     assert panel.start_plan()
     # the GUI thread presses Stop, as the button and the shortcut do (a widget touched from another thread aborts on Linux)
-    QTimer.singleShot(500, panel.emergency_stop)
+    pressed = False
     deadline = time.monotonic() + 30
     while panel.worker.isRunning() and time.monotonic() < deadline:
+        if not pressed and began.exists():      # once the run goes on: 0.5 s was too early on a slow PC (2026-12-30)
+            pressed = True
+            QTimer.singleShot(0, panel.emergency_stop)
         qapp.processEvents()
         time.sleep(0.01)   # a busy loop of processEvents wore out None's count on Linux (PySide6, Python 3.10)
     finish(qapp, panel)
