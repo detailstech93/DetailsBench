@@ -1067,6 +1067,7 @@ def start_tests(window, entries: List[TestEntry], ask=ask_choice, opener=open_re
     if panel.is_running() or window.frame_panel.is_running():
         QMessageBox.information(window, "Run tests", "A run is already going on; wait for it or stop it first.")
         return False
+    line_of(window).clear()         # nothing runs, so nothing waits: a line left behind never joins this one
     prepared = choose_run(window, automatic, others, lone_game, ask, saved)
     if prepared is not None:
         prepared.order = [e.id for e in entries]
@@ -1250,7 +1251,8 @@ def begin(window, p: Prepared, opener=open_report, after=None) -> bool:
         window.line_sessions = []
         helper = _one_prompt_for_games(window)
         begin(window, steps[0].prepared, opener, after)         # confirmed (the phone's start): no question
-        if not (running(window) or window.frame_panel.lhm.active()):      # cancelled or refused: none of them
+        waits = getattr(window.frame_panel, "installing", lambda: False)       # PresentMon first, then the game
+        if not (running(window) or window.frame_panel.lhm.active() or waits()):     # cancelled or refused: none
             line[:] = [w for w in line if w not in rest]
             _end_helper(window)
             window.line_sessions = None
@@ -2105,6 +2107,7 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
         frame.on_game_finished = game_over
         frame.rest_ids = [entry.id]             # its dot blinks while the PC is measured at rest
         line_progress.started(window, [entry], shown or settings, new=after is None)
+        frame.on_not_started = None
         if choice is None:
             frame.benchmark_game()
         else:
@@ -2126,6 +2129,12 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
             def skip_game():                    # owner, 2026-11-04: as Skip in a plan; the line goes on
                 skipped.append(True)
                 frame.emergency_stop()
+            def not_started():      # TUF A15, 2026-12-30: refused after a wait, its line stayed and joined the next
+                frame.on_game_finished = None
+                line_progress.over(window, None, stopped=True)
+                (after or (lambda s: line_next(window, s)))(True)
+            if not frame.is_running():
+                frame.on_not_started = not_started
             window.skip_game = skip_game
             window.tests_page.watch(game_state, frame.emergency_stop,
                                     skip=skip_game if getattr(window, "run_line", []) else None, skip_what="game",

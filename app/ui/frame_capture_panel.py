@@ -428,6 +428,7 @@ class FrameCapturePanel(QGroupBox):
         self.on_own_game: Optional[Callable[[Optional[int], object], None]] = None   # a game started from this panel
         self.games = games
         self._after_tool: Optional[Callable[[], object]] = None
+        self.on_not_started: Optional[Callable[[], None]] = None     # the game waited (a tool, the sensors), then did not start
         self.benchmark_factory = None                    # tests swap in a fake GameBenchmark
         self.linux_which = None                          # tests swap in a fake shutil.which (Linux games)
         self.x11_check = None                            # tests swap in a fake X11 session check
@@ -608,6 +609,7 @@ class FrameCapturePanel(QGroupBox):
             return
         if not isinstance(choice, provision.AssetChoice) or choice.error:
             self.status_label.setText(f"Download not possible: {getattr(choice, 'error', choice)}")
+            self._no_tool()
             return
         emulated = ("\n\nThis PC is ARM64. Intel publishes no native ARM64 build, so the x64 build runs "
                     "under Windows x64 emulation. This is not verified on ARM hardware." if choice.emulated else "")
@@ -621,6 +623,7 @@ class FrameCapturePanel(QGroupBox):
                 f"Saved under {provision.tools_dir(self.data_dir)}.")
         if not self.confirm_download(text):
             self.status_label.setText("Download cancelled; nothing was captured.")
+            self._no_tool()
             return
         self.status_label.setText(f"Downloading {choice.name}...")
         self._run_task(lambda: self.downloader(choice), self._on_downloaded)
@@ -629,6 +632,7 @@ class FrameCapturePanel(QGroupBox):
     def _on_downloaded(self, found):
         if not isinstance(found, provision.Found) or found.error:
             self.status_label.setText(f"Download failed, nothing kept: {getattr(found, 'error', found)}")
+            self._no_tool()
             return
         self.detected = found
         self.show_path()
@@ -636,8 +640,25 @@ class FrameCapturePanel(QGroupBox):
         self._continue_after_tool()
 
     def _continue_after_tool(self):
-        after, self._after_tool = self._after_tool, None
-        (after or self.start_capture)()
+        after = self._after_tool            # kept until it has started: the line of games waits for it (installing)
+        try:
+            (after or self.start_capture)()
+        finally:
+            if self._after_tool is after:
+                self._after_tool = None
+        self._waited()
+
+    def _no_tool(self):
+        self._after_tool = None
+        self._waited()
+
+    def _waited(self):
+        """A tool was waited for: whoever waits for the game (its line) is told when it did not start after all."""
+        if self.lhm.active() or self.installing():
+            return
+        callback, self.on_not_started = self.on_not_started, None
+        if callback is not None and not self.is_running():
+            callback()
 
     def install_mangohud(self, os_release: Optional[dict] = None, which: Callable = shutil.which):
         from app.frames.linux_install import mangohud_install_plan
@@ -687,7 +708,8 @@ class FrameCapturePanel(QGroupBox):
 
     def installing(self) -> bool:
         """A tool for the game is being installed (the game's card shows it, then the game starts)."""
-        return bool(getattr(self, "_installing", None))     # cleared when its answer arrives (_on_installed)
+        # _installing is cleared when its answer arrives (_on_installed); _after_tool: PresentMon for this start
+        return bool(getattr(self, "_installing", None) or self._after_tool)
 
     @Slot(object)
     def _on_installed(self, result):
@@ -699,6 +721,7 @@ class FrameCapturePanel(QGroupBox):
             after()
         elif after is not None and getattr(self, "on_game_finished", None) is not None:
             self.on_game_finished = None        # the game never started: a later one must not open its report
+        self._waited()
 
     def ask_presentmon_file(self) -> str:
         path, _ = QFileDialog.getOpenFileName(self, "Select the official PresentMon executable", "",
@@ -990,8 +1013,14 @@ class FrameCapturePanel(QGroupBox):
                 return False
         if self.is_windows() and self.telemetry_box.isChecked() and not tools_ready:
             started = []
-            self.lhm.ensure(lambda: started.append(self.benchmark_game(tools_ready=True, ask_settings=ask_settings,
-                                                                       counts=counts, confirmed=confirmed)))
+
+            def go():
+                started.append(self.benchmark_game(tools_ready=True, ask_settings=ask_settings, counts=counts,
+                                                   confirmed=confirmed))
+                callback, self.on_not_started = self.on_not_started, None
+                if callback is not None and not started[0]:
+                    callback()                  # cancelled after the wait, as in AutomationPanel.start_plan
+            self.lhm.ensure(go)
             return bool(started and started[0])
         from app.frames.game_benchmark import GameBenchmarkSpec
         profile = self.get_profile()

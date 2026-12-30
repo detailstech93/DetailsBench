@@ -1756,3 +1756,61 @@ def test_a_test_proven_not_to_run_here_stays_listed_and_says_so(qapp):
     assert page.items["blender_gpu"].text(1) == "✔ installed" and page.entry("blender_gpu").can_run()
     page.deleteLater()
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
+def _first_game_waits(qapp, tmp_path, monkeypatch, name, telemetry):
+    """A line of two games whose first one waits for a tool; (window, its frame panel, the waiting answers)."""
+    from app.frames.provision import Found
+    import app.ui.run_tests as rt
+    monkeypatch.setattr(rt, "_one_prompt_for_games", lambda window: "")
+    monkeypatch.setattr(rt, "line_summary", lambda window: None)
+    with patch.object(MainWindow, "start_scan"):
+        w = MainWindow(Database(str(tmp_path / f"{name}.db")), {"cpu_brand": "quick name"})
+    frame, answers = w.frame_panel, []
+    frame.data_dir, frame.output_root, frame.platform_name = tmp_path / "data", tmp_path, "win32"
+    installed = [{"app_id": i, "name": f"Game {i}", "store": "steam", "installed": True, "install_path": str(tmp_path)}
+                 for i in ("1", "2")]
+    frame.games = lambda: installed
+    frame.game_open = lambda folder: []
+    frame.telemetry_box.setChecked(telemetry)
+    exe = tmp_path / "PresentMon.exe"
+    exe.write_bytes(b"MZ")
+    frame.detected = Found(path=str(exe)) if telemetry else None
+    if not telemetry:
+        monkeypatch.setattr(frame, "presentmon_path", lambda: "")
+    monkeypatch.setattr(frame, "_run_task", lambda fn, on_done: answers.append(on_done) or True)
+    lhm = frame.lhm
+    lhm.platform_name, lhm.declined = "win32", False
+    lhm.running, lhm.finder, lhm.confirm = (lambda: False), (lambda: "lhm.exe"), (lambda *a: True)
+    lhm.configurer = lhm.launcher = lambda exe: None
+    lhm._run = lambda fn, on_done: answers.append(on_done)
+    games = [entry(g["app_id"], mode=ASSISTED, group="game", source="steam", ref=g) for g in installed]
+    return w, frame, answers, rt.Prepared([], games, RunChoice(3, 1, 0), order=["1", "2"])
+
+
+def test_a_game_refused_after_the_sensors_wait_leaves_no_line_behind(qapp, tmp_path, monkeypatch):
+    """ASUS TUF A15, 2026-12-30: every setting stood twice in the line; the line before it had never been emptied."""
+    import app.ui.run_tests as rt
+    w, frame, answers, p = _first_game_waits(qapp, tmp_path, monkeypatch, "sensors", telemetry=True)
+    try:
+        frame.confirm = lambda text: False                  # "start?": No
+        assert rt.begin(w, p) and [x.entry.id for x in w.run_line] == ["2"]
+        answers[0](None)                                    # the sensors answer, then the question is refused
+        assert w.run_line == [] and frame.on_game_finished is None
+    finally:
+        w.tests_page.timer.stop()
+        w.close()
+
+
+def test_a_line_waits_for_presentmon_and_ends_when_it_is_refused(qapp, tmp_path, monkeypatch):
+    import app.ui.run_tests as rt
+    from types import SimpleNamespace
+    w, frame, answers, p = _first_game_waits(qapp, tmp_path, monkeypatch, "presentmon", telemetry=False)
+    try:
+        assert rt.begin(w, p) and frame.installing()
+        assert [x.entry.id for x in w.run_line] == ["2"]    # was dropped: only the first game ran after the download
+        answers[0](SimpleNamespace(error="no internet"))
+        assert w.run_line == [] and not frame.installing()
+    finally:
+        w.tests_page.timer.stop()
+        w.close()
