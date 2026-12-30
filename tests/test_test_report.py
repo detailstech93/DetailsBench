@@ -83,6 +83,23 @@ def test_the_card_the_why_and_the_runs_say_it_short():
     assert "Intel Core Ultra 9 275HX" in page                   # (R) and (TM) left out
 
 
+def test_a_game_on_a_full_card_names_the_memory_and_not_heat():
+    """ASUS TUF A15, 2026-12-30: the runs "got hot (73 °C)" while the card's 4 GB were full."""
+    runs = [_run(i, fps, kind="game", name="frames_farcry6", unit="FPS", gpu_load=99.8, series=False)
+            for i, fps in ((1, 29.5), (2, 38.2), (3, 29.5))]
+    for r, watts, heat in zip(runs, (59.4, 66.9, 60.1), (0.07, 0.05, 0.02)):
+        for key, value in {"tel_gpu0_power_avg": watts, "tel_gpu0_temperature_max": 74.0, "tel_gpu0_limit_heat_avg": heat,
+                           "tel_gpu0_limit_power_avg": 0.05, "tel_gpumem0_dedicated_pct_avg": 99.7,
+                           "tel_gpumem0_dedicated_max": 3.86, "tel_gpumem0_dedicated_total_max": 3.87,
+                           "tel_gpu0_sm_clock_avg": 1939.0, "tel_gpu0_sm_clock_max": 1942.0}.items():
+            r["metrics"][key] = {"value": value}
+    page = render_test_report(_export(runs, kind="game", name="frames_farcry6", mean=32.4, cv=15.5)).replace("&#x27;", "'")
+    why = page[page.index("Why this result"):][:1500]
+    assert "The graphics card's memory was full (3.9 of 3.9 GB). The rest used the PC's slower memory." in why
+    assert "its memory was the limit (67 W" in why and "dropped to 59 W, 22.8% slower" in why
+    assert "hot (" not in why and "slowed by heat" not in why and "heat limit" not in why.lower()
+
+
 def test_a_limit_that_was_not_read_is_said_never_taken_as_none():
     # GMKtec G2 Plus, 2026-12-24: "no limit (11 W, hottest 94 °C)" while heat held it and nothing had read that
     for gone, words in ((("heat",), "CPU: no power limit, its heat limit is not read here (130 W"),

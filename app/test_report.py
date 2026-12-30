@@ -431,7 +431,7 @@ def _details(t: _Test) -> List[str]:
             lines += [f"The FPS stayed at {reason.split()[-2]} in every run: this looks like a frame limit, so the PC may be faster.",
                       "Places to look: the game's settings (FPS limit, VSync), the graphics driver, a frame limiter program."]
         elif said.endswith("Not enough VRAM"):
-            lines.append(f"{reason}. The rest used the PC's slower memory.")
+            lines.append(f"{reason[0].upper()}{reason[1:]}. The rest used the PC's slower memory.")
         elif reason.endswith("not at rest"):
             lines.append(f"{reason[0].upper()}{reason[1:]}.")
         elif reason.endswith("only") and "run" in reason:
@@ -468,7 +468,7 @@ DETAIL = {"Power mode changed": "The power mode changed during the test.",
 
 def _why(t: _Test) -> str:
     """Per tested part: what held it back, in one or two short lines (owner: short, one fact per line)."""
-    from app.trust import frame_limit
+    from app.trust import frame_limit, heat_share, memory_full
     parts = [p for p in TEST_PARTS_SHOWN.get(t.kind, ["cpu"]) if p in PART_KEYS]
     lines = [f'<p class="why">• {esc(x)}</p>' for x in _details(t)]
     held = frame_limit(t.done) if t.kind == "game" else None
@@ -487,7 +487,9 @@ def _why(t: _Test) -> str:
                 v = ((busy.get(key) or {}).get(field if key.endswith("_avg") else "max")) if key else None
                 return v if _num(v) else _value(r, key)
             rows.append({"i": r.get("run_index"), "score": r.get("score"), "power": read(power_key),
-                         "temp": read(temp_key), "heat": read(heat_key), "cap": read(cap_key)})
+                         "temp": read(temp_key), "cap": read(cap_key),
+                         "heat": 0.0 if part == "gpu" and heat_share(r, part) == 0 else read(heat_key),
+                         "full": part == "gpu" and t.kind == "game" and memory_full(r)})
         if not any(x["power"] is not None or x["temp"] is not None for x in rows):
             continue        # nothing read (a typed score): nothing to say
         top = max((x["power"] for x in rows if x["power"] is not None), default=None)
@@ -517,7 +519,8 @@ def _why(t: _Test) -> str:
                 what.append(f"{statistics.mean(watts):.0f} W")
             if temps:
                 what.append(f"hottest {max(temps):.0f} °C")
-            limit = "not the limit here" if held and part == "gpu" else _limit_words(
+            limit = "not the limit here" if held and part == "gpu" else \
+                "its memory was the limit" if all(x["full"] for x in steady) else _limit_words(
                 part, len(capped) == len(steady), all(x["heat"] is not None for x in steady),
                 all(x["cap"] is not None for x in steady))
             head = f"{who}{' (' + name + ')' if odd and len(parts) > 1 else ''}"

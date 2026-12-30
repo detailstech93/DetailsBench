@@ -1,5 +1,5 @@
 """Plan 4.2 (2026-12-03): one trust line per test, joined from the checks the app already makes."""
-from app.trust import AGAIN, CARE, NONE, TRUSTED, session_text, verdict
+from app.trust import AGAIN, CARE, NONE, TRUSTED, session_text, short, verdict
 
 
 def run(i, score=10.0, warm=False, status="completed", kind="cpu", name="t", note="", heat=None, manual=False):
@@ -219,6 +219,28 @@ def test_a_blender_scene_bigger_than_the_card_is_the_first_reason():
     assert verdict(export(runs("AMD Radeon RX 6500 XT", 4.0, 4483.0)), "t")["level"] == CARE
 
 
+def test_a_game_held_back_by_a_full_card_says_so_and_not_heat():
+    """ASUS TUF A15 (4 GB), 2026-12-30: Far Cry 6 with ray tracing was put down to heat at 73 °C; without it, hotter,
+    it was at its power limit. The numbers are that card's."""
+    def runs(full, cap, watts, clock=1939.0, heat=0.07, **other):
+        values = {"tel_gpumem0_dedicated_pct_avg": full, "tel_gpu0_load_avg": 99.8, "tel_gpu0_limit_power_avg": cap,
+                  "tel_gpumem0_dedicated_total_max": 3.87, "tel_gpumem0_dedicated_max": 3.86, "tel_gpu0_power_avg": watts,
+                  "tel_gpu0_limit_heat_avg": heat, "tel_gpu0_temperature_max": 74.0, "tel_gpu0_sm_clock_avg": clock,
+                  "tel_gpu0_sm_clock_max": 1942.0, **other}
+        return [dict(run(i, kind="game"), metrics={k: {"value": v} for k, v in values.items() if v is not None})
+                for i in (1, 2, 3)]
+    said = "the graphics card's memory was full (3.9 of 3.9 GB)"
+    assert verdict(export(runs(99.7, 0.05, 59.0), cv=15.5), "t")["reasons"] == [said, "runs differ 15.5%"]
+    assert short(said) == "Not enough VRAM"
+    hot = "graphics card slowed by heat"
+    assert verdict(export(runs(99.7, 0.05, 59.0, clock=1500.0)), "t")["reasons"] == [said, hot]     # heat too: the clock fell
+    assert verdict(export(runs(97.3, 1.0, 85.0, heat=0.0)), "t")["level"] == TRUSTED         # nearly full, at its power limit
+    assert verdict(export(runs(99.7, 1.0, 85.0, heat=0.0)), "t")["level"] == TRUSTED
+    assert verdict(export(runs(99.7, None, 59.0, heat=0.0)), "t")["level"] == TRUSTED        # its limit is not read: not known
+    assert verdict(export(runs(99.7, 0.05, 59.0, heat=0.0, tel_gpumem0_dedicated_total_max=0.5)), "t")["level"] == TRUSTED
+    assert verdict(export(runs(97.3, 0.8, 75.0)), "t")["reasons"] == [hot]                   # as before
+
+
 def test_the_library_says_it_on_the_total_and_that_scene_only():
     from app.library.scores import _trust
     r = {"trust": "Use with care: x", "trust_rule": "2026-12-25", "trust_reasons": [
@@ -260,7 +282,6 @@ def test_every_reason_the_verdict_gives_has_short_words_and_its_details():
             "Start temperature", "BC-250 GPU governor", "KDE input permission")]
     e = export([run(1, heat=0.5, manual=True), run(2, status="failed", note="it broke; more")], items=rest)
     reasons = verdict(e, "t")["reasons"]
-    from app.trust import short
     assert [r for r in reasons if short(r) == r] == ["1 run only"]
     lines = _details(_Test(dict(e, session={"id": 1})))
     assert "3 runs are needed." in lines and "Run 2 failed: it broke." in lines and "Power plan: v." in lines
