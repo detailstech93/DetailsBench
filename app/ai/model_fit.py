@@ -120,8 +120,10 @@ def warning_here(size: str) -> str:
 
 
 SPLIT_GIB = 2.0             # more of the model's own memory than this in the PC's memory: it did not fit on the card
-
-
+# less than that is said only when the card was full too (owner 2026-12-30, Llama 3.1 8B on a 4 GB card: 1.35 GiB in the
+# PC's memory, nothing said). Every result in the library then: models that fit keep up to 1.6 GiB there on a card with
+# room, and 0.1 on a card nearly full. The two limits lie between, an estimate
+SPILL_GIB, CARD_FULL = 0.5, 0.95
 PARTLY = 0.7                # the graphics held less than this share of the model's file: the processor did the rest
 
 
@@ -152,7 +154,9 @@ def split(metrics: Mapping) -> Optional[bool]:
     dedicated, shared = (_reading(metrics, f"tel_gpu_model_{kind}_max") for kind in ("dedicated", "shared"))
     if dedicated is None or shared is None or dedicated < MIN_CARD_GB:
         return None
-    return shared >= SPLIT_GIB
+    used, total = _reading(metrics, "tel_gpumem0_dedicated_max"), _reading(metrics, "tel_gpumem0_dedicated_total_max")
+    full = bool(used and total) and used >= CARD_FULL * total
+    return shared >= (SPILL_GIB if full else SPLIT_GIB)
 
 
 def split_text(metrics: Mapping) -> str:
@@ -163,8 +167,6 @@ def split_text(metrics: Mapping) -> str:
     if held and held[0] < PARTLY * held[1]:      # GEEKOM 2026-12-23: 4.7 tok/s so, 10.6 with every layer there
         return (f"No: the graphics held about {held[0]:.1f} of the model's {held[1]:.1f} GiB, as LM Studio chose; the "
                 "processor did the rest. Slower; compare only with PCs where it was split too")
-    return SPLIT_TEXT
-
-
-SPLIT_TEXT = ("No: it did not fit. Part of the model ran in the PC's memory, done by the processor: slower, the runs "
-              "vary more; compare only with PCs where it was split too")
+    shared = _reading(metrics, "tel_gpu_model_shared_max")
+    return (f"No: it did not fit. {shared:.1f} GiB of it was in the PC's own memory (RAM): slower, the runs vary more; "
+            "compare only with PCs where it was split too")

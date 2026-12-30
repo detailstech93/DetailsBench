@@ -74,7 +74,20 @@ def test_a_model_partly_on_the_graphics_is_said():
     assert model_fit.split(card) is True
     old = {k: v for k, v in windows.items() if k != "model_file"}
     assert not model_fit.split(old)                         # a run before this has no file size: nothing is said
-    assert model_fit.split_text(m(34, gpu_model_dedicated=16.0, gpu_model_shared=10.5)) == model_fit.SPLIT_TEXT
+    assert "10.5 GiB of it was in the PC's own memory" in model_fit.split_text(
+        m(34, gpu_model_dedicated=16.0, gpu_model_shared=10.5))
+
+
+def test_a_little_in_the_pcs_memory_is_said_only_when_the_card_was_full():
+    """Owner 2026-12-30: Llama 3.1 8B on a 4 GB card kept 1.35 GiB in the PC's memory, and the report said nothing. A
+    model that fits a card with room keeps up to 1.6 GiB there too: that is not a split."""
+    def m(model, shared, used, total):
+        return {f"tel_{k}_max": {"mean": v} for k, v in {"gpu_model_dedicated": model, "gpu_model_shared": shared,
+                "gpumem0_dedicated": used, "gpumem0_dedicated_total": total}.items()}
+    assert model_fit.split(m(3.83, 1.35, 3.83, 3.87)) is True
+    assert "1.4 GiB of it was in the PC's own memory (RAM)" in model_fit.split_text(m(3.83, 1.35, 3.83, 3.87))
+    assert model_fit.split(m(17.12, 1.63, 17.97, 23.57)) is False           # fits, the card has room
+    assert model_fit.split(m(3.71, 0.12, 3.71, 3.87)) is False              # fits, the card nearly full
 
 
 def test_an_mlperf_test_that_most_likely_does_not_fit_is_warned(monkeypatch):
