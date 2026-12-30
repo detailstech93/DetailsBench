@@ -36,6 +36,10 @@ def test_rdr2_average_is_read_again_from_the_enlarged_part_after_its_word():
     assert results_average([line], "shot.png", lambda shot, *box: []) == {"avg": 93.41}     # the whole screen's
     assert results_average(["Average FPS: 93.6353"], "shot.png", read) == {"avg": 93.6353} and len(asked) == 1
     assert results_average([line], None, read) == {"avg": 93.41}
+    # TUF A15, 2026-12-30: a first 5 read as S gave no number, or a number ten times too small
+    assert results_average([line], "shot.png", lambda shot, *box: ["FPSS4.32S1"]) == {"avg": 54.3251}
+    assert results_average([line], "shot.png", lambda shot, *box: ["Fpsss.S101"]) == {"avg": 55.5101}
+    assert screen_numbers(["Average FPS SS.S I O"]) == {"avg": 55.51}
 
 
 def test_sottr_average_from_its_results_screen_is_a_cut_whole_number():

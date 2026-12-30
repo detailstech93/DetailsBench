@@ -301,12 +301,17 @@ def _own_result(app_id, since: float) -> Optional[dict]:
     return game_own_result(app_id, since)
 
 
+# session 24 (2026-11-14): OCR read RDR2's 26.1516 as "26.1 S 1 6" and 26.5055 as "26.SOSS": S is 5, O is 0. The first
+# digit too (TUF A15, 2026-12-30): a run in the 50s read "SS.S I O" gave no number, "S4.9254" would have given 4.9254
+OCR_DIGITS = str.maketrans("sSoOiIl", "5500111", " ")
+OCR_NUMBER = r"[\dSOIl][\dSOIl ]*\.[\dSOIl ]*[\dSOIl]"
+
+
 def screen_numbers(lines) -> Optional[dict]:
     """{"avg": ...} from a results screen's text, e.g. "Average FPS: 89.2 1 82" (OCR splits digits: 89.2182), or
     a whole "Average FPS: 32" (Shadow of the Tomb Raider)."""
-    # session 24 (2026-11-14): OCR read RDR2's 26.1516 as "26.1 S 1 6" and 26.5055 as "26.SOSS": S is 5, O is 0
-    found = re.search(r"average fps\W*(\d[\dSO ]*\.[\dSO ]*[\dSO]|\d+)", " ".join(lines or []), re.I)
-    value = float(found.group(1).replace(" ", "").replace("S", "5").replace("O", "0")) if found else None
+    found = re.search(rf"average fps\W*({OCR_NUMBER}|\d+)", " ".join(lines or []), re.I)
+    value = float(found.group(1).translate(OCR_DIGITS)) if found else None
     return {"avg": value} if value and 1 <= value <= 2000 else None
 
 
@@ -321,8 +326,9 @@ def results_average(lines, shot, read_region=None) -> Optional[dict]:
             _, x, y, w, h = words[0]
             if read_region is None:
                 from app.frames.screen_text import read_region
-            found = re.search(r"\d[\dSO ]*\.[\dSO ]*[\dSO]", " ".join(read_region(shot, x + w, max(0, y - h), 12 * h, 3 * h)))
-            value = float(found.group(0).replace(" ", "").replace("S", "5").replace("O", "0")) if found else None
+            text = re.sub(r"\bfps", " ", " ".join(read_region(shot, x + w, max(0, y - h), 12 * h, 3 * h)), flags=re.I)
+            found = re.search(OCR_NUMBER, text, re.I)       # the word's own S is no digit
+            value = float(found.group(0).translate(OCR_DIGITS)) if found else None
             if value and 1 <= value <= 2000:
                 return {"avg": value}
             break
