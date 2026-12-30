@@ -25,6 +25,9 @@ NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the scre
                   "before its benchmark ended",             # a game closed by hand looks the same as one that crashed
                   "DevTools", "browser connection", "too briefly to measure",
                   "printed no scores, only its result page", "only on its result page")      # the score waits to be typed
+# why a game cannot run at its settings on a device: known, of its hardware, with no way around it (owner 2026-12-30). A
+# game that closed for any other reason leaves nothing in the library
+GAME_CANNOT = {"the game ran out of graphics memory at these settings": "not enough graphics memory"}
 TIMEOUT = re.compile(r"^(?:timeout after|no score within) ([\d.]+) s\b.*", re.S)
 
 
@@ -59,6 +62,20 @@ def did_not_work(runs: List[Mapping], created_at) -> Optional[dict]:
     if not found:
         return None
     return {"why": reason(found[-1]), "tried": sum(r.get("status") in FAILED for r in found)}
+
+
+def game_reason(note) -> Optional[str]:
+    """Why this device cannot run a game at the settings this run's note keeps, or None."""
+    text = str(note or "")
+    return next((why for found, why in GAME_CANNOT.items() if found in text and "; Settings used: " in text), None)
+
+
+def game_did_not_run(runs: List[Mapping], created_at) -> Optional[dict]:
+    """{"why", "tried", "note"} of a game without one measured run that this device cannot run at its settings, or None."""
+    if str(created_at or "") < FROM or _stopped(runs):
+        return None
+    found = [r for r in runs if r.get("status") in FAILED and game_reason(r.get("note"))]
+    return {"why": game_reason(found[-1]["note"]), "tried": len(found), "note": found[-1]["note"]} if found else None
 
 
 def not_supported(db) -> Dict[str, str]:
@@ -97,6 +114,28 @@ def is_failure(pkg: Mapping) -> bool:
     return pkg["attribution"].get("kind") == KIND
 
 
+def games_not_run(results: List[Mapping]) -> List[Mapping]:
+    """The games a device cannot run at their settings (owner 2026-12-30): one that gave a number there at the same
+    settings later is left out, on another build of the game too."""
+    from app.library import games, view
+    from app.library.compare import os_family
+    when = lambda p: str(p["session"].get("created_at") or "").replace("T", " ")
+    same = lambda p: (view.unit_of(p), os_family(p), *(games.of(p)[k] for k in ("game", "resolution", "preset")),
+                      games.option_set(p, exact=True))
+    kept = [p for p in results if games.of(p) and not p.get("deleted")]
+    found, works = [p for p in kept if is_failure(p)], {}
+    for p in kept if found else ():
+        if not is_failure(p):
+            works[same(p)] = max(works.get(same(p), ""), when(p))
+    return [p for p in found if works.get(same(p), "") < when(p)]
+
+
+def said(pkg: Mapping) -> str:
+    """In a result's place: "Does not run: not enough graphics memory" of a game, "Did not work: ..." of a test."""
+    from app.library import games
+    return f"{'Does not run' if games.of(pkg) else 'Did not work'}: {pkg['result'].get('why')}"
+
+
 def on_device(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str]] = None) -> List[dict]:
     """The tests that did not work on a device or part, newest first: [{"test", "why", "tried", "date", "os"}]. One that
     gave a result there on the same system later is left out: it works now."""
@@ -104,7 +143,8 @@ def on_device(results: List[Mapping], part_key: str, names: Optional[Mapping[str
     from app.library.compare import os_family
     kept = [p for p in results if not p.get("deleted")]
     by_id = {p["package_id"]: p for p in kept}
-    here = [by_id[r["package_id"]] for r in view.rows(kept, part_key, names)]
+    from app.library import games                # a game stands with its settings among the games
+    here = [p for p in (by_id[r["package_id"]] for r in view.rows(kept, part_key, names)) if not games.of(p)]
     when = lambda p: str(p["session"].get("created_at") or "").replace("T", " ")
     same = lambda p: (view.unit_of(p), os_family(p), p["test"].get("run_as") or p["test"]["id"], p["test"].get("name"))
     works = {}

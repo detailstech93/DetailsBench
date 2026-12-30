@@ -1066,7 +1066,13 @@ $("start").onclick = async () => {
   }
   $("message").textContent = "Starting...";
   try {
-    const d = await (await call("/api/start", body)).json();
+    let d = await (await call("/api/start", body)).json();
+    if (d.ask) {        // a game that does not run here with these settings (owner 2026-12-30)
+      const warning = "WARNING before the run:\n\n" + d.ask.texts.join("\n\n");
+      if (d.ask.others && confirm(warning + "\n\nLeave out and run the rest?")) body.cannot = "without";
+      else if (confirm((d.ask.others ? "" : warning + "\n\n") + "Run anyway?")) body.cannot = "anyway";
+      if (body.cannot) d = await (await call("/api/start", body)).json();
+    }
     $("message").textContent = d.text || d.error || "";
     refresh();
     window.scrollTo({ top: 0, behavior: "smooth" });

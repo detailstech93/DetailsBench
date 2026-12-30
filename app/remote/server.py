@@ -186,6 +186,11 @@ def check_start(body: object, offered: List[str]) -> Tuple[Optional[dict], str]:
         if not isinstance(shutdown, bool):
             return None, "shutdown_after must be true or false"
         out["shutdown_after"] = shutdown
+    cannot = body.get("cannot")                 # the answer to the warning of a game that does not run here
+    if cannot is not None:
+        if cannot not in ("without", "anyway"):
+            return None, "cannot must be without or anyway"
+        out["cannot"] = cannot
     return out, ""
 
 
@@ -436,6 +441,11 @@ def _handler(server: "RemoteServer"):
                 if request is None:
                     self._json(400, {"error": why})
                     return
+                if request.get("game_presets") and "cannot" not in request:
+                    asks = server.api.cannot_run(request["ids"], request["game_presets"], request.get("game_sets"))
+                    if asks["texts"]:
+                        self._json(409, {"ok": False, "text": "Nothing was run.", "ask": asks})
+                        return
                 ok, text = server.api.start(**request)
                 if not ok:      # owner, 2026-11-14: Start tapped three times on the phone, nothing in the log said why
                     logger.info("Start from the remote page refused: %s", text)

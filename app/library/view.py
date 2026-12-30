@@ -6,7 +6,7 @@ from typing import Dict, List, Mapping, Optional
 
 from app import blender_public
 from app.history import REMOTE_ADAPTER
-from app.library import games
+from app.library import failures, games
 from app.trust import HEAT_RULE, IDLE_RULE, TYPED, shown
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
@@ -322,7 +322,7 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
         public = blender_public.of(p)
         out.append({"package_id": p["package_id"], "test": full_name(p),
                     "result": (r.get("text") or "-") if a.get("kind") == "info" else stress_text(p) if stress
-                    else f"Did not work: {r.get('why')}" if a.get("kind") == "failed"
+                    else failures.said(p) if a.get("kind") == "failed"
                     else f"{_number(r.get('mean'))} {p['test'].get('unit') or ''}".strip(),
                     "accuracy": "" if a.get("kind") == "failed" else
                     "; ".join(x for x in ("" if stress else r.get("accuracy"), shown(r.get("trust")), r.get("typed") and TYPED, then_said(r)) if x),

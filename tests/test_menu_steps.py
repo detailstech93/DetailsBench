@@ -7,7 +7,7 @@ import pytest
 from types import SimpleNamespace
 
 from app.frames import screen_text
-from app.frames.game_benchmark import GameBenchmark
+from app.frames.game_benchmark import OUT_OF_MEMORY, GameBenchmark
 from app.frames.menu_steps import StepPlayer, step_problems
 from app.simulation.desktop import parse_chord
 from data.game_start_keys import GAME_MENU_STEPS, menu_steps_for
@@ -150,7 +150,11 @@ def test_a_game_out_of_memory_before_its_benchmark_is_named_and_not_started_agai
                         folder_procs=fakes.folder_procs, closer=fakes.closer,
                         desktop=SimpleNamespace(foreground_pid=lambda: 100 + fakes.run),
                         exe_lister=lambda folder: ["Game.exe"], step_player=player_of).run()
-    assert fakes.launches == 1 and cap.status == "failed" and "ran out of graphics memory" in cap.message
+    assert fakes.launches == 1 and cap.status == "recorded"         # owner 2026-12-30: kept as what it cannot run
+    first, *rest = [w.result for w in cap.windows]
+    assert first.status == "invalid" and first.error.startswith(OUT_OF_MEMORY) and "DEFERRED_MEM" in first.error
+    assert rest and all(r.error == "not run: an earlier run did not complete" for r in rest)
+    assert cap.process == ("game.exe", None)            # stored under the name its results have
 
 
 def test_a_word_that_never_comes_stops_without_guessing(tmp_path):

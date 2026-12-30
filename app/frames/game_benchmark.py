@@ -598,6 +598,13 @@ class GameBenchmark:
             logger.exception("Could not read the screen after the game closed")
         return game_closed.closed_text(self._started, self.alive)
 
+    def _own_process(self) -> Optional[tuple]:
+        """(the game's program, None) of a game that ended before a frame of its benchmark: its result is stored under
+        the same name as one that ran."""
+        exe = self._game_exe or next((game_closed.exe_name(i) for i in self._started.values()
+                                      if not game_closed.is_helper(i)), None)
+        return (exe, None) if exe else None
+
     def _close_game(self) -> str:
         if self._before is None:
             return ""
@@ -1084,16 +1091,19 @@ class GameBenchmark:
         notes = [f"run {i}: {p['notes']}" for i, p in enumerate(passes) if p["notes"]]
         tail = ("; " + "; ".join(notes)) if notes else ""
         stopped = any(p["stopped"] for p in passes) or self.stop_event.is_set()
-        if not any(p["t_mark"] is not None for p in passes):
+        # the settings are too much for this device: kept as what it cannot run, not dropped as a failed start
+        no_memory = (not stopped and bool(passes) and passes[-1]["error"] == OUT_OF_MEMORY
+                     and all(p["t_mark"] is None for p in passes))
+        if not no_memory and not any(p["t_mark"] is not None for p in passes):
             why = next((p["error"] for p in passes if p["error"]), "stopped by user" if stopped else "no run")
             return GameCapture("cancelled" if stopped else "failed", why + tail, command=command)
-        text = self._read_csv()
-        if text is None:
+        text = None if no_memory else self._read_csv()
+        if text is None and not no_memory:
             return GameCapture("cancelled" if stopped else "failed", "PresentMon wrote no capture file"
                                + presentmon_text(outcome.get("out"), None) + tail, command=command)
-        summary = summarize_processes(text)
+        summary = summarize_processes(text) if text else []
         remote = self.remote_session()
-        out, process = [], None
+        out, process = [], self._own_process() if no_memory else None
         for k in range(spec.count):
             is_warmup = k < spec.warmup_runs
             run_index = k if is_warmup else k - spec.warmup_runs + 1
@@ -1103,6 +1113,8 @@ class GameBenchmark:
             if done is None or done["t_mark"] is None:
                 why = ("stopped by user" if stopped else
                        (done or {}).get("error") or "not run: an earlier run did not complete")
+                if no_memory and done is not None and done["error"] == OUT_OF_MEMORY and done["no_results"]:
+                    why += f" (the screen showed: {done['no_results']})"
                 result = WorkloadResult(status="cancelled" if stopped else "invalid", error=why, command=command)
             else:
                 pick = pick_game_process([r for r in summary if r.get("process_id") in done["started"]],
@@ -1497,7 +1509,8 @@ class GameBenchmark:
                 self.sleep(PASS_GAP_SECONDS)
         tail = "; ".join(notes)
         stopped = self.stop_event.is_set()
-        if not out:
+        no_memory = not out and not stopped and last is not None and last.ended == OUT_OF_MEMORY
+        if not out and not no_memory:
             return GameCapture("cancelled" if stopped else (last.status if last else "failed"),
                                tail or "no run", command=last.command if last else None)
         reached, ended = len(out), last.ended if last else None
@@ -1508,8 +1521,9 @@ class GameBenchmark:
                 error="stopped by user" if stopped else ended if ended and k == reached else
                 "not run: an earlier run did not complete")))
         return GameCapture("recorded", f"{reached} of {spec.count} runs reached the benchmark; {tail}",
-                           process=last.process, windows=out, command=last.command,
-                           telemetry_unavailable=last.telemetry_unavailable, display_mode=self.display_mode)
+                           process=self._own_process() if no_memory else last.process, windows=out,
+                           command=last.command, telemetry_unavailable=last.telemetry_unavailable,
+                           display_mode=self.display_mode)
 
     def _fresh_run(self, folder: str) -> Tuple[str, Optional[str]]:
         """Nothing of the last start is left over; the game's settings are written again: (what was, the problem)."""

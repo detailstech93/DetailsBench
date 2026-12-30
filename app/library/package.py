@@ -208,10 +208,11 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         runs = runs_by_test.get(test_id, [])
         measured = [r for r in runs if not r.get("is_warmup") and r.get("status") == "completed"
                     and _finite(r.get("score")) and not r.get("is_test")]
-        dead = None if measured else failures.did_not_work(runs, session.get("created_at"))
         group = (measured or runs or [{}])[0].get("benchmark_type") or ""
-        # a game's failed run is mostly its settings or its start, and its result is filed by those settings
-        if not measured and (not dead or group == "game"):
+        # a game's failed run is mostly its settings or its start: only what the device cannot run is kept
+        dead = None if measured else (failures.game_did_not_run if group == "game" else failures.did_not_work)(
+            runs, session.get("created_at"))
+        if not measured and not dead:
             left.append((test_id, "no measured run"))
             continue
         settings = _settings(manifest, test_id)
@@ -219,7 +220,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                         if name == "stress_minutes"), None)
         if minutes and "stress_minutes" not in settings:
             settings["stress_minutes"] = minutes        # a stress run compares only with one of the same length
-        note = next((r.get("note") for r in measured if r.get("note")), None)
+        note = dead.pop("note", None) if dead else next((r.get("note") for r in measured if r.get("note")), None)
         if "Chromium, not Google Chrome" in (note or ""):
             settings["browser"] = "Chromium"            # web tests: never in one group with Google Chrome's
         emulated = settings.get("comparable_to_native") is False
@@ -253,7 +254,8 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
                 left.append((test_id, "a game measured before its numbers were checked against the game's own "
                                       f"(the library takes games from {games.FROM.replace('T', ' ')} on)"))
                 continue
-            g = games.game_settings(name, note, "whole benchmark" in (note or "") or test_id.endswith("_benchmark"))
+            g = games.game_settings(name, note, bool(dead) or "whole benchmark" in (note or "")
+                                    or test_id.endswith("_benchmark"), never_ran=bool(dead))
             if g is None:
                 left.append((test_id, "not a built-in benchmark of a game the library takes, or its resolution or "
                                       "preset was not recorded"))
@@ -265,7 +267,7 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         stats, judged = (summary or {}).get("stats") or {}, verdict(export, test_id)
         cv = stats.get("cv_percent")
         units = {r.get("unit") for r in measured}
-        unit = units.pop() if len(units) == 1 else None
+        unit = units.pop() if len(units) == 1 else "FPS" if dead and group == "game" else None
         fingerprint = (hashlib.sha256(json.dumps({"test": test_id, **group_of}, sort_keys=True,
                                                  default=str).encode()).hexdigest()[:16] if group == "game"
                        else fingerprint_of(test_id, settings))

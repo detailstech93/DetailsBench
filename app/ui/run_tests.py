@@ -1068,7 +1068,7 @@ def start_tests(window, entries: List[TestEntry], ask=ask_choice, opener=open_re
         QMessageBox.information(window, "Run tests", "A run is already going on; wait for it or stop it first.")
         return False
     line_of(window).clear()         # nothing runs, so nothing waits: a line left behind never joins this one
-    prepared = choose_run(window, automatic, others, lone_game, ask, saved)
+    prepared = warned(window, choose_run(window, automatic, others, lone_game, ask, saved), ask_fit)
     if prepared is not None:
         prepared.order = [e.id for e in entries]
     return prepared is not None and begin(window, prepared, opener)
@@ -1139,6 +1139,59 @@ def settings_of(p: Prepared, entry: TestEntry) -> str:
         return named
     mine = (getattr(choice, "game_presets", None) or {}).get(game[0], getattr(choice, "preset", None))
     return settings_name(game[0], mine, (p.offered.get(game[0]) or (None, None))[0]) if mine is not None else ""
+
+
+def cannot_run(window, p: Prepared) -> List[Tuple[TestEntry, Prepared, str, str]]:
+    """(game, its run, its name with the settings, warning) of the runs whose exact settings this PC was found not to run (owner 2026-12-30)."""
+    from app.ui.tests_page import does_not_run
+    out = []
+    for e in p.automatic + p.others:
+        try:
+            game = game_of(e)
+            for one in by_settings(p, e) if game else ():
+                preset = (one.choice.game_presets or {}).get(game[0], one.choice.preset)
+                if preset is None:
+                    continue
+                wanted = presets.plan_preset(game[0], preset, (p.offered.get(game[0]) or (None, None))[0] or {})[0]
+                found = does_not_run(getattr(window, "db", None), game[0], wanted)
+                if found:
+                    out.append((e, one, f"{e.name} ({settings_of(one, e)})",
+                                f"does not run on this PC, {found[0]} (tried {found[1]})."))
+        except Exception:                           # a check that breaks never stops the run
+            logger.exception("Could not look up whether %s runs here", getattr(e, "name", e))
+    return out
+
+
+def leave_out(p: Prepared, flagged) -> Optional[Prepared]:
+    """The same runs without the flagged ones: a game's other settings stay. None when nothing is left."""
+    sets = dict(p.choice.game_sets or {})
+    gone = set()
+    for e, one, *_ in flagged:
+        app_id = game_of(e)[0]
+        if app_id in sets:
+            sets[app_id] = [s for s in sets[app_id] if s != one.choice.game_presets[app_id]]
+        if not sets.get(app_id):
+            sets.pop(app_id, None)
+            gone.add(app_id)
+    kept = lambda e: (game_of(e) or ("",))[0] not in gone
+    out = dataclasses.replace(p, automatic=[e for e in p.automatic if kept(e)], others=[e for e in p.others if kept(e)],
+                              games=[g for g in p.games if g[0] not in gone],
+                              choice=dataclasses.replace(p.choice, game_sets=sets or None))
+    return out if out.automatic or out.others else None
+
+
+def warned(window, p: Optional[Prepared], ask_fit=None) -> Optional[Prepared]:
+    """The runs after the warning about those that do not run here, or None (Cancel, or nothing left)."""
+    flagged = cannot_run(window, p) if p is not None else []
+    if not flagged:
+        return p
+    answer = (ask_fit or ask_unfit)(window, [name for _, _, name, _ in flagged], [why for *_, why in flagged])
+    if answer == "anyway":
+        return p
+    left = leave_out(p, flagged) if answer == "without" else None
+    if left is None:
+        window.status_label.setText("Nothing was run.")
+    return left
 
 
 def lacking_asked(p: Prepared) -> Dict[str, str]:
@@ -1315,7 +1368,7 @@ def prepare_one(window, entry: TestEntry, ask=ask_choice) -> Optional[Prepared]:
     lone_game = not automatic and len(others) == 1 and others[0].source == "steam"
     if not automatic and not lone_game:
         return None
-    prepared = choose_run(window, automatic, others, lone_game, ask)
+    prepared = warned(window, choose_run(window, automatic, others, lone_game, ask))
     wl = entry.ref
     if prepared is not None and automatic and hasattr(wl, "configure") and getattr(wl, "asks_settings", True):
         settings = window.automation_panel.choose_settings(wl)

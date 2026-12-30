@@ -364,7 +364,8 @@ def test_answers_are_made_on_the_qt_thread(qapp):
 def test_the_switch_window_shows_a_new_code(tmp_path, qapp, monkeypatch):
     from app.ui import folder_check
     looked = []
-    monkeypatch.setattr(folder_check, "look", lambda w, now: looked.append(w))     # its folders, while the owner is at the PC
+    # its folders, while the owner is at the PC; a main window left by another test may look at its own meanwhile
+    monkeypatch.setattr(folder_check, "look", lambda w, now: looked.append(w) if w is window else None)
     from app.ui.remote_control import RemoteControl, RemoteDialog
     window = SimpleNamespace(frame_panel=SimpleNamespace(data_dir=tmp_path),
                              automation_panel=SimpleNamespace(output_root=str(tmp_path / "runs")),

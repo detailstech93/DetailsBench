@@ -619,8 +619,10 @@ class ResultsPage(QWidget):
 
     # ---- the library -------------------------------------------------------------------------------------------
     def _kept(self) -> list:
-        return [p for p in getattr(self.library, "results", []) if not p.get("deleted")
-                and not failures.is_failure(p)]          # those have their own list on the device page
+        found = getattr(self.library, "results", [])
+        games_not_run = {id(p) for p in failures.games_not_run(found)}
+        return [p for p in found if not p.get("deleted")        # a test's failures have their own list on the device page
+                and (not failures.is_failure(p) or id(p) in games_not_run)]
 
     def _results(self) -> list:
         """The library's results, each score of a test with several a line of its own (owner 2026-12-25)."""
@@ -823,7 +825,7 @@ class ResultsPage(QWidget):
             rows.addWidget(value, n, 1)
             rows.addWidget(_label(newest["date"][:10], "sub"), n, 2)
             pkg = by_id.get(newest["package_id"])
-            if pkg is not None and not newest["stress"]:
+            if pkg is not None and not newest["stress"] and not failures.is_failure(pkg):
                 rows.addWidget(_link("Rank ›", lambda checked=False, k=compare._test_key(pkg), o=games.option_set(pkg):
                                      self.rank_by(k, o)),
                                n, 3)
@@ -940,6 +942,9 @@ class ResultsPage(QWidget):
             who.setWordWrap(True)          # a long name was cut
             who.setFixedWidth(240)
             grid.addWidget(who, n, 0)
+            if row["dead"][n - 1]:              # no number and no bar: why it does not run there
+                grid.addWidget(QLabel(row["dead"][n - 1]), n, 1, 1, 2)
+                continue
             grid.addWidget(_with_options(Bar(share, color), _ran_as(cell) if cell else "",
                                          cell["playable"] if cell else None, cell["public"] if cell else None), n, 1)
             value = QLabel(cell["text"] if cell else "-")
@@ -1053,7 +1058,8 @@ class ResultsPage(QWidget):
             return col.addStretch(1)
         both = [r for r in result["rows"] if r["all"]]
         one = [r for r in result["rows"] if not r["all"]]
-        col.addWidget(_label(f"{len(both)} test{'' if len(both) == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
+        ran_all = sum(all(r["cells"]) for r in both)
+        col.addWidget(_label(f"{ran_all} test{'' if ran_all == 1 else 's'} {'both' if len(names) == 2 else 'all'} ran on the same system. "
                              f"Bars: % of the faster one.\nWindows against Linux: leave one device alone.", "sub"))
         colors = [BAR_COLORS[self.chosen.index(k)] for k in left]       # as on the chips above
         for row in both:
@@ -1220,9 +1226,18 @@ class ResultsPage(QWidget):
                 pct.setMinimumWidth(50)
                 grid.addWidget(pct, n, 4)
                 self.rank_rows.append((part["name"], cell["text"], f"{round(share * 100)}%"))
+            for d in result["does_not_run"]:                    # no place and no bar
+                n = grid.rowCount()
+                name = QLabel(escape(d["name"]))
+                name.setWordWrap(True)
+                name.setFixedWidth(240)
+                name.setStyleSheet(f"color: {BAR_COLORS[0]}; font-weight: bold;" if d["key"] in mine else "")
+                grid.addWidget(_label("-", "sub"), n, 0)
+                grid.addWidget(name, n, 1)
+                grid.addWidget(QLabel(d["text"]), n, 2, 1, 3)
             if row["notes"]:
                 notes = _label("; ".join(row["notes"]), "sub")
                 notes.setWordWrap(True)
-                grid.addWidget(notes, len(result["parts"]) + 1, 0, 1, 5)
+                grid.addWidget(notes, grid.rowCount(), 0, 1, 5)
         col.addWidget(card)
         col.addStretch(1)

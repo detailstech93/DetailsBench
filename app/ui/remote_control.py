@@ -233,15 +233,44 @@ def short_words(key: str, pairs: list) -> list:
     return [[v, PresetBox.SHORT.get((key, v), text)] for v, text in pairs]
 
 
+def _page_presets(entries, game_presets: Optional[dict], game_sets: Optional[dict]) -> Tuple[dict, dict]:
+    """({Steam id: preset}, {Steam id: [preset, ...]}) of the games, from what the page sent by test id."""
+    from app.games import presets
+    from app.ui import run_tests
+    chosen = {run_tests.game_of(e)[0]: presets.GamePreset.from_dict((game_presets or {}).get(e.id))
+              for e in entries if run_tests.game_of(e) and e.id in (game_presets or {})}
+    sets = {run_tests.game_of(e)[0]: [presets.GamePreset.from_dict(p) for p in game_sets[e.id]]
+            for e in entries if run_tests.game_of(e) and (game_sets or {}).get(e.id)}
+    chosen.update({app_id: several[0] for app_id, several in sets.items()})
+    return chosen, sets
+
+
+def cannot_run(window, ids: List[str], game_presets: Optional[dict] = None, game_sets: Optional[dict] = None) -> dict:
+    """{"texts": a warning for each run the page asks for that this PC was found not to run, "others": the line has
+    other runs}: asked on the phone before the start (owner 2026-12-30)."""
+    from app.ui import run_tests
+    entries = [e for e in remote_entries(window.tests_page.entries) if e.id in ids]
+    games = [g for g in (run_tests.game_of(e) for e in entries) if g]
+    if not games or not game_presets:
+        return {"texts": [], "others": False}
+    chosen, sets = _page_presets(entries, game_presets, game_sets)
+    p = run_tests.Prepared([], entries, run_tests.RunChoice(1, 0, 0, None, game_presets=chosen, game_sets=sets or None),
+                           games, run_tests.read_offered(games, window.frame_panel.data_dir))
+    found = run_tests.cannot_run(window, p)
+    return {"texts": [f"{name}: {why}" for _, _, name, why in found],
+            "others": bool(found) and run_tests.leave_out(p, found) is not None}
+
+
 def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, cooldown_seconds: int,
                  launch: Optional[Callable] = None, stress_minutes: Optional[int] = None,
                  game_presets: Optional[dict] = None, shutdown_after: bool = False,
                  defer: bool = False, test_settings: Optional[dict] = None,
-                 game_sets: Optional[dict] = None) -> Tuple[bool, str]:
+                 game_sets: Optional[dict] = None, cannot: Optional[str] = None) -> Tuple[bool, str]:
     """Start the tests the page picked, like Run selected on the Tests screen but without its windows.
     game_presets: {test id: preset dict} chosen on the page's Games section (none: the last preset).
     test_settings: {test id: its settings}, for a test that asks them before a run (llama-benchy).
-    game_sets: {test id: [preset dict, ...]}, a game run once with each, one after another (owner 2026-12-25)."""
+    game_sets: {test id: [preset dict, ...]}, a game run once with each, one after another (owner 2026-12-25).
+    cannot: "without" leaves out the runs this PC was found not to run, as answered on the phone."""
     from app.ui import run_tests
     from app.ui.automation_panel import EXTRA_RUNS
     panel, page = window.automation_panel, window.tests_page
@@ -268,11 +297,7 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
     preset, per_game, sets = None, None, {}
     if games:
         from app.games import presets, screen_modes
-        chosen = {run_tests.game_of(e)[0]: presets.GamePreset.from_dict((game_presets or {}).get(e.id))
-                  for e in entries if run_tests.game_of(e) and e.id in (game_presets or {})}
-        sets = {run_tests.game_of(e)[0]: [presets.GamePreset.from_dict(p) for p in game_sets[e.id]]
-                for e in entries if run_tests.game_of(e) and (game_sets or {}).get(e.id)}
-        chosen.update({app_id: several[0] for app_id, several in sets.items()})
+        chosen, sets = _page_presets(entries, game_presets, game_sets)
         offered_now = run_tests.read_offered(games, data_dir)
         for app_id, several in sets.items():    # before anything starts, not in the middle of the line
             choices = (offered_now.get(app_id) or (None, None))[0]
@@ -327,6 +352,11 @@ def remote_start(window, ids: List[str], repetitions: int, warmup_runs: int, coo
                                       [e for e in entries if e.source == "steam"], choice, games,
                                       offered_now, confirmed=True, order=list(ids),
                                       tools_ready=tools_ready)
+        if cannot == "without":
+            prepared = run_tests.leave_out(prepared, run_tests.cannot_run(window, prepared))
+            if prepared is None:
+                return False, "Nothing was run."
+            entries, sets = prepared.automatic + prepared.others, prepared.choice.game_sets or {}
         started = go(launch or run_tests.begin)(window, prepared)
     else:
         started = go(launch or run_tests.launch)(window, entries, choice, confirm=confirm, tools_ready=tools_ready,
@@ -735,14 +765,17 @@ class RemoteApi:
         return out
 
     def start(self, ids, repetitions, warmup_runs, cooldown_seconds, stress_minutes=None,
-              game_presets=None, shutdown_after=False, test_settings=None, game_sets=None) -> Tuple[bool, str]:
+              game_presets=None, shutdown_after=False, test_settings=None, game_sets=None, cannot=None) -> Tuple[bool, str]:
         for s in (test_settings or {}).values():    # the name goes to LM Studio's `lms load`: only from its own list
             if s["model"] not in self.models_shown:
                 return False, f"{s['model']} is not in LM Studio's list: open the settings again and choose a model."
         return self.main.run(lambda: remote_start(self.window, ids, repetitions, warmup_runs, cooldown_seconds,
                                                   stress_minutes=stress_minutes, game_presets=game_presets,
                                                   shutdown_after=shutdown_after, defer=True,
-                                                  test_settings=test_settings, game_sets=game_sets))
+                                                  test_settings=test_settings, game_sets=game_sets, cannot=cannot))
+
+    def cannot_run(self, ids, game_presets=None, game_sets=None) -> dict:
+        return self.main.run(lambda: cannot_run(self.window, ids, game_presets, game_sets))
 
     def _phone_queueable(self) -> List[str]:
         """Queue next from the phone (owner, 2026-10-24): the automatic tests that join the run going on with no

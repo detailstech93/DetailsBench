@@ -806,7 +806,8 @@ class MainWindow(QMainWindow):
                 box = GameSettings(games, read_offered(games, data_dir), game_presets(data_dir, games), gpu)
             except Exception:
                 logger.exception("Could not read the games' settings")
-        from app.ui.tests_page import last_result
+        from app.ui.tests_page import does_not_run, last_result
+        self.tests_page.does_not_run = lambda app_id, wanted: does_not_run(self.db, app_id, wanted)
         self.tests_page.last_result = lambda test_id, app_id=None, wanted=None: last_result(self.db, test_id, app_id,
                                                                                             wanted)
         self.tests_page.set_game_box(box)

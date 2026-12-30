@@ -70,11 +70,41 @@ def progress_percent(state: RunState) -> Optional[int]:
 
 def forced_matches(note: str, wanted: Dict[str, object]) -> bool:
     """The run's note wrote every one of these settings ("Forced: resolution 2560x1440, preset Ultra, ...")."""
+    items = _forced(note)
+    return items is not None and all(f"{k} {v}" in items for k, v in wanted.items())
+
+
+def _forced(note) -> Optional[set]:
     forced = next((part[len("Forced: "):] for part in str(note or "").split("; ") if part.startswith("Forced: ")), None)
-    if forced is None:
-        return False
-    items = set(forced.split(", "))
-    return all(f"{k} {v}" in items for k, v in wanted.items())
+    return None if forced is None else set(forced.split(", "))
+
+
+def _day(when) -> str:
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(str(when)).strftime("%d %b").lstrip("0")
+    except ValueError:
+        return str(when)[:10]
+
+
+def does_not_run(db, app_id, wanted: Optional[Dict[str, object]]) -> Optional[tuple]:
+    """(why, "30 Dec") when the game's newest try here with exactly these forced settings ended because this PC cannot
+    run them (owner 2026-12-30), else None. Other settings are never guessed from it."""
+    from app.library.failures import GAME_CANNOT, game_reason
+    if not app_id or not wanted:
+        return None
+    try:
+        cur = db._get_connection().cursor()
+        cur.execute("SELECT note, timestamp FROM results WHERE benchmark_name LIKE 'frames_%' AND note LIKE ? AND "
+                    "COALESCE(is_test, 0) = 0 AND ((passed = 1 AND score IS NOT NULL) OR "
+                    + " OR ".join(["note LIKE ?"] * len(GAME_CANNOT)) + ") ORDER BY id DESC",
+                    [f"%game_{app_id}_%"] + [f"%{text}%" for text in GAME_CANNOT])
+        wants = {f"{k} {v}" for k, v in wanted.items()}
+        found = next((r for r in cur.fetchall() if _forced(r[0]) == wants), None)
+    except Exception:                       # no database (or an older one)
+        return None
+    why = game_reason(found[0]) if found else None
+    return (why, _day(found[1])) if why else None
 
 
 def last_result(db, test_id: str, app_id: Optional[str] = None,
@@ -99,12 +129,7 @@ def last_result(db, test_id: str, app_id: Optional[str] = None,
         mean, unit, when = cur.fetchone()
     except Exception:                       # no database (or an older one): no result shown
         return None
-    try:
-        from datetime import datetime
-        day = datetime.fromisoformat(str(when)).strftime("%d %b").lstrip("0")
-    except ValueError:
-        day = str(when)[:10]
-    return f"{mean:,.1f}", unit or "", day
+    return f"{mean:,.1f}", unit or "", _day(when)
 
 
 def progress_line(state: RunState) -> str:
@@ -535,6 +560,7 @@ class TestsPage(QWidget):
         # sets this: can_queue(None) = an install is going on that takes more, can_queue(entry) = this one can wait
         self.can_queue: Callable[..., bool] = lambda entry=None: False
         self.last_result: Callable[..., Optional[tuple]] = lambda test_id, *a: None   # the window: last_result()
+        self.does_not_run: Callable[..., Optional[tuple]] = lambda app_id, wanted: None      # and does_not_run()
         self.not_supported: Callable[[], Dict[str, str]] = dict     # the window: library/failures.py not_supported()
         self.can_add: Callable[[], bool] = lambda: False        # the window: a run that takes queued tests
         self.waiting: Callable[[], Dict[str, str]] = dict        # the window: tests in line after it (their dots)
@@ -755,7 +781,8 @@ class TestsPage(QWidget):
                     wanted = None
             last = self.last_result(test_id, g[0] if g else None, wanted)
             item.set_last(last, other=last is None and wanted is not None
-                          and self.last_result(test_id, g[0] if g else None, None) is not None)
+                          and self.last_result(test_id, g[0] if g else None, None) is not None,
+                          cannot=self.does_not_run(g[0] if g else None, wanted))
 
     def set_game_box(self, box) -> None:
         """The game settings shown under the cards (a PresetBox for the installed games); a run of games takes
@@ -1310,6 +1337,7 @@ class GameCard(QFrame):
         box.addWidget(self.preset, 0, Qt.AlignLeft)
         self.last = QLabel("")
         self.last.setTextFormat(Qt.RichText)
+        self.last.setWordWrap(True)
         box.addWidget(self.last)
         self.settings_at = box.count()      # the game's own settings go here (set_settings)
         self.settings = None
@@ -1367,9 +1395,13 @@ class GameCard(QFrame):
             self.settings.setVisible(not live)
         self.last.setVisible(not live)
 
-    def set_last(self, last: Optional[tuple], other: bool = False) -> None:
+    def set_last(self, last: Optional[tuple], other: bool = False, cannot: Optional[tuple] = None) -> None:
         """(value text, unit, date text) of this PC's last run of the game with the settings shown, or None
-        (other: it ran here, with other settings)."""
+        (other: it ran here, with other settings). cannot: (why, date text), it does not run here with them."""
+        if cannot:
+            day = cannot[1].replace(" ", "\u00a0")      # "30 Dec" stays on one line
+            self.last.setText(f'<b>Does not run: {cannot[0]}</b><span style="color:#9BA1A9"> · {day}</span>')
+            return
         if not last:
             self.last.setText('<span style="color:#9BA1A9">' + ("Not run with these settings yet" if other else
                                                                "Not run on this PC yet") + '</span>')

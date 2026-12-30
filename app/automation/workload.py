@@ -33,6 +33,8 @@ class WorkloadResult:
     stdout_path: Optional[str] = None
     stderr_path: Optional[str] = None
     note: Optional[str] = None             # text kept with a completed run (e.g. the game settings it used)
+    ran_with: Optional[str] = None         # a game this device cannot run: the settings it was tried at, kept after
+                                           # the error (the library files it by them)
     measured_window: Optional[tuple] = None   # (from, to) seconds after the run started: the part that was
                                               # measured (a game's benchmark scene); telemetry is kept for it only
     series: dict = field(default_factory=dict)   # {name: (unit, [(seconds after the start, value)])} kept for charts

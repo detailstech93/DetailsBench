@@ -15,7 +15,7 @@ from datetime import datetime
 from typing import Dict, List, Mapping, Optional
 
 from app import blender_public
-from app.library import games, view
+from app.library import failures, games, view
 from app.library.index import device_name
 from app.library.package import fingerprint_of
 from app.trust import short, uneven
@@ -185,13 +185,18 @@ def filtered(results: List[Mapping], os: str = "", kind: Optional[str] = None, r
             and games.passes(p, rt, upscaling)]
 
 
+def _line(p: Mapping, with_os: bool = True) -> tuple:
+    """The line of a comparison a result stands on."""
+    k = _test_key(p)
+    k = k if with_os else (k[0], "", k[2])
+    options = games.option_set(p)               # a game lines up only with the same options (owner 2026-12-22)
+    return k + (options,) if options else k
+
+
 def _chosen(pkgs: List[Mapping], with_os: bool = True) -> Dict[tuple, Mapping]:
     by_test: Dict[tuple, List[Mapping]] = {}
     for p in pkgs:
-        k = _test_key(p)
-        k = k if with_os else (k[0], "", k[2])
-        options = games.option_set(p)           # a game lines up only with the same options (owner 2026-12-22)
-        by_test.setdefault(k + (options,) if options else k, []).append(p)
+        by_test.setdefault(_line(p, with_os), []).append(p)
     return {k: _pick(v) for k, v in by_test.items()}
 
 
@@ -201,6 +206,7 @@ def compare(results: List[Mapping], part_keys: List[str], names: Optional[Mappin
     names = names or {}
     results = power(results)
     parts, chosen, devices = [], {}, view._device_keys(results)
+    cannot, dead = failures.games_not_run(results), {}
     for key in part_keys:
         own = [p for p in results if p["attribution"]["part_key"] == key]
         # a whole device: what its processor, card, RAM and drive measured too (owner 2026-12-23: two PCs lined up on
@@ -212,8 +218,9 @@ def compare(results: List[Mapping], part_keys: List[str], names: Optional[Mappin
         parts.append({"key": key, "name": view.part_name(own, names) if own
                       else names.get(key) or device_name(mine[0]["pc"])})
         chosen[key] = _chosen([p for p in mine if _scorable(p)])
+        dead[key] = {_line(p): failures.said(p) for p in mine if any(p is x for x in cannot)}
     return {"mode": "parts", "title": " vs ".join(p["name"] for p in parts), "parts": parts,
-            "rows": _rows(parts, chosen)}
+            "rows": _rows(parts, chosen, dead)}
 
 
 def options_compare(results: List[Mapping], names: Optional[Mapping[str, str]] = None) -> List[dict]:
@@ -366,11 +373,19 @@ def ranking(results: List[Mapping], test_key: tuple, names: Optional[Mapping[str
         first = first if same else n
         places.append(first + 1)
     places = [f"{p}=" if places.count(p) > 1 else str(p) for p in places]
+    # after the last place, without one: the devices that cannot run the game at these settings (owner 2026-12-30)
+    dead = {p["attribution"]["part_key"]: p for p in failures.games_not_run(results)
+            if _test_key(p) == test_key[:3] and games.option_set(p) == options
+            and p["attribution"]["part_key"] not in picks
+            and not any(f in (p["attribution"].get("flags") or []) for f in SET_ASIDE)}
+    dead = [{"key": k, "name": view.part_name([q for q in results if q["attribution"]["part_key"] == k], names),
+             "text": failures.said(p)} for k, p in dead.items()]
     test = rows[0]["test"] if rows else str(test_key[0])
     where = test_key[1] or 'OS not recorded'
     return {"mode": "ranking", "title": f"Ranking: {test} ({where}{'' if wanted == CHARGER else ', on ' + wanted})"
             + (f", {games.set_name(options)}" if options else ""),
             "parts": parts,
+            "does_not_run": sorted(dead, key=lambda d: d["name"].lower()),
             "rows": rows, "places": places, "set_aside": aside, "options": options, "sets": sets,
             "pcs": [view.pc_name(picks[k], names, devices) for k in order]}
 
@@ -470,10 +485,13 @@ def run_notes(present: List[Mapping]) -> List[str]:
     return notes
 
 
-def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> List[dict]:
+def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]],
+          dead: Optional[Mapping[str, Mapping[tuple, str]]] = None) -> List[dict]:
+    """dead: {part: {line: what is said in place of a number}}, for a game a device cannot run."""
     rows = []
     for test_key in {k for c in chosen.values() for k in c}:
         picked = [chosen[p["key"]].get(test_key) for p in parts]
+        said = [None if p else ((dead or {}).get(part["key"]) or {}).get(test_key) for part, p in zip(parts, picked)]
         first = next(p for p in picked if p)
         lower = lower_is_better(test_key[2], test_key[0])
         means = [p["result"]["mean"] if p else None for p in picked]
@@ -529,7 +547,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]]) -> L
                      "key": test_key[:3], "options": test_key[3] if len(test_key) > 3 else None,
                      "group": first["test"].get("group") or "", "cells": cells, "best": best, "lead": lead,
                      "no_best": bool(first["test"].get("no_best")),
-                     "all": len(valued) == len(parts), "notes": notes})
+                     "dead": said, "all": all(c or d for c, d in zip(cells, said)), "notes": notes})
     rows.sort(key=lambda r: (not r["all"], view.test_order(r["test"]), r["os"],
                              games.set_order(r["options"]) if r["options"] else (), r["key"]))
     return rows
@@ -552,7 +570,7 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
         for i, (part, cell) in enumerate(zip(parts, row["cells"])):
             if cell is None:
                 bars.append(f'<div class="bar-row"><span class="who">{_e(part["name"])}</span>'
-                            f'<span class="none">no result</span></div>')
+                            f'<span class="none">{_e(row["dead"][i] or "no result")}</span></div>')
                 continue
             width = cell["mean"] / top * 100 if top else 0
             between = interval_text(cell["difference"])
@@ -566,6 +584,8 @@ def report_html(result: Mapping, now: Optional[str] = None) -> str:
                         f'<span class="track"><span class="bar{best}" style="width:{width:.1f}%"></span></span>'
                         f'<span class="val">{_e(cell["text"])} {_e(row["unit"])}{diff}</span>'
                         f'<span class="detail">{_e(detail)}</span></div>')
+        bars += [f'<div class="bar-row"><span class="who">{_e(d["name"])}</span><span class="none">{_e(d["text"])}'
+                 '</span></div>' for d in result.get("does_not_run") or ()]
         better = ("power drawn: no best" if row.get("no_best") else
                   "lower is better" if row["lower_is_better"] else "higher is better")
         notes = "".join(f"<li>{_e(n)}</li>" for n in row["notes"])

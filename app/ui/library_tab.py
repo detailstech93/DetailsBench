@@ -465,8 +465,8 @@ class LibraryTab(QWidget):
         bold.setBold(True)
         for row in self.compared["rows"]:
             texts = [row["test"] + (" (lower is better)" if row["lower_is_better"] else ""), row["os"] or "-"]
-            for cell in row["cells"]:
-                texts.append("-" if cell is None else f"{cell['text']} {row['unit']}".strip()
+            for cell, dead in zip(row["cells"], row["dead"]):
+                texts.append(dead or "-" if cell is None else f"{cell['text']} {row['unit']}".strip()
                              + ("" if cell["diff"] is None else " (" + compare.with_word(
                                  f"{cell['diff']:+.1f}%", cell["difference"]) + ")")
                              + (f" · {_word(cell)}" if cell["playable"] else ""))
@@ -512,6 +512,8 @@ class LibraryTab(QWidget):
                 if cell["playable"]:
                     item.setToolTip(3, ": ".join(cell["playable"][::2]))
                 t.addTopLevelItem(item)
+            for d in result.get("does_not_run") or ():
+                t.addTopLevelItem(QTreeWidgetItem(["-", d["name"], d["text"]]))
         for c in range(t.columnCount()):
             t.resizeColumnToContents(c)
             t.setColumnWidth(c, min(t.columnWidth(c), 360))

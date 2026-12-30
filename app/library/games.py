@@ -62,8 +62,9 @@ def _off(value: Optional[str]) -> Optional[bool]:
     return None if value is None else value.strip().lower() in OFF
 
 
-def game_settings(name: str, note: Optional[str], whole: bool) -> Optional[dict]:
-    """The group and options of a game result from its run note, or None when the library does not take it."""
+def game_settings(name: str, note: Optional[str], whole: bool, never_ran: bool = False) -> Optional[dict]:
+    """The group and options of a game result from its run note, or None when the library does not take it. never_ran:
+    a game that closed before its benchmark shows no resolution of its own, so the one it was set to counts."""
     game = _game(name)
     if game is None or not whole:
         return None
@@ -72,6 +73,7 @@ def game_settings(name: str, note: Optional[str], whole: bool) -> Optional[dict]
     used, forced = p.get("Settings used", ""), p.get("Forced", "")
     res = _value(used, "Resolution", "Display Resolution (the game's report)") or (
         re.search(r"Screen mode during the benchmark: (\d+x\d+)", used) or [None, None])[1]
+    res = res or (_forced(forced, "resolution") if never_ran else None)
     res = res.replace(" ", "") if res else None
     preset = _forced(forced, "preset") or _value(used, "Quality preset", "Preset", "Graphics Quality (the game's report)")
     hit = next((x for x in presets if preset and x.lower() == preset.lower()), None)
@@ -166,7 +168,7 @@ def with_cpu(results):
     for p in results:
         a = p.get("attribution") or {}
         cpu = next((x for x in a.get("linked") or [] if x.get("part") == "cpu"), None)
-        if of(p) and cpu and a.get("part") == "gpu":
+        if of(p) and cpu and a.get("part") == "gpu" and a.get("kind") != "failed":     # the card's memory: not the CPU's
             out.append(dict(p, attribution=dict(a, part="cpu", part_key=cpu["part_key"],
                                                  part_name=cpu["part_name"], variant=None,
                                                  context=dict(cpu.get("context") or {}), linked=[],

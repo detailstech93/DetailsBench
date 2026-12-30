@@ -63,7 +63,7 @@ PLAIN_REASONS = (
 def failure_reason(note: Any) -> str:
     """Why a run did not give a result, in words the owner reads at once: the retry's own error, not the retry note
     ("Retry after a failed try (failed: X); Y" -> Y), with a plain sentence first for a technical error."""
-    text = str(note or "").strip()
+    text = str(note or "").strip().split("; Settings used: ")[0]     # what a game was tried at: not the reason
     if text.startswith(RETRY_NOTE):
         depth = 0
         for i in range(len(RETRY_NOTE) - 1, len(text)):

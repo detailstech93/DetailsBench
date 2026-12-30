@@ -260,8 +260,11 @@ def mark_unverified(capture, rec, each_run: bool = False, screen: Optional[str] 
     capture.message += "; " + why
 
 
-def add_conditions(capture, conditions: List[str], forced: Optional[Dict[str, object]] = None) -> None:
-    """The test conditions on every completed window's note, for the game report (app/report.py)."""
+def add_conditions(capture, conditions: List[str], forced: Optional[Dict[str, object]] = None,
+                   run_dir=None) -> None:
+    """The test conditions on every completed window's note, for the game report (app/report.py). With run_dir (the
+    settings are known to be the ones asked), also on a run the graphics card's memory was not enough for."""
+    from app.frames.game_benchmark import OUT_OF_MEMORY
     parts = []
     if conditions:
         parts.append("Settings used: " + ", ".join(conditions))
@@ -272,6 +275,9 @@ def add_conditions(capture, conditions: List[str], forced: Optional[Dict[str, ob
     for w in getattr(capture, "windows", []):
         if w.result.status == "completed":
             w.result.note = "; ".join(x for x in [w.result.note] + parts if x)
+        elif run_dir is not None and str(w.result.error or "").startswith(OUT_OF_MEMORY):
+            w.result.ran_with = "; ".join(([] if conditions else ["Settings used: not read"]) + parts
+                                          + [f"Run folder: {run_dir}"])
 
 
 class GameBenchmarkWorker(QThread):
@@ -374,7 +380,11 @@ class GameBenchmarkWorker(QThread):
                 mark_unverified(capture, self.forced.record,
                                 each_run=getattr(bench, "settings_guard", None) is not None,
                                 screen=wrong_screen(self.forced, capture))
-            add_conditions(capture, conditions, getattr(self.forced, "requested", None))
+            rec = getattr(self.forced, "record", None)
+            screen = wrong_screen(self.forced, capture) if rec is not None else None
+            kept = rec is not None and rec.mismatch_after_run is not None and not rec.mismatch_after_run and not screen
+            add_conditions(capture, conditions, getattr(self.forced, "requested", None),
+                           self.run_dir if kept else None)
             if capture.status != "recorded":
                 self.finished_plan.emit(f"{capture.status}: {capture.message}; nothing was stored")
                 return
