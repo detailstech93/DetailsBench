@@ -2,6 +2,8 @@
 
 import time
 
+import pytest
+
 from app.database import Database
 from app.export import build_session_export
 from app.history import earlier_comparisons, pc_key
@@ -192,6 +194,37 @@ def test_game_scores_are_compared_only_with_the_same_settings():
     assert effective_game_settings(declared) == {"preset": "High"}
     assert game_settings_issue("cyberpunk2077_builtin_benchmark", {}, forced)["code"] == "game_settings_unknown"
     assert game_settings_issue("tool_a", {}, {}) is None                              # not a game
+
+
+def test_what_a_forced_preset_writes_itself_is_not_taken_from_before_it():
+    """ASUS TUF A15, 2026-12-30: two Tomb Raider sessions at Highest were told apart by the shadows the file had
+    before the app wrote Highest over them."""
+    from app.history import game_settings_issue
+
+    def game(app_id, before, requested):
+        return {"run_settings": {"steam_app_id": app_id, "game_settings": {"before": before, "requested": requested}}}
+    old = {"preset": "High", "texture_quality": 2, "shadow_quality": 2, "level_of_detail": 2, "anti_aliasing": 2}
+    new = {"preset": "Custom", "texture_quality": 3, "shadow_quality": 4, "level_of_detail": 4, "anti_aliasing": 2}
+    a, b = (game("750920", before, {"preset": "Highest"}) for before in (old, new))
+    assert game_settings_issue("frames_sottr", a, b) is None
+    # the owner's own Highest, not forced: the same settings, its parts are not "known for one run only"
+    own = game("750920", dict(old, preset="Highest", texture_quality=3, shadow_quality=3, level_of_detail=3), {})
+    assert game_settings_issue("frames_sottr", own, b) is None and game_settings_issue("frames_sottr", b, own) is None
+    # what the preset does not write is still compared, and so are two Custom ones
+    other = game("750920", dict(new, anti_aliasing=0), {"preset": "Highest"})
+    assert game_settings_issue("frames_sottr", a, other)["message"] == "Different game settings: anti_aliasing 2 -> 0."
+    custom = game("750920", dict(new, shadow_quality=1), {})
+    assert "shadow_quality 4 -> 1" in game_settings_issue("frames_sottr", game("750920", new, {}), custom)["message"]
+
+
+@pytest.mark.parametrize("app_id, forced, replaced", [
+    ("1091500", "preset", "texture_quality"), ("1091500", "upscaler", "dlss_mode"),
+    ("1091500", "ray_tracing", "path_tracing"), ("397540", "preset", "anti_aliasing"),
+    ("1174180", "preset", "shadow_quality"), ("750920", "preset", "ambient_occlusion")])
+def test_each_game_knows_what_its_preset_writes(app_id, forced, replaced):
+    from app.games.settings_file import written_with
+    assert replaced in written_with(app_id, [forced])
+    assert "resolution" not in written_with(app_id, [forced]) and written_with("1", [forced]) == set()
 
 
 def test_ai_runs_with_and_without_mtp_are_never_compared(tmp_path):

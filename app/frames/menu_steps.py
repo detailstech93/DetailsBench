@@ -263,6 +263,7 @@ class StepPlayer:
         self.started_shot: Optional[str] = None     # benchmark_started.png, kept for the report
         self.result_shot: Optional[str] = None      # a "shot" step's screenshot: the benchmark's results
         self.problem: Optional[str] = None
+        self.out_of_memory = ""                      # the game's own window says so: what it said
         self.mark_time: Optional[float] = None       # clock() when the mark step's word was seen
         self.done = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -355,14 +356,22 @@ class StepPlayer:
             if self.stop.is_set():
                 raise _Stop("stopped")
             try:
-                self.in_front()         # brings the game back when it lost the front (it minimizes itself)
+                front = self.in_front()     # brings the game back when it lost the front (it minimizes itself)
             except Exception:
-                pass
+                front = True                # cannot tell
             lines, error = self.reader(self.desktop, self.folder / "screen.png")
             self._log(i, lines, error)
             if not error:
                 last = self._lines = lines
+                # RDR2 at Ultra on a 4 GB card (ASUS TUF A15, 2026-12-30): its window was read for 270 s and nothing
+                # done. By its own code, or in the game's window: another program may show these words too
+                if find_word(lines, "out of memory") and (front or find_word(lines, "err_gfx")):
+                    self.out_of_memory = ", ".join(lines)[:200]
+                    self._keep_shot("out_of_memory.png")
+                    raise _Stop(f"step {i}: the game says it is out of memory ({self._at()})")
                 found = find_word(lines, words)
+                if found and step.get("mark") and not front:
+                    found = None            # the same day: "stop" read on this app's own Stop button, the game gone
                 popup = find_word(lines, list(dismiss))
                 if gone and not found and not popup:
                     self.notes.append(f"{words!r} gone at {self._at()}")

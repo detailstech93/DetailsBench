@@ -114,6 +114,45 @@ def test_rdr2_path_presses_only_after_each_word_and_marks_the_start(tmp_path):
     assert p.started_shot == str(tmp_path / "benchmark_started.png")
 
 
+@pytest.mark.parametrize("front, shown", [(False, ["ERR_GFX_D3D_DEFERRED_MEM", "Out of memory. Please reboot"]),
+                                          (True, ["Error", "Out of memory"])])
+def test_the_games_out_of_memory_window_ends_the_steps_at_once(tmp_path, front, shown):
+    """RDR2 at Ultra on a 4 GB card (ASUS TUF A15, 2026-12-30): the window was read for 270 s and nothing done."""
+    steps = [{"see": "stop", "within": 300, "mark": True}]
+    p, desk, clock = player(tmp_path, steps, [(0, ["Loading"]), (15, shown), (200, ["Stop"])], front=lambda: front)
+    p.run()
+    assert p.mark_time is None and clock.now < 20 and p.out_of_memory == ", ".join(shown)
+    assert "out of memory" in p.problem and (tmp_path / "out_of_memory.png").is_file()
+
+
+def test_words_of_another_program_do_not_start_or_end_the_benchmark(tmp_path):
+    """The same runs: "stop" was then read on DetailsBench's own Stop button, the game gone."""
+    steps = [{"see": "stop", "within": 60, "mark": True}]
+    p, desk, clock = player(tmp_path, steps, [(0, ["DetailsBench", "Stop", "ran out of memory"])], front=lambda: False)
+    p.run()
+    assert p.mark_time is None and p.out_of_memory == "" and "'stop' did not appear" in p.problem
+    p, desk, clock = player(tmp_path, steps, [(0, ["Stop"])], front=lambda: clock.now >= 10)    # the game came back
+    p.run()
+    assert p.problem is None and 10 <= p.mark_time < 15
+
+
+def test_a_game_out_of_memory_before_its_benchmark_is_named_and_not_started_again(tmp_path):
+    fakes = PassFakes(tmp_path)
+
+    def player_of(st):
+        steps = FakeSteps(fakes, problem="step 1: the game says it is out of memory")
+        steps.out_of_memory = "ERR_GFX_D3D_DEFERRED_MEM, Out of memory"
+        return steps
+    s = spec(install_path=str(fakes.install), steps=[{"see": "stop", "within": 60, "mark": True}],
+             benchmark_seconds=60)
+    cap = GameBenchmark(s, tmp_path / "run", None, lambda m: None, linux=False, elevated_runner=fakes.elevated,
+                        launcher=fakes.launcher, snapshot=lambda: [], clock=fakes.clock, sleep=fakes.sleep,
+                        folder_procs=fakes.folder_procs, closer=fakes.closer,
+                        desktop=SimpleNamespace(foreground_pid=lambda: 100 + fakes.run),
+                        exe_lister=lambda folder: ["Game.exe"], step_player=player_of).run()
+    assert fakes.launches == 1 and cap.status == "failed" and "ran out of graphics memory" in cap.message
+
+
 def test_a_word_that_never_comes_stops_without_guessing(tmp_path):
     steps = [{"see": "settings", "within": 30, "press": "z"}, {"see": "stop", "within": 5, "mark": True}]
     p, desk, clock = player(tmp_path, steps, [(0, ["Loading", "Please wait"])])

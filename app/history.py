@@ -252,8 +252,13 @@ def effective_game_settings(manifest: Optional[Mapping]) -> Optional[Dict[str, o
     before = record.get("before") if isinstance(record.get("before"), Mapping) else {}
     requested = record.get("requested") if isinstance(record.get("requested"), Mapping) else {}
     refused = record.get("refused") if isinstance(record.get("refused"), Mapping) else {}
-    values = dict(before)
-    values.update({k: v for k, v in requested.items() if k not in refused})
+    forced = {k: v for k, v in requested.items() if k not in refused}
+    # what a forced preset writes itself is no longer what the file held before (Tomb Raider on the ASUS TUF A15,
+    # 2026-12-30: two sessions at Highest were told apart by the shadows the file had before them)
+    from app.games.settings_file import written_with
+    replaced = written_with(rs.get("steam_app_id"), forced)
+    values = {k: v for k, v in before.items() if k not in replaced}
+    values.update(forced)
     return values or None
 
 
@@ -288,7 +293,11 @@ def game_settings_issue(name: str, before: Optional[Mapping], now: Optional[Mapp
                 "message": "The game's settings are not known for both runs (DLSS, ray tracing, preset...): the "
                            "scores may come from different settings."}
     differ = [f"{k} {_show(a[k])} -> {_show(b[k])}" for k in sorted(set(a) & set(b)) if a[k] != b[k]]
-    one_side = sorted(set(a) ^ set(b))
+    from app.games.settings_file import written_with
+    app_id = next((m["run_settings"].get("steam_app_id") for m in (now, before) if isinstance(m, Mapping)
+                   and isinstance(m.get("run_settings"), Mapping)), None)
+    same = [k for k in set(a) & set(b) if a[k] == b[k] and a[k] not in (None, "Custom")]
+    one_side = sorted((set(a) ^ set(b)) - written_with(app_id, same))      # the same preset: its own parts too
     # far heavier than the other levels: beside a session whose level was not kept it said "faster" or "slower" of two
     # different things (owner 2026-12-29: Psycho against a session of 11 November, drawn with Ultra)
     if "ray_tracing" in one_side and (level := a.get("ray_tracing", b.get("ray_tracing"))) in ("Psycho", "Overdrive"):

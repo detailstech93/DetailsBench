@@ -95,6 +95,7 @@ PART_KEYS = {
     "drive": (None, "tel_drive_temperature_max", "tel_drive_at_heat_limit_avg", None, "tel_drive_activity_avg"),
 }
 SLOWER = 0.5               # % slower than the best run: a run with a cause (heat, less power) is told apart
+NO_CAUSE = 3.0               # % slower with nothing seen to explain it: said (the games' own limit between runs)
 POWER_DROP = 0.93           # a run under 93 % of the strongest run's power "dropped"
 LIMIT_SHARE = 0.5           # at its power limit half the time or more: held by it (app/report.py CAP_SHARE)
 
@@ -489,17 +490,18 @@ def _why(t: _Test) -> str:
             rows.append({"i": r.get("run_index"), "score": r.get("score"), "power": read(power_key),
                          "temp": read(temp_key), "cap": read(cap_key),
                          "heat": 0.0 if part == "gpu" and heat_share(r, part) == 0 else read(heat_key),
-                         "full": part == "gpu" and t.kind == "game" and memory_full(r)})
+                         "full": part == "gpu" and t.kind == "game" and memory_full(r),
+                         "hot_elsewhere": any((_value(r, PART_KEYS[p][2]) or 0) * 100 >= 5 for p in parts if p != part)})
         if not any(x["power"] is not None or x["temp"] is not None for x in rows):
             continue        # nothing read (a typed score): nothing to say
         top = max((x["power"] for x in rows if x["power"] is not None), default=None)
         odd = []
         for x in rows:
             said = []
-            if x["heat"] is not None and x["heat"] > 0:
-                said.append(f"got hot ({x['temp']:.0f} °C)" if x["temp"] is not None else "reached its heat limit")
-                if 100 * x["heat"] >= 5:
-                    said[-1] = f"slowed by heat ({100 * x['heat']:.0f}% of the time)"
+            # from the verdict's own limit on: a mark of single seconds slowed nothing (ASUS TUF A15, 2026-12-30: 2 %
+            # of the coolest run, and it "got hot")
+            if 100 * (x["heat"] or 0) >= 5:
+                said.append(f"slowed by heat ({100 * x['heat']:.0f}% of the time)")
             if top and x["power"] is not None and x["power"] < POWER_DROP * top:
                 said.append(f"dropped to {x['power']:.0f} W")
             pct = faster_percent(x["score"], best, t.lower)
@@ -508,6 +510,9 @@ def _why(t: _Test) -> str:
                 if pct <= -SAME:
                     said.append(f"{-pct:.1f}% slower")
                 odd.append((x["i"], said))
+            elif (not said and not n and t.kind in ("cpu", "gpu", "game") and pct <= -NO_CAUSE and not held
+                  and not x["full"] and not x["hot_elsewhere"]):
+                odd.append((x["i"], [f"{-pct:.1f}% slower, the cause was not seen"]))
         steady = [x for x in rows if x["i"] not in {i for i, _ in odd}]
         watts = [x["power"] for x in steady if x["power"] is not None]
         temps = [x["temp"] for x in steady if x["temp"] is not None]

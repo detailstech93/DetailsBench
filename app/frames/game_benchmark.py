@@ -1293,6 +1293,10 @@ class GameBenchmark:
                     else:
                         self.sleep(self.poll_seconds)
                         continue
+                if getattr(steps, "out_of_memory", ""):
+                    self.results_missing = steps.out_of_memory
+                    done["error"] = OUT_OF_MEMORY
+                    break
                 if self._game_ended(steps):
                     done["t_mark"] = steps.mark_time
                     done["error"] = self._ended_text()
@@ -1638,6 +1642,9 @@ class GameBenchmark:
                         continue
                 if spec.steps and steps is None:
                     steps = self._steps().start()
+                if steps is not None and getattr(steps, "out_of_memory", ""):
+                    ended = OUT_OF_MEMORY
+                    break
                 if whole and steps is not None and self._game_ended(steps):
                     ended = self._ended_text()
                     break

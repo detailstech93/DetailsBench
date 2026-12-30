@@ -59,6 +59,30 @@ def _write_pending(data_dir: Path, pending: Dict[str, str]) -> None:
     partial.replace(path)
 
 
+def written_with(app_id, keys) -> set:
+    """The game's settings that these ones write themselves: a preset writes the texture quality too."""
+    adapter = ADAPTERS.get(str(app_id))
+    if adapter is None:
+        return set()
+    module = adapter.module
+    whole = getattr(module, "WHOLE", {})
+
+    def places(key):
+        if key in whole:
+            return set(whole[key][0])
+        if key == "preset" and hasattr(module, "PRESET_KEYS"):
+            return {name for _, name in module.PRESET_KEYS}
+        setting = module.SETTINGS.get(key)
+        if setting is None:
+            return set()
+        if isinstance(setting, tuple):
+            return set(setting[1]) if isinstance(setting[1], tuple) else {setting}
+        return set(getattr(setting, "refs", None) or getattr(setting, "keys", ()))
+    written = {key: places(key) for key in keys}
+    return {name for name in module.SETTINGS if name not in written and places(name)
+            and any(places(name) <= w for w in written.values())}
+
+
 def _game_name(app_id) -> str:
     try:
         from data.steam_benchmarks import STEAM_BENCHMARK_APPS

@@ -78,7 +78,7 @@ def test_the_card_the_why_and_the_runs_say_it_short():
     page = render_test_report(_ycruncher())
     assert "✓ Trusted" in page and "3 runs" in page and "nothing else busy" not in page
     assert "19.33" in page and "lower is faster" in page and "Runs differ" in page and "0.3%" in page
-    assert "Runs 1-2: no limit" in page and "Run 3: got hot (105 °C), dropped to 119 W, 0.6% slower." in page
+    assert "Runs 1-2: no limit" in page and "Run 3: dropped to 119 W, 0.6% slower." in page
     assert "Warm-up <span class=\"mono\">18.87 s</span>, not counted." in page
     assert "Intel Core Ultra 9 275HX" in page                   # (R) and (TM) left out
 
@@ -98,6 +98,21 @@ def test_a_game_on_a_full_card_names_the_memory_and_not_heat():
     assert "The graphics card's memory was full (3.9 of 3.9 GB). The rest used the PC's slower memory." in why
     assert "its memory was the limit (67 W" in why and "dropped to 59 W, 22.8% slower" in why
     assert "hot (" not in why and "slowed by heat" not in why and "heat limit" not in why.lower()
+
+
+def test_a_slow_run_is_not_put_down_to_single_seconds_of_heat():
+    """Tomb Raider on the ASUS TUF A15, 2026-12-30: the coolest run "got hot" for a mark in 2 % of its seconds."""
+    runs = [_run(i, fps, kind="game", name="frames_sottr", unit="FPS", gpu_load=99.0, series=False)
+            for i, fps in ((1, 50.0), (2, 49.0), (3, 44.0))]
+    for heat, words in ((0.02, "Run 3 (GPU): 12.0% slower, the cause was not seen."),
+                        (0.06, "Run 3 (GPU): slowed by heat (6% of the time), 12.0% slower.")):
+        for r, watts, temp in zip(runs, (74.0, 74.0, 72.0), (84.0, 84.0, 81.0)):
+            for key, value in {"tel_gpu0_power_avg": watts, "tel_gpu0_temperature_max": temp,
+                               "tel_gpu0_limit_heat_avg": heat if r is runs[2] else 0.0,
+                               "tel_gpu0_limit_power_avg": 0.0}.items():
+                r["metrics"][key] = {"value": value}
+        page = render_test_report(_export(runs, kind="game", name="frames_sottr", mean=47.7, cv=6.7))
+        assert words in page and "got hot" not in page
 
 
 def test_a_limit_that_was_not_read_is_said_never_taken_as_none():
