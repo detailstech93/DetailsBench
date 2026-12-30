@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from app.automation.runner import AutomationRunner
+from app.automation.runner import NOT_RUN, AutomationRunner
 from app.automation.workload import WorkloadResult
 from app.database import Database
 from app.frames.game_benchmark import OUT_OF_MEMORY, GameBenchmark, GameBenchmarkSpec, GameCapture, WindowOutcome, plan_for
@@ -309,3 +309,40 @@ def test_the_page_asks_before_it_starts_and_sends_the_answer():
         assert api.started[0]["cannot"] == "anyway"
     finally:
         server.stop()
+
+
+def shown(warm=True):
+    """The game's own report after its warm-up ran out of memory and the counted runs were not started."""
+    from app.test_report import render_test_report
+    wid = "frames_rdr2"
+    first = [dict(tried(wid, "game", ("invalid", None, note_of()), warm=warm)[0], run_index=0)] if warm else []
+    rest = tried(wid, "game", *([] if warm else [("invalid", None, note_of())]), *[("invalid", None, NOT_RUN)] * 3)
+    return render_test_report(session(first + rest))
+
+
+@pytest.mark.parametrize("warm", [True, False])
+def test_the_top_of_the_report_says_it_was_the_memory(warm):
+    # owner's laptop, 2026-12-30: "No result, No run finished", with the reason only in the details at the end
+    page = shown(warm)
+    top = page[:page.index("The runs")]
+    assert "Not enough graphics memory" in top and "No run finished" not in page
+    assert "ran out of graphics memory and closed. Try a lower preset" in top and "1920x1080" in top and "Ultra" in top
+
+
+def test_any_test_whose_warm_up_failed_says_so_though_its_runs_are_listed():
+    from app.trust import verdict
+    runs = [dict(tried("t", "cpu", ("failed", None, "exit code 5"), warm=True)[0], run_index=0),
+            *tried("t", "cpu", ("invalid", None, NOT_RUN))]
+    assert verdict(session(runs), "t")["reasons"] == ["the warm-up failed: exit code 5"]
+
+
+def test_the_phone_note_says_why_and_not_that_the_later_runs_were_not_run():
+    from types import SimpleNamespace as N
+
+    from app import notify
+    def records(error):
+        return [N(is_warmup=i == 0, run_index=i, result=WorkloadResult(status="invalid", error=e))
+                for i, e in enumerate((error, NOT_RUN, NOT_RUN))]
+    assert notify.outcome("RDR2", records(OUT_OF_MEMORY))["text"] == "failed: not enough graphics memory"
+    assert notify.outcome("RDR2", records("the game closed"))["text"] == "failed: the game closed"
+    assert notify.outcome("RDR2", records(NOT_RUN))["text"] == f"failed: {NOT_RUN}"

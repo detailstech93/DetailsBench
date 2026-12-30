@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, List, Optional, Tuple
 
+from app.automation.runner import NOT_RUN
 from app.automation.workload import RunContext, Workload, WorkloadResult
 from app.frames import game_closed
 from app.frames.admin_helper import run_presentmon
@@ -1112,7 +1113,7 @@ class GameBenchmark:
             a = b = 0.0
             if done is None or done["t_mark"] is None:
                 why = ("stopped by user" if stopped else
-                       (done or {}).get("error") or "not run: an earlier run did not complete")
+                       (done or {}).get("error") or NOT_RUN)
                 if no_memory and done is not None and done["error"] == OUT_OF_MEMORY and done["no_results"]:
                     why += f" (the screen showed: {done['no_results']})"
                 result = WorkloadResult(status="cancelled" if stopped else "invalid", error=why, command=command)
@@ -1519,7 +1520,7 @@ class GameBenchmark:
             out.append(WindowOutcome(is_warmup, k if is_warmup else k - spec.warmup_runs + 1, WorkloadResult(
                 status="cancelled" if stopped else "invalid",
                 error="stopped by user" if stopped else ended if ended and k == reached else
-                "not run: an earlier run did not complete")))
+                NOT_RUN)))
         return GameCapture("recorded", f"{reached} of {spec.count} runs reached the benchmark; {tail}",
                            process=self._own_process() if no_memory else last.process, windows=out,
                            command=last.command, telemetry_unavailable=last.telemetry_unavailable,

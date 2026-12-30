@@ -195,6 +195,7 @@ SHORT = [(re.compile(pattern), words) for pattern, words in (
     (r"ran emulated", "Emulated"),
     (r"MTP on \(not the steady speed\)", "MTP on"),
     (r"no measured run completed", "No run finished"),
+    (r"not enough graphics memory for these settings", "Not enough graphics memory"),
     (r"the warm-up failed: .*", "Warm-up failed"),
     (r"Skipped by the user.*", "Skipped"),
     (r"[Ss]peed not steady", "Speed dropped"),
@@ -319,6 +320,8 @@ def typed_reasons(done: List[Mapping]) -> List[str]:
 
 def verdict(export: Mapping, name: str) -> dict:
     """{"level": trusted | care | again | none, "text": the line, "reasons": [...]} for one test of a session."""
+    from app.automation.runner import NOT_RUN
+    from app.library.failures import game_cannot
     from app.report import TEST_PARTS_SHOWN, _emulated
     from app.report_set import busy_runs, busy_what, failure_reason, scores, skipped_note
     runs = [r for r in export.get("runs") or [] if r.get("benchmark_name") == name]
@@ -328,7 +331,10 @@ def verdict(export: Mapping, name: str) -> dict:
     if not done:
         why = skipped_note(runs) or "no measured run completed"
         warm = [r for r in runs if r.get("is_warmup") and r.get("status") in ("failed", "timed_out", "invalid")]
-        if warm and not measured:           # it ended in the warm-up: no run below says why
+        cannot = next(filter(None, (game_cannot(r.get("note")) for r in runs)), None) if kind == "game" else None
+        if cannot:                          # owner 2026-12-30: "No run finished" did not say it was the memory
+            why = f"{cannot} for these settings"
+        elif warm and all(str(r.get("note") or "").startswith(NOT_RUN) for r in measured):  # no run below says why
             why = "the warm-up failed: " + failure_reason(warm[-1].get("note") or warm[-1].get("status")).split("; ")[0]
         return {"level": NONE, "text": f"No result: {why}", "reasons": [why]}
     if kind == "stress":                    # judged by its own work: stable / speed not steady / NOT stable

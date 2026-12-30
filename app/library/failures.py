@@ -64,10 +64,14 @@ def did_not_work(runs: List[Mapping], created_at) -> Optional[dict]:
     return {"why": reason(found[-1]), "tried": sum(r.get("status") in FAILED for r in found)}
 
 
+def game_cannot(text) -> Optional[str]:
+    """Why the game could not run, in a few words, when the reason is one of the device's own; else None."""
+    return next((why for found, why in GAME_CANNOT.items() if found in str(text or "")), None)
+
+
 def game_reason(note) -> Optional[str]:
     """Why this device cannot run a game at the settings this run's note keeps, or None."""
-    text = str(note or "")
-    return next((why for found, why in GAME_CANNOT.items() if found in text and "; Settings used: " in text), None)
+    return game_cannot(note) if "; Settings used: " in str(note or "") else None
 
 
 def game_did_not_run(runs: List[Mapping], created_at) -> Optional[dict]:

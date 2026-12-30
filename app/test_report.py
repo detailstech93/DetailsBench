@@ -445,6 +445,11 @@ def _details(t: _Test) -> List[str]:
         elif reason.startswith("before the run: "):
             name = reason.partition(": ")[2]
             lines += [f"{name}: {i.get('value')}." for i in t.items if i.get("name") == name and not i.get("ok")]
+        elif said == "Not enough graphics memory":
+            lines.append("The game ran out of graphics memory and closed. Try a lower preset or resolution.")
+            used = next((m[1] for r in t.export.get("runs") or [] if r.get("benchmark_name") == t.name
+                         for m in [re.search(r"; Settings used: (.*?)(?:; |$)", str(r.get("note") or ""))] if m), "")
+            lines += [f"Tried at: {used}."] if used else []
         elif reason.startswith("the warm-up failed: ") or said == "Skipped":
             lines.append(f"{reason[0].upper()}{reason[1:]}.")
         elif said == "Power changed":

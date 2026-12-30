@@ -154,6 +154,7 @@ class RunSummary:
 
 
 SKIPPED_BY_USER = "Skipped by the user"
+NOT_RUN = "not run: an earlier run did not complete"        # it says nothing of why: the run before it does
 DROPPED_BY_USER = "Skipped by the user before it started (taken out of the line)"
 
 

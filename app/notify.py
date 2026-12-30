@@ -143,7 +143,8 @@ def _word(session, test_id: str) -> str:
 
 def outcome(name: str, records) -> dict:
     """{"name", "kind": ok, failed or skipped, "text", "tell": worth a note of its own when only problems are sent}."""
-    from app.automation.runner import DROPPED_BY_USER, GPU_NOT_RUN, SKIPPED_BY_USER, gpu_hung
+    from app.automation.runner import DROPPED_BY_USER, GPU_NOT_RUN, NOT_RUN, SKIPPED_BY_USER, gpu_hung
+    from app.library.failures import game_cannot
     from app.problem_report import FAILED
     from app.ui.run_tests import RESULT_PAGE
     measured = [r for r in records if not r.is_warmup]
@@ -162,12 +163,14 @@ def outcome(name: str, records) -> dict:
         if lost:
             text += f" ({len(lost)} of {len(lost | {r.run_index for r in good})} runs failed: {_reason(bad[-1].result.error)})"
         return {"name": name, "kind": "ok", "text": text, "tell": bool(lost), "scored": True}
-    last = (bad or list(records))[-1].result
+    # the runs after a failed one only say that they were not run (RDR2 on a laptop, 2026-12-30)
+    told = [r for r in bad if not str(r.result.error or "").startswith(NOT_RUN)]
+    last = (told or bad or list(records))[-1].result
     error = str(last.error or "")
     if last.status == "skipped":
         quiet = error.startswith((SKIPPED_BY_USER, DROPPED_BY_USER, GPU_NOT_RUN))
         return {"name": name, "kind": "skipped", "text": _reason(error), "tell": not quiet, "quiet": quiet}
-    text = f"failed: {_reason(error or last.status)}"
+    text = f"failed: {game_cannot(error) or _reason(error or last.status)}"
     if gpu_hung(last):
         text += "\nThe graphics card stopped answering. The other tests that use it are not run. Restart the PC."
     return {"name": name, "kind": "failed", "text": text, "tell": True}
