@@ -254,3 +254,39 @@ def test_the_phone_does_not_wait_for_ever_for_an_answer():
     call = PAGE.split("async function call(")[1].split("\n}")[0]
     assert "stop.abort(), ms" in call and "opt.signal = stop.signal" in call
     assert 'call("/api/state", undefined, 4000)' in PAGE and PAGE.count("undefined, 4000)") == 1
+
+
+def test_the_games_line_says_how_long_games_really_took(qapp, tmp_path, monkeypatch):
+    """Owner 2026-12-31: "about 2 min" for five games: one game's measured part, the other four counted as nothing."""
+    from app.catalog import AUTOMATIC, INSTALLED, TestEntry
+    from app.ui.tests_page import TestsPage
+    monkeypatch.setattr(lp, "outcome", lambda db, sid: ("ok", "80 FPS"))
+    clock = {"now": 1000.0}
+    monkeypatch.setattr(lp.time, "monotonic", lambda: clock["now"])
+    w = NS(db=None, frame_panel=NS(data_dir=tmp_path))
+
+    def go(test_id, seconds, group="game", **how):
+        lp.started(w, [NS(id=test_id, name=test_id, group=group)])
+        clock["now"] += seconds
+        lp.over(w, 1, **how)
+    assert lp.game_seconds(w) == {}
+    for seconds in (400, 420, 2000):            # one of them waited long for a quiet PC
+        go("steam_1", seconds)
+    go("steam_1", 30, stopped=True)
+    go("7zip", 60, group="cpu")
+    assert lp.game_seconds(w) == {"steam_1": 420}
+    games = [TestEntry(id=f"steam_{i}", name=f"Game {i}", group="game", mode=AUTOMATIC, state=INSTALLED,
+                       state_reason="", compatible=True, compatibility_reason="", verified=True, official_url=None,
+                       source="steam", ref={"app_id": str(i), "name": f"Game {i}"}, expected_minutes=1.5)
+             for i in (1, 2, 3)]
+    page = TestsPage()
+    page.set_section("games")
+    page.set_entries(games)
+    assert "min" not in page.games_info.text()          # nothing timed yet: no time said
+    page.game_seconds = lambda: lp.game_seconds(w)
+    page.update_run_button()
+    assert "about 7 min + 2 games not timed yet" in page.games_info.text()
+    go("steam_2", 600)
+    go("steam_3", 600)
+    page.update_run_button()
+    assert "<b>about 27 min</b>" in page.games_info.text()

@@ -135,9 +135,10 @@ def compare_sessions(runs_a: List[Mapping], runs_b: List[Mapping],
     sides_a = sides_for_session(runs_a, manifest_a, is_test_a)
     sides_b = sides_for_session(runs_b, manifest_b, is_test_b)
     empty = {"summary": {"included": 0, "stats": {}}, "version": None, "manifest": None, "is_test": False}
-    from app.history import brightness_issue
+    from app.history import brightness_issue, card_issue
     return [_with(compare_benchmark(name, sides_a.get(name, empty), sides_b.get(name, empty)),
-                  brightness_issue(name, sides_a[name], sides_b[name]) if name in sides_a and name in sides_b else None)
+                  (brightness_issue(name, sides_a[name], sides_b[name]) or card_issue(sides_a[name], sides_b[name]))
+                  if name in sides_a and name in sides_b else None)
             for name in sorted(set(sides_a) | set(sides_b))]
 
 

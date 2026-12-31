@@ -4,6 +4,7 @@ show the same."""
 
 import logging
 import re
+import statistics
 import time
 from dataclasses import dataclass
 from typing import Dict, List, Optional
@@ -25,6 +26,7 @@ class Run:
     text: str = ""                  # "80.38 FPS", "142.8 FPS · Run again", "Failed"
     started: float = 0.0
     ended: Optional[float] = None
+    game: bool = False
 
 
 def started(window, entries, settings: str = "", new: bool = True) -> None:
@@ -32,7 +34,8 @@ def started(window, entries, settings: str = "", new: bool = True) -> None:
     if new or getattr(window, "line_log", None) is None:
         window.line_log = []
     one = entries[0] if len(entries) == 1 else None
-    window.line_log.append(Run(one.id, one.name, settings, started=time.monotonic()) if one else
+    window.line_log.append(Run(one.id, one.name, settings, started=time.monotonic(),
+                               game=getattr(one, "group", "") == "game") if one else
                            Run("", f"{len(entries)} tests", started=time.monotonic()))
     page = getattr(window, "tests_page", None)
     if hasattr(page, "show_line"):
@@ -56,6 +59,36 @@ def over(window, session_id: Optional[int], stopped: bool = False, skipped: bool
     run.ended = time.monotonic()
     run.state, run.text = (("skipped", "Skipped") if skipped else ("stopped", "Stopped") if stopped else
                            ("failed", "Failed") if session_id is None else outcome(window.db, session_id))
+    if run.game and run.state in ("ok", "again"):
+        _keep_time(window, run)
+
+
+GAME_SECONDS_KEY = "game_seconds"       # settings.json: {game's test id: seconds of its last whole goes}
+GAME_TIMES_KEPT = 5
+
+
+def _keep_time(window, run: Run) -> None:
+    """How long the game took from start to end (rest check, loading, warm-up, runs, pauses): its stored runs hold only
+    the measured part (owner 2026-12-31: "about 2 min" for five games)."""
+    try:
+        from app.paths import load_settings, save_setting
+        data_dir = window.frame_panel.data_dir
+        kept = load_settings(data_dir)[0].get(GAME_SECONDS_KEY)
+        kept = dict(kept) if isinstance(kept, dict) else {}
+        before = kept.get(run.id) if isinstance(kept.get(run.id), list) else []
+        kept[run.id] = (before + [round(run.ended - run.started)])[-GAME_TIMES_KEPT:]
+        save_setting(data_dir, GAME_SECONDS_KEY, kept)
+    except Exception:
+        logger.exception("Could not keep how long %s took", run.name)
+
+
+def game_seconds(window) -> Dict[str, float]:
+    """{game's test id: seconds one go of it takes on this PC}; a game that has not run yet is not in it."""
+    from app.paths import load_settings
+    kept = load_settings(window.frame_panel.data_dir)[0].get(GAME_SECONDS_KEY)
+    times = {i: [t for t in ts if isinstance(t, (int, float))] for i, ts in kept.items() if isinstance(ts, list)} \
+        if isinstance(kept, dict) else {}
+    return {i: statistics.median(ts) for i, ts in times.items() if ts}
 
 
 def outcome(db, session_id: int) -> tuple:

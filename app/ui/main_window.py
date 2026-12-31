@@ -608,6 +608,7 @@ class MainWindow(QMainWindow):
         self.tests_page.waiting = lambda: __import__("app.ui.run_tests", fromlist=["x"]).line_marks(self)
         from app.ui import line_progress
         self.tests_page.line = lambda: line_progress.info(self)
+        self.tests_page.game_seconds = lambda: line_progress.game_seconds(self)
         self.tests_page.queue_requested.connect(lambda entry: self.queue_install(entry))
         self.asking_winget = set()
         self.winget_answered.connect(self._on_winget_answered)

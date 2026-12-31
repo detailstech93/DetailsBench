@@ -234,6 +234,27 @@ def brightness_issue(name: str, before: Mapping, now: Mapping) -> Optional[dict]
                        "and its watts are in the result"}
 
 
+DEVICE = re.compile(r"\bDevice:\s*([^;]+)")
+
+
+def used_card(side: Mapping) -> Optional[str]:
+    """The graphics card the test says it ran on, when it is one of this PC's cards by name; else None (Linux drivers
+    and OpenCL name a card their own way)."""
+    from app.library.attribution import clean_name
+    said = {clean_name(m.group(1)) for r in side.get("runs") or [] if r.get("status") == "completed"
+            for m in [DEVICE.search(str(r.get("note") or ""))] if m}
+    cards = {clean_name(g.get("name")) for g in _hardware(side.get("manifest")).get("gpus") or []}
+    return said.pop() if len(said) == 1 and said <= cards else None
+
+
+def card_issue(before: Mapping, now: Mapping) -> Optional[dict]:
+    """ASUS TUF A15, 2026-12-29: Geekbench's Vulkan test on the RTX stood against its run on the built-in graphics."""
+    a, b = used_card(before), used_card(now)
+    if not a or not b or a == b:
+        return None
+    return {"level": "block", "code": "graphics_card", "message": f"Different graphics card: {a} -> {b}."}
+
+
 def _unit(runs: List[Mapping]) -> str:
     units = [r.get("unit") for r in runs if r.get("status") == "completed" and r.get("unit")]
     return units[-1] if units else ""
@@ -443,7 +464,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
                 continue                    # another power mode (Balanced vs Best performance)
             issue = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
                      or ai_settings_issue(name, side, now_sides[name])
-                     or brightness_issue(name, side, now_sides[name]) or {})
+                     or brightness_issue(name, side, now_sides[name]) or card_issue(side, now_sides[name]) or {})
             if issue.get("code") == "game_settings_unknown":
                 continue                    # its settings were not recorded: it says nothing beside any (owner 2026-12-27)
             if run_again(db, other_manifest, group):
@@ -479,6 +500,7 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
         for issue in [i for i in (issues[latest["session_id"]],
                                   ai_settings_issue(name, before, now_sides[name]),
                                   brightness_issue(name, before, now_sides[name]),
+                                  card_issue(before, now_sides[name]),
                                   speculative_issue(name, before, now_sides[name])) if i]:
             result["issues"].append(issue)
             if issue["level"] == "block":

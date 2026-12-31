@@ -566,6 +566,7 @@ class TestsPage(QWidget):
         self.can_add: Callable[[], bool] = lambda: False        # the window: a run that takes queued tests
         self.waiting: Callable[[], Dict[str, str]] = dict        # the window: tests in line after it (their dots)
         self.line: Callable[[], Optional[dict]] = lambda: None   # the window: line_progress.info
+        self.game_seconds: Callable[[], Dict[str, float]] = dict    # the window: line_progress.game_seconds
         self.line_on = False    # what runs (or ran last) is a run of tests, not an install
         self.adding = False     # each test's own Run button says "Queue next" (owner, 2026-10-24; not Run selected)
         self.taking = False
@@ -967,9 +968,12 @@ class TestsPage(QWidget):
         self.hint.setVisible(not n and self.section != "games")
         if self.section == "games":
             chosen = self.selected() or [e for e in self.section_entries() if e.can_run()]
-            minutes = sum((e.expected_minutes or 0) * plays.get(e.id, 1) for e in chosen)
+            took = self.game_seconds()
+            seconds = sum(took.get(e.id, 0) * plays.get(e.id, 1) for e in chosen)
+            unknown = sum(e.id not in took for e in chosen)
+            more = f" + {unknown} game{'' if unknown == 1 else 's'} not timed yet" if unknown else ""
             self.games_info.setText(f"<b>{len(chosen)} games</b>&nbsp;&nbsp;"
-                                    + (f"<b>about {round(minutes)} min</b>&nbsp;&nbsp;" if minutes else "")
+                                    + (f"<b>about {line_progress.about(seconds)}{more}</b>&nbsp;&nbsp;" if seconds else "")
                                     + '<span style="color:#9BA1A9">rest check before · one summary at the end'
                                     + ("" if n else " · nothing ticked: all of them run") + "</span>")
         self.run_btn.setToolTip("" if n else "Every test for this PC. Tests that are not installed are listed "

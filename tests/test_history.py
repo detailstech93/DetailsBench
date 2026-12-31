@@ -484,3 +484,31 @@ def test_a_pc_without_a_built_in_screen_is_compared_as_before(tmp_path):
     assert brightness_issue("idle_power", {"runs": [run]}, {"runs": [run]}) is None
     lit = {"status": "completed", "note": "Built-in screen: on, 44% bright, its watts are in the result"}
     assert brightness_issue("glmark2", {"runs": [run]}, {"runs": [lit]}) is None
+
+
+def test_a_test_that_ran_on_the_other_graphics_card_is_not_compared(tmp_path):
+    """ASUS TUF A15, 2026-12-29: Geekbench's Vulkan test ran on the built-in graphics, then on the RTX."""
+    from app.compare import compare_sessions
+    built_in, rtx = "AMD Radeon(TM) Graphics", "NVIDIA GeForce RTX 3050 Ti Laptop GPU"
+    env = dict(ENV, hardware={"unit_id": "aa11", "gpus": [{"name": built_in}, {"name": rtx}]})
+    db = Database(str(tmp_path / "m.db"))
+
+    def run(score, device):
+        sid = db.create_session(f"s{len(db.search_sessions(include_test=True))}")
+        for i in (1, 2, 3):
+            db.create_result(sid, "gpu_test", "gpu", score + i, "points", run_index=i, benchmark_version="7.1",
+                             note=f"Geekbench 7; Device: {device}; Result: x")
+        db.save_session_manifest(sid, manifest(env))
+        time.sleep(1.05)
+        return sid, earlier_comparisons(db, next(s for s in db.search_sessions() if s["id"] == sid),
+                                        db.get_session_manifest(sid), db.get_runs(sid))
+    first, _ = run(10000, built_in)
+    second, (row,) = run(50000, rtx)
+    said = "Different graphics card: AMD Radeon Graphics -> NVIDIA GeForce RTX 3050 Ti Laptop GPU."
+    assert row["compare"]["status"] == "not_comparable" and said in [i["message"] for i in row["compare"]["issues"]]
+    row, = compare_sessions(db.get_runs(first), db.get_runs(second), manifest(env), manifest(env))
+    assert row["status"] == "not_comparable" and said in [i["message"] for i in row["issues"]]
+    _, (row,) = run(10010, built_in)            # the RTX's is newer, and passed over
+    assert [e["session_id"] for e in row["earlier"]] == [first] and row["compare"]["status"] != "not_comparable"
+    _, (row,) = run(50010, "gfx1035")           # a name that is no card of this PC: nothing claimed
+    assert row["compare"]["status"] != "not_comparable"
