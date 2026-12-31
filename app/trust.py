@@ -194,6 +194,7 @@ SHORT = [(re.compile(pattern), words) for pattern, words in (
     (r"power changed between runs", "Power changed"),
     (r"power mode changed", "Power mode changed"),
     (r"typed score, not watched by the app", "Typed, not watched"),
+    (r"not watched by the app", "Not watched"),
     (r"typed score, typed once only", "Typed once"),
     (r"ran emulated", "Emulated"),
     (r"MTP on \(not the steady speed\)", "MTP on"),
@@ -250,7 +251,8 @@ def corrections(note) -> List[str]:
 
 
 def is_typed(done: List[Mapping]) -> bool:
-    return any(r.get("is_manual") for r in done)
+    from app.pro.threedmark import FROM_FILE
+    return any(r.get("is_manual") and FROM_FILE not in str(r.get("note") or "") for r in done)
 
 
 def idle_limit(threads) -> float:
@@ -317,7 +319,7 @@ def typed_reasons(done: List[Mapping]) -> List[str]:
     from app.report_set import OTHER
     typed = [r for r in done if r.get("is_manual")]
     if any(_value(r, OTHER + "avg") is None for r in typed):
-        return ["typed score, not watched by the app"]
+        return ["typed score, not watched by the app" if is_typed(typed) else "not watched by the app"]
     return ["typed score, typed once only"] if any(TWICE not in str(r.get("note") or "") for r in typed) else []
 
 

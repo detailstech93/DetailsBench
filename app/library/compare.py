@@ -122,7 +122,8 @@ def _pick(pkgs: List[Mapping]) -> Mapping:
 
 
 def _scorable(p: Mapping) -> bool:
-    return (not p.get("deleted") and p["attribution"].get("kind") not in SKIP_KINDS
+    # "3DMark" alone: which of its tests it was is not known (before 2026-12-31), so it is like no other
+    return (not p.get("deleted") and p["test"]["id"] != "d3dmark" and p["attribution"].get("kind") not in SKIP_KINDS
             and isinstance(p["result"].get("mean"), (int, float)))
 
 

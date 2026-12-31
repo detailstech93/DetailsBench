@@ -475,7 +475,7 @@ class MainWindow(QMainWindow):
         self.theme_box.setToolTip("Look of the app: the system's setting, light or dark")
         self.theme_box.setCurrentIndex(max(0, self.theme_box.findData(theme.saved())))
         self.theme_box.currentIndexChanged.connect(lambda _i: self.set_theme(self.theme_box.currentData()))
-        # Rescan is the Tests screen's "check again", Report a problem is on About
+        # Rescan is the Tests screen's Refresh, Report a problem is on About
         self.problem_btn = QPushButton("Report a problem")      # owner, 2026-10-23 (app/problem_report.py)
         self.problem_btn.setToolTip("Make a problem report (a zip) and open a GitHub issue to send it to us")
         self.problem_btn.clicked.connect(lambda: self.report_problem())
@@ -1350,9 +1350,20 @@ class MainWindow(QMainWindow):
         if bm.name == pugetbench.LIBRARY_ID:
             dialog = PugetResultDialog(session_label, bm.version, self)
             return dialog.values if dialog.exec() == QDialog.Accepted else None
+        from app.pro import threedmark
+        test = None
+        if bm.name == threedmark.LIBRARY_ID:        # each of 3DMark's tests is a test of its own
+            from PySide6.QtWidgets import QInputDialog
+            ids = {name: test_id for test_id, name in threedmark.TESTS}
+            name, ok = QInputDialog.getItem(self, bm.display_name, "Which test ran?", list(ids), 0, False)
+            if not ok:
+                return None
+            test = ids[name]
         unit = "score" if bm.type == BenchmarkType.WEB else "points"
         dialog = RecordResultDialog(bm.display_name, session_label, unit, self)
-        return dialog.values if dialog.exec() == QDialog.Accepted else None
+        if dialog.exec() != QDialog.Accepted:
+            return None
+        return {**dialog.values, "benchmark_name": test} if test else dialog.values
 
     def _on_record_clicked(self, bm: BenchmarkInfo) -> Optional[int]:
         """Ask for one manual result and store it; the session id, or None when nothing was stored."""
@@ -1371,6 +1382,8 @@ class MainWindow(QMainWindow):
                 sid, name, bm.type.value, values["score"], values["unit"],
                 benchmark_version=bm.version, is_manual=True, status=values["status"],
                 is_warmup=values["is_warmup"], run_index=run_index, note=values["note"])
+            from app.pro import threedmark
+            threedmark.name_test(self.db, sid, name)
         except Exception as exc:
             logger.exception("Could not save result")
             self.run_log.append(f"Result NOT saved: {exc}")

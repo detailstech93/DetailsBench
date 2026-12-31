@@ -18,9 +18,9 @@ RESULT_STATUSES = ("completed", "failed", "timed_out", "cancelled", "skipped",
 
 def current_sql(r: str = "results") -> str:
     """Only the rows of `r` that count: a typed score that was corrected stays in the database as it was, and the row
-    typed after it says "(replaces result <id>)" (owner 2026-12-25)."""
+    typed after it says "(replaces result <id>)" (owner 2026-12-25), under another name when the test was wrong too."""
     return (f"NOT (COALESCE({r}.is_manual, 0) AND EXISTS (SELECT 1 FROM results newer WHERE newer.is_manual = 1 "
-            f"AND newer.session_id = {r}.session_id AND newer.benchmark_name = {r}.benchmark_name "
+            f"AND newer.session_id = {r}.session_id "
             f"AND newer.note LIKE '%(replaces result ' || {r}.id || ')%'))")
 
 

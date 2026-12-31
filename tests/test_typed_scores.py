@@ -166,6 +166,9 @@ def test_pugetbench_keeps_its_application_and_details(qapp):
 
 
 class Db:
+    def get_session_manifest(self, sid):
+        return None
+
     def __init__(self):
         self.rows = []
 
@@ -214,7 +217,7 @@ def test_a_typed_test_asks_how_many_runs_before_it_starts(monkeypatch):
                         frame_panel=SimpleNamespace(is_running=lambda: False),
                         _on_launch_clicked=launched.append,
                         tests_page=SimpleNamespace(offer_record=lambda text, fn, *after: offered.append(text)))
-    e = SimpleNamespace(source="library", name="Speedometer 3", ref="bm")
+    e = SimpleNamespace(source="library", id="speedometer", name="Speedometer 3", ref="bm")
     monkeypatch.setattr(run_tests, "ask_count", lambda window, name: None)
     assert not run_tests.start_other(w, e) and launched == []
     monkeypatch.setattr(run_tests, "ask_count", lambda window, name: 3)

@@ -161,12 +161,13 @@ class ScoresDialog(QDialog):
     def __init__(self, benchmark_label: str, session_label: str, count: int, default_unit: str = "points",
                  links=(), puget: bool = False, puget_version=None, parent=None,
                  metric: Optional[Tuple[str, str]] = None, score_label: str = "score", earlier: Optional[dict] = None,
-                 saved: Optional[dict] = None, checked: bool = False):
+                 saved: Optional[dict] = None, checked: bool = False, tests=(), test: Optional[str] = None):
         """metric: (name, label) of a second number typed beside each run's score (Geekbench CPU: Single-Core next
         to the Multi-Core score); stored as that run's metric. Several: a tuple of them (Geekbench AI's three scores).
         earlier: {metric name, or "" for the score: [scores of the runs typed before these]}.
         saved: {(run, metric name or ""): score} already in, to correct. checked: they were typed twice, so they are
-        shown and only a changed one is typed again; else each is typed once more and compared with the saved one."""
+        shown and only a changed one is typed again; else each is typed once more and compared with the saved one.
+        tests: (id, name) of a program's tests (3DMark), one must be chosen; test: the one it was saved as."""
         super().__init__(parent)
         # not "metric": that name is QWidget.metric(), which Qt calls on every paint
         self.second_metrics = [metric] if metric and isinstance(metric[0], str) else list(metric or ())
@@ -184,7 +185,14 @@ class ScoresDialog(QDialog):
             "Type each score exactly as displayed, then once more to check. Leave a run that did not finish empty."))
         layout.addWidget(self.head)
         form = QFormLayout()
-        self.application = self.app_version = self.preset = None
+        self.application = self.app_version = self.preset = self.test = None
+        if tests:
+            self.test = QComboBox()
+            self.test.addItem("Choose which test ran...", None)
+            for test_id, name in tests:
+                self.test.addItem(name, test_id)
+            self.test.setCurrentIndex(max(0, self.test.findData(test)))
+            form.addRow("Test:", self.test)
         if puget:
             from app.pro import pugetbench
             self.application = QComboBox()
@@ -286,6 +294,9 @@ class ScoresDialog(QDialog):
     def _read(self) -> Optional[dict]:
         """The fields as they are now; None, with the reason in the window, when they cannot be right."""
         self.error.setText("")
+        if self.test is not None and not self.test.currentData():
+            self.error.setText("Choose which test ran: the scores of two tests cannot be compared")
+            return
         scores, metrics = [], {}
         for n, field in enumerate(self.scores):
             k = len(self.second_metrics)
@@ -317,6 +328,8 @@ class ScoresDialog(QDialog):
             return
         values = {"scores": [s for _, s in scores], "runs": scores, "unit": self.unit.text().strip() or "points",
                   "note": self.note.text().strip() or None, "metrics": metrics, "twice": True}
+        if self.test is not None:
+            values["benchmark_name"] = self.test.currentData()
         if self.application is not None:
             from app.pro import pugetbench
             app = self.application.currentText()

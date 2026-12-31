@@ -2019,7 +2019,9 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
     saved.update({(n, k): m[k][0] for n, m in enumerate(kept) for k in keys if k in m})
     checked = all(TWICE in str(r["note"] or "") for r in typed)
     pages = [(RESULT_PAGE.findall(str(r["note"] or "")) or [None])[-1] for r in typed]
-    values = (ask or _ask_scores)(window, entry.name if entry else name or test_id, f"#{session_id}", len(typed), pages,
+    from app.pro import threedmark
+    which = {"tests": threedmark.TESTS, "test": test_id} if threedmark.is_one(test_id) else {}
+    values = (ask or _ask_scores)(window, entry.name if entry else name or test_id, f"#{session_id}", len(typed), pages, **which,
                                   saved=saved, checked=checked, unit=typed[0]["unit"], **({"metric": metric} if metric else {}),
                                   **({"score_label": main[1]} if main else {}))
     if values is None:
@@ -2027,11 +2029,16 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
     labels, changed = {**{k: name for k, name in ([metric] if keys and isinstance(metric[0], str) else metric or ())},
                        "": main[1] if main else "Multi-Core" if keys == ["single_core_score"] else "Score"}, 0
     today = date.today().isoformat()
+    now_id = values.get("benchmark_name") or test_id
+    if which and now_id != test_id and len(values["runs"]) < len(typed):
+        raise ValueError("every run needs its score when the test is changed")
     for n, score in values["runs"]:
         r, new = typed[n], {"": score, **((values.get("metrics") or {}).get(n) or {})}
         was = [f"{labels[k]} was {saved[n, k]:,.10g}" if (n, k) in saved else f"{labels[k]} was empty"
                for k, v in new.items() if saved.get((n, k)) != v]
         old = str(r["note"] or "")
+        if now_id != test_id:
+            was.append(f"the test was {dict(threedmark.TESTS).get(test_id, 'not named')}")
         if not was and TWICE in old and values["unit"] == r["unit"]:
             continue
         if values["unit"] != r["unit"]:
@@ -2045,7 +2052,7 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
         if main:
             numbers[main[0]] = (score, values["unit"])
         series = db.get_result_series(r["id"])
-        result_id = db.create_result(session_id, test_id, r["benchmark_type"], score, values["unit"],
+        result_id = db.create_result(session_id, now_id, r["benchmark_type"], score, values["unit"],
                                      benchmark_version=r["benchmark_version"], is_manual=True, status="completed",
                                      is_warmup=False, run_index=r["run_index"], note=note,
                                      duration_seconds=r["duration_seconds"])
@@ -2053,15 +2060,22 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
         db.save_result_metrics(result_id, numbers)
         db.save_result_series(result_id, {k: (s["unit"], s["points"]) for k, s in series.items()})
         changed += 1
-    return (show_typed(window, session_id, test_id, opener) or True) if changed else None
+    if changed and which:
+        threedmark.name_test(db, session_id, now_id)
+    return (show_typed(window, session_id, now_id, opener) or True) if changed else None
 
 
-def record_scores(window, bm, count: int, ask=None) -> Optional[int]:
-    """Ask for the scores of `count` runs and store each one as a measured MANUAL run; the session id, or None."""
-    from app.pro import pugetbench
+def record_scores(window, bm, count: int, ask=None, since=None) -> Optional[int]:
+    """Ask for the scores of `count` runs and store each one as a measured MANUAL run; the session id, or None.
+    since: when the program was started; 3DMark's own files give the scores of the runs after it, nothing is typed."""
+    from app.pro import pugetbench, threedmark
     label = f"#{window.current_session_id}" if window.current_session_id else "new session"
+    which = {"tests": threedmark.TESTS} if bm.name == threedmark.LIBRARY_ID else {}
+    saved = threedmark.saved_since(since) if which and since else []
+    if saved:
+        return _store_saved(window, bm, saved)
     values = (ask or _ask_scores)(window, bm.display_name, label, count, puget=bm.name == pugetbench.LIBRARY_ID,
-                                  puget_version=bm.version)
+                                  puget_version=bm.version, **which)
     if values is None:
         return None
     sid = window._ensure_session()
@@ -2079,11 +2093,39 @@ def record_scores(window, bm, count: int, ask=None) -> Optional[int]:
         logger.exception("Could not save result")
         window.run_log.append(f"Result NOT saved: {exc}")
         return None
+    if which:
+        threedmark.name_test(window.db, sid, name)
     window.run_log.append(f"Saved {len(values['scores'])} measured run(s) of "
                           f"{values.get('display_name') or bm.display_name} in session #{sid} [MANUAL]")
     window.refresh_history_screen()
     from app.library.sync import after_run
     after_run(window, sid)                  # typed scores go to the library too (GEEKOM 3DMark, 2026-11-18)
+    return sid
+
+
+def _store_saved(window, bm, saved: List[dict]) -> Optional[int]:
+    """The runs 3DMark saved itself, each under its own test; the session id, or None."""
+    from app.pro import threedmark
+    sid = window._ensure_session()
+    if sid is None:
+        window.run_log.append("No database available; result not saved.")
+        return None
+    try:
+        for run in saved:
+            window.db.create_result(sid, run["test"], bm.type.value, run["score"], "points", benchmark_version=bm.version,
+                                    is_manual=True, status="completed", is_warmup=False,
+                                    run_index=len(window.db.get_runs(sid, run["test"], include_test=True)) + 1,
+                                    note=f"{threedmark.FROM_FILE}: {run['file']}")
+            threedmark.name_test(window.db, sid, run["test"])
+    except Exception as exc:
+        logger.exception("Could not save result")
+        window.run_log.append(f"Result NOT saved: {exc}")
+        return None
+    for run in saved:
+        window.run_log.append(f"3DMark {run['name']}: {run['score']:,.0f} points, read from {run['file']}")
+    window.refresh_history_screen()
+    from app.library.sync import after_run
+    after_run(window, sid)
     return sid
 
 
@@ -2096,21 +2138,22 @@ def ask_count(window, name: str) -> Optional[int]:
 
 
 def _ask_scores(window, name: str, session_label: str, count: int, links=(), puget=False, puget_version=None,
-                metric=None, score_label=None, earlier=None, unit="points", saved=None, checked=False):
+                metric=None, score_label=None, earlier=None, unit="points", saved=None, checked=False, **which):
     from app.ui.record_dialog import ScoresDialog
     dialog = ScoresDialog(name, session_label, count, unit or "points", links, puget, puget_version, window, metric=metric,
                           score_label=score_label or ("Multi-Core" if metric and metric[0] == "single_core_score"
                                                          else "score"), earlier=earlier, saved=saved,
-                          checked=checked)
+                          checked=checked, **which)
     return dialog.values if dialog.exec() == QDialog.Accepted else None
 
 
-def record_and_report(window, entry: TestEntry, opener=None, count: int = 1) -> Optional[Path]:
+def record_and_report(window, entry: TestEntry, opener=None, count: int = 1, since=None) -> Optional[Path]:
     """The typed scores are stored, then the session's report is written and opened (PugetBench gets its own
     section there)."""
     from app.ui import reports_folder
     reports_folder.choose(window)                  # the first time: where all reports go
-    sid = record_scores(window, entry.ref, count)
+    before = max((r["id"] for r in window.db.get_runs(include_test=True)), default=0) if since and window.db else 0
+    sid = record_scores(window, entry.ref, count, since=since)
     folder = reports_folder.folder(window)
     if sid is None:
         return False                    # Cancel, or not saved: the scores can still be entered
@@ -2119,8 +2162,12 @@ def record_and_report(window, entry: TestEntry, opener=None, count: int = 1) -> 
     try:
         from datetime import datetime
         runs = window.db.get_runs(sid, include_test=True)
+        # two of 3DMark's tests can end together: a report each
+        new = [r["benchmark_name"] for r in sorted(runs, key=lambda r: r["id"]) if since and r["id"] > before]
         latest = max(runs, key=lambda r: r["id"])["benchmark_name"] if runs else None
-        path = write_report(window.db, sid, folder, only=latest, at=datetime.now().isoformat(timespec="seconds"))
+        paths = [write_report(window.db, sid, folder, only=one, at=datetime.now().isoformat(timespec="seconds"))
+                 for one in dict.fromkeys(new) or [latest]]
+        path = paths[-1]
     except Exception as e:
         logger.exception("Could not write the report")
         window.status_label.setText(f"The score was saved; the report could not be written: {e}")
@@ -2128,7 +2175,8 @@ def record_and_report(window, entry: TestEntry, opener=None, count: int = 1) -> 
     opener = opener or open_report
     window.status_label.setText(f"Score saved in session #{sid}. Report: {path}")
     window.tests_page.offer_report(lambda: opener(path))
-    opener(path)
+    for one in paths:
+        opener(one)
     return path
 
 
@@ -2249,10 +2297,14 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
 
 def start_library(window, entry: TestEntry, count: int, after=None) -> bool:
     """A test that needs you: its app opens, you run it and type its scores (then the line goes on)."""
+    from datetime import datetime
+    since = datetime.now()
     window._on_launch_clicked(entry.ref)
     times = "once" if count == 1 else f"{count} times"
+    from app.pro.threedmark import LIBRARY_ID
+    own = " The app reads them from 3DMark's result files when it finds them." if entry.id == LIBRARY_ID else ""
     window.tests_page.offer_record(f"{entry.name} was started. Run its benchmark {times}, then enter the "
-                                   f"score{'s' if count > 1 else ''}.",
-                                   lambda: record_and_report(window, entry, count=count),
+                                   f"score{'s' if count > 1 else ''}.{own}",
+                                   lambda: record_and_report(window, entry, count=count, since=since),
                                    after or (lambda stopped: line_next(window, stopped)))
     return True

@@ -468,6 +468,7 @@ def _details(t: _Test) -> List[str]:
 
 DETAIL = {"Power mode changed": "The power mode changed during the test.",
           "Typed, not watched": "The app did not watch this run.",
+          "Not watched": "You started this run yourself: the app did not watch it.",
           "Typed once": "Type it twice to confirm it.",
           "Emulated": "This version is not made for this processor.",
           "MTP on": "MTP makes the speed vary."}
@@ -1010,9 +1011,10 @@ def _experts(t: _Test) -> str:
     manifest = t.export.get("manifest") or {}
     app = t.export.get("app") or {}
     commit = str(app.get("git_commit") or "")[:7]
+    from app.trust import is_typed
     how = [("Test", t.title + (f" ({t.detail})" if t.detail else "")),
            ("Program", t.program
-            + (" (typed in by you)" if any(r.get("is_manual") for r in t.done) else "")),
+            + (" (typed in by you)" if is_typed(t.done) else "")),
            # what ran, not what was planned: Geekbench leaves the warm-up out, "Run again" adds runs
            ("Runs", f"{len({r.get('run_index') for r in t.measured})} + {len([r for r in t.runs if r.get('is_warmup')])} "
                     f"warm-up · {'emulated' if t.name in _emulated(t.export) else 'native'}"),
