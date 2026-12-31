@@ -85,35 +85,64 @@ class RecordResultDialog(QDialog):
         self.accept()
 
 
+class PugetFields:
+    """What ran, beside a PugetBench score: the application, its version, its benchmark's own version, the preset."""
+
+    def __init__(self, saved: Optional[dict] = None, application: Optional[str] = None):
+        """saved: what was entered before (pugetbench.from_note)."""
+        from app.pro import pugetbench
+        saved = saved or {}
+        self.application = QComboBox()
+        self.application.addItems([app for _, app, _ in pugetbench.TESTS])
+        self.application.setCurrentText(application or self.application.itemText(0))
+        self.version = QLineEdit(saved.get("Benchmark version") or pugetbench.version_in(saved.get("Note") or "") or "")
+        self.version.setPlaceholderText("e.g. 1.0.7 (PugetBench: Puget Bench for Photoshop Version 1.0.7)")
+        self.app_version = QLineEdit(saved.get("Application version") or "")
+        self.app_version.setPlaceholderText("e.g. Photoshop 27.0 (shown on PugetBench's results)")
+        self.preset = QComboBox()
+        self.preset.addItem("Choose the preset...", None)
+        for name in pugetbench.PRESETS:
+            self.preset.addItem(name, name)
+        self.preset.setCurrentIndex(max(0, self.preset.findData(saved.get("Preset"))))
+
+    def add_to(self, form: QFormLayout):
+        form.addRow("Benchmark version:", self.version)
+        form.addRow("Application version:", self.app_version)
+        form.addRow("Preset:", self.preset)
+
+    def missing(self) -> str:
+        from app.pro import pugetbench
+        if not pugetbench.version_in(self.version.text()):
+            return "Enter the benchmark's version: the scores of two versions cannot be compared"
+        return "" if self.preset.currentData() else "Choose the preset that ran"
+
+    def values(self, puget_version, note: str) -> dict:
+        from app.pro import pugetbench
+        test, version = pugetbench.test_for(self.application.currentText()), pugetbench.version_in(self.version.text())
+        return {"benchmark_name": test, "display_name": pugetbench.name_of(test), "benchmark_version": version,
+                "note": pugetbench.note_text(puget_version, self.app_version.text(), self.preset.currentData(), note,
+                                             version)}
+
+
 class PugetResultDialog(RecordResultDialog):
     """PugetBench for Creators: which application ran, its Overall Score and what ran (versions, preset)."""
 
     def __init__(self, session_label: str, puget_version=None, parent=None):
-        from app.pro import pugetbench
         super().__init__("PugetBench for Creators", session_label, "points", parent)
         self.puget_version = puget_version
-        self.application = QComboBox()
-        self.application.addItems([app for _, app, _ in pugetbench.TESTS])
-        self.app_version = QLineEdit()
-        self.app_version.setPlaceholderText("e.g. Photoshop 27.0 (shown on PugetBench's results)")
-        self.preset = QLineEdit()
-        self.preset.setPlaceholderText("e.g. Standard")
+        self.puget = PugetFields()
         self.score.setPlaceholderText("Overall Score exactly as displayed")
         form = self.findChild(QFormLayout)
-        form.insertRow(0, "Application:", self.application)
-        form.addRow("Application version:", self.app_version)
-        form.addRow("Preset:", self.preset)
+        form.insertRow(0, "Application:", self.puget.application)
+        self.puget.add_to(form)
 
     def _try_accept(self):
-        from app.pro import pugetbench
-        super()._try_accept()
-        if self.values is None:
+        if self.puget.missing():
+            self.error.setText(self.puget.missing())
             return
-        app = self.application.currentText()
-        self.values["benchmark_name"] = pugetbench.test_for(app)
-        self.values["display_name"] = f"PugetBench {app}"
-        self.values["note"] = pugetbench.note_text(self.puget_version, self.app_version.text(), self.preset.text(),
-                                                   self.values["note"] or "")
+        super()._try_accept()
+        if self.values is not None:
+            self.values.update(self.puget.values(self.puget_version, self.values["note"] or ""))
 
 
 ODD = 0.15              # a typed score this far from the other runs' middle is asked about
@@ -161,13 +190,15 @@ class ScoresDialog(QDialog):
     def __init__(self, benchmark_label: str, session_label: str, count: int, default_unit: str = "points",
                  links=(), puget: bool = False, puget_version=None, parent=None,
                  metric: Optional[Tuple[str, str]] = None, score_label: str = "score", earlier: Optional[dict] = None,
-                 saved: Optional[dict] = None, checked: bool = False, tests=(), test: Optional[str] = None):
+                 saved: Optional[dict] = None, checked: bool = False, tests=(), test: Optional[str] = None,
+                 puget_saved: Optional[dict] = None, application: Optional[str] = None):
         """metric: (name, label) of a second number typed beside each run's score (Geekbench CPU: Single-Core next
         to the Multi-Core score); stored as that run's metric. Several: a tuple of them (Geekbench AI's three scores).
         earlier: {metric name, or "" for the score: [scores of the runs typed before these]}.
         saved: {(run, metric name or ""): score} already in, to correct. checked: they were typed twice, so they are
         shown and only a changed one is typed again; else each is typed once more and compared with the saved one.
-        tests: (id, name) of a program's tests (3DMark), one must be chosen; test: the one it was saved as."""
+        tests: (id, name) of a program's tests (3DMark), one must be chosen; test: the one it was saved as.
+        puget_saved, application: what was entered before with a PugetBench score."""
         super().__init__(parent)
         # not "metric": that name is QWidget.metric(), which Qt calls on every paint
         self.second_metrics = [metric] if metric and isinstance(metric[0], str) else list(metric or ())
@@ -185,7 +216,7 @@ class ScoresDialog(QDialog):
             "Type each score exactly as displayed, then once more to check. Leave a run that did not finish empty."))
         layout.addWidget(self.head)
         form = QFormLayout()
-        self.application = self.app_version = self.preset = self.test = None
+        self.puget = self.test = None
         if tests:
             self.test = QComboBox()
             self.test.addItem("Choose which test ran...", None)
@@ -194,10 +225,8 @@ class ScoresDialog(QDialog):
             self.test.setCurrentIndex(max(0, self.test.findData(test)))
             form.addRow("Test:", self.test)
         if puget:
-            from app.pro import pugetbench
-            self.application = QComboBox()
-            self.application.addItems([app for _, app, _ in pugetbench.TESTS])
-            form.addRow("Application:", self.application)
+            self.puget = PugetFields(puget_saved, application)
+            form.addRow("Application:", self.puget.application)
         self.scores, self.seconds = [], []
         for n in range(count):
             field = QLineEdit()
@@ -224,12 +253,8 @@ class ScoresDialog(QDialog):
         self.note = QLineEdit()
         form.addRow("Unit:", self.unit)
         if puget:
-            self.app_version = QLineEdit()
-            self.app_version.setPlaceholderText("e.g. Photoshop 27.0 (shown on PugetBench's results)")
-            self.preset = QLineEdit()
-            self.preset.setPlaceholderText("e.g. Standard")
-            form.addRow("Application version:", self.app_version)
-            form.addRow("Preset:", self.preset)
+            self.puget.add_to(form)
+            self.note.setText((puget_saved or {}).get("Note") or "")
         form.addRow("Note:", self.note)
         layout.addLayout(form)
         self.error = QLabel("")
@@ -297,6 +322,9 @@ class ScoresDialog(QDialog):
         if self.test is not None and not self.test.currentData():
             self.error.setText("Choose which test ran: the scores of two tests cannot be compared")
             return
+        if self.puget is not None and self.puget.missing():
+            self.error.setText(self.puget.missing())
+            return
         scores, metrics = [], {}
         for n, field in enumerate(self.scores):
             k = len(self.second_metrics)
@@ -330,10 +358,6 @@ class ScoresDialog(QDialog):
                   "note": self.note.text().strip() or None, "metrics": metrics, "twice": True}
         if self.test is not None:
             values["benchmark_name"] = self.test.currentData()
-        if self.application is not None:
-            from app.pro import pugetbench
-            app = self.application.currentText()
-            values.update(benchmark_name=pugetbench.test_for(app), display_name=f"PugetBench {app}",
-                          note=pugetbench.note_text(self.puget_version, self.app_version.text(),
-                                                    self.preset.text(), values["note"] or ""))
+        if self.puget is not None:
+            values.update(self.puget.values(self.puget_version, values["note"] or ""))
         return values

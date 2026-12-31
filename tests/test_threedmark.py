@@ -108,3 +108,17 @@ def test_an_unnamed_3dmark_result_is_ranked_with_nothing():
     from app.library.compare import _scorable
     pkg = {"attribution": {}, "result": {"mean": 5.0}, "test": {"id": "d3dmark"}}
     assert not _scorable(pkg) and _scorable(dict(pkg, test={"id": "d3dmark_solar_bay"}))
+
+
+def test_a_run_by_hand_says_the_power_it_ran_on(window, tmp_path, monkeypatch):
+    from app import by_hand
+    where = saved(tmp_path / "3DMark", "3DMark-SolarBay-3000-20260102100500.3dmark-result")
+    monkeypatch.setattr(threedmark, "folder", lambda: where)
+    window.run_log = SimpleNamespace(append=lambda text: None)
+    power = {"on_battery": False, "mode": 3.0, "plan": "Made-up plan"}
+    monkeypatch.setattr(by_hand, "read_power", lambda: power)
+    sid = run_tests.record_scores(window, BM, 1, since=SINCE, power=power)
+    export = build_session_export(window.db, sid)
+    assert trust.power(export, "d3dmark_solar_bay")["text"] == "On charger · Best performance"
+    run = window.db.get_runs(sid)[0]
+    assert by_hand.plan_of(run["note"]) == "Made-up plan" and not trust.is_typed([run])

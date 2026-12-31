@@ -232,6 +232,9 @@ TEST_PARTS: Dict[str, dict] = {
     "passmark12_npu": {"part": "cpu"},                              # the NPU is filed with its processor
     "pugetbench_photoshop": {"part": "cpu", "linked": ["gpu"]},
     "pugetbench_premiere_pro": {"part": "system", "linked": ["cpu", "gpu"]},   # CPU and GPU together
+    "pugetbench_after_effects": {"part": "system", "linked": ["cpu", "gpu"]},
+    "pugetbench_lightroom_classic": {"part": "system", "linked": ["cpu", "gpu"]},
+    "pugetbench_davinci_resolve": {"part": "system", "linked": ["cpu", "gpu"]},
     "vray_benchmark_gpu": {"part": "gpu", "api": "cuda"},
     "vray_benchmark_rtx": {"part": "gpu", "api": "cuda"},
     "geekbench7_gpu_cuda": {"part": "gpu", "api": "cuda"},

@@ -1380,10 +1380,11 @@ class MainWindow(QMainWindow):
             run_index = len(self.db.get_runs(sid, name, include_test=True))
             self.db.create_result(
                 sid, name, bm.type.value, values["score"], values["unit"],
-                benchmark_version=bm.version, is_manual=True, status=values["status"],
+                benchmark_version=values.get("benchmark_version") or bm.version, is_manual=True, status=values["status"],
                 is_warmup=values["is_warmup"], run_index=run_index, note=values["note"])
-            from app.pro import threedmark
+            from app.pro import pugetbench, threedmark
             threedmark.name_test(self.db, sid, name)
+            pugetbench.name_test(self.db, sid, name, values.get("benchmark_version"))
         except Exception as exc:
             logger.exception("Could not save result")
             self.run_log.append(f"Result NOT saved: {exc}")

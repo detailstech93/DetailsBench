@@ -2019,8 +2019,12 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
     saved.update({(n, k): m[k][0] for n, m in enumerate(kept) for k in keys if k in m})
     checked = all(TWICE in str(r["note"] or "") for r in typed)
     pages = [(RESULT_PAGE.findall(str(r["note"] or "")) or [None])[-1] for r in typed]
-    from app.pro import threedmark
+    from app.pro import pugetbench, threedmark
     which = {"tests": threedmark.TESTS, "test": test_id} if threedmark.is_one(test_id) else {}
+    said = pugetbench.from_note(typed[-1]["note"]) if pugetbench.name_of(test_id) else None
+    if said is not None:
+        which = {"puget": True, "puget_version": said.get("PugetBench version"), "puget_saved": said,
+                 "application": pugetbench.name_of(test_id).removeprefix("PugetBench ")}
     values = (ask or _ask_scores)(window, entry.name if entry else name or test_id, f"#{session_id}", len(typed), pages, **which,
                                   saved=saved, checked=checked, unit=typed[0]["unit"], **({"metric": metric} if metric else {}),
                                   **({"score_label": main[1]} if main else {}))
@@ -2038,8 +2042,13 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
                for k, v in new.items() if saved.get((n, k)) != v]
         old = str(r["note"] or "")
         if now_id != test_id:
-            was.append(f"the test was {dict(threedmark.TESTS).get(test_id, 'not named')}")
-        if not was and TWICE in old and values["unit"] == r["unit"]:
+            was.append(f"the test was {pugetbench.name_of(test_id) or dict(threedmark.TESTS).get(test_id, 'not named')}")
+        version = values.get("benchmark_version") or r["benchmark_version"]
+        if said is not None:            # its version and preset are part of what is corrected
+            before, now = pugetbench.from_note(old), pugetbench.from_note(values["note"])
+            was += [f"{k} was {before.get(k) or 'empty'}" for k in pugetbench.KEYS[2:] if before.get(k) != now.get(k)]
+            old = "; ".join(p for p in old.split("; ") if p.partition(": ")[0] not in pugetbench.KEYS)
+        if not was and TWICE in str(r["note"] or "") and values["unit"] == r["unit"]:
             continue
         if values["unit"] != r["unit"]:
             was.append(f"the unit was {r['unit']}")
@@ -2053,7 +2062,7 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
             numbers[main[0]] = (score, values["unit"])
         series = db.get_result_series(r["id"])
         result_id = db.create_result(session_id, now_id, r["benchmark_type"], score, values["unit"],
-                                     benchmark_version=r["benchmark_version"], is_manual=True, status="completed",
+                                     benchmark_version=version, is_manual=True, status="completed",
                                      is_warmup=False, run_index=r["run_index"], note=note,
                                      duration_seconds=r["duration_seconds"])
         # the same run, only its typed numbers change: what was read during it stays with it
@@ -2062,18 +2071,20 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
         changed += 1
     if changed and which:
         threedmark.name_test(db, session_id, now_id)
+        pugetbench.name_test(db, session_id, now_id, values.get("benchmark_version"))
     return (show_typed(window, session_id, now_id, opener) or True) if changed else None
 
 
-def record_scores(window, bm, count: int, ask=None, since=None) -> Optional[int]:
+def record_scores(window, bm, count: int, ask=None, since=None, power=None) -> Optional[int]:
     """Ask for the scores of `count` runs and store each one as a measured MANUAL run; the session id, or None.
-    since: when the program was started; 3DMark's own files give the scores of the runs after it, nothing is typed."""
+    since: when the program was started; 3DMark's own files give the scores of the runs after it, nothing is typed.
+    power: read then (app/by_hand.read_power); it is read again once the scores are here."""
     from app.pro import pugetbench, threedmark
     label = f"#{window.current_session_id}" if window.current_session_id else "new session"
     which = {"tests": threedmark.TESTS} if bm.name == threedmark.LIBRARY_ID else {}
     saved = threedmark.saved_since(since) if which and since else []
     if saved:
-        return _store_saved(window, bm, saved)
+        return _store_saved(window, bm, saved, power)
     values = (ask or _ask_scores)(window, bm.display_name, label, count, puget=bm.name == pugetbench.LIBRARY_ID,
                                   puget_version=bm.version, **which)
     if values is None:
@@ -2084,17 +2095,20 @@ def record_scores(window, bm, count: int, ask=None, since=None) -> Optional[int]
         return None
     name = values.get("benchmark_name") or bm.name           # PugetBench: one test per application
     try:
+        store = _store_by_hand(window.db, power)
         first = len(window.db.get_runs(sid, name, include_test=True))
         for n, score in enumerate(values["scores"]):
-            window.db.create_result(sid, name, bm.type.value, score, values["unit"], benchmark_version=bm.version,
-                                    is_manual=True, status="completed", is_warmup=False, run_index=first + n,
-                                    note=values["note"])
+            store(sid, name, bm.type.value, score, values["unit"],
+                  benchmark_version=values.get("benchmark_version") or bm.version,
+                  is_manual=True, status="completed", is_warmup=False, run_index=first + n, note=values["note"])
     except Exception as exc:
         logger.exception("Could not save result")
         window.run_log.append(f"Result NOT saved: {exc}")
         return None
     if which:
         threedmark.name_test(window.db, sid, name)
+    elif bm.name == pugetbench.LIBRARY_ID:
+        pugetbench.name_test(window.db, sid, name, values.get("benchmark_version"))
     window.run_log.append(f"Saved {len(values['scores'])} measured run(s) of "
                           f"{values.get('display_name') or bm.display_name} in session #{sid} [MANUAL]")
     window.refresh_history_screen()
@@ -2103,7 +2117,21 @@ def record_scores(window, bm, count: int, ask=None, since=None) -> Optional[int]
     return sid
 
 
-def _store_saved(window, bm, saved: List[dict]) -> Optional[int]:
+def _store_by_hand(db, start: Optional[dict]):
+    """db.create_result, each run with the power it ran on: start as read when the program was started, and now."""
+    if start is None:
+        return db.create_result
+    from app import by_hand
+    now = by_hand.read_power()
+
+    def store(*args, note=None, **kwargs):
+        result_id = db.create_result(*args, note=by_hand.with_power(note, start, now), **kwargs)
+        db.save_result_metrics(result_id, by_hand.metrics(start, now))
+        return result_id
+    return store
+
+
+def _store_saved(window, bm, saved: List[dict], power=None) -> Optional[int]:
     """The runs 3DMark saved itself, each under its own test; the session id, or None."""
     from app.pro import threedmark
     sid = window._ensure_session()
@@ -2111,11 +2139,12 @@ def _store_saved(window, bm, saved: List[dict]) -> Optional[int]:
         window.run_log.append("No database available; result not saved.")
         return None
     try:
+        store = _store_by_hand(window.db, power)
         for run in saved:
-            window.db.create_result(sid, run["test"], bm.type.value, run["score"], "points", benchmark_version=bm.version,
-                                    is_manual=True, status="completed", is_warmup=False,
-                                    run_index=len(window.db.get_runs(sid, run["test"], include_test=True)) + 1,
-                                    note=f"{threedmark.FROM_FILE}: {run['file']}")
+            store(sid, run["test"], bm.type.value, run["score"], "points", benchmark_version=bm.version,
+                  is_manual=True, status="completed", is_warmup=False,
+                  run_index=len(window.db.get_runs(sid, run["test"], include_test=True)) + 1,
+                  note=f"{threedmark.FROM_FILE}: {run['file']}")
             threedmark.name_test(window.db, sid, run["test"])
     except Exception as exc:
         logger.exception("Could not save result")
@@ -2147,13 +2176,13 @@ def _ask_scores(window, name: str, session_label: str, count: int, links=(), pug
     return dialog.values if dialog.exec() == QDialog.Accepted else None
 
 
-def record_and_report(window, entry: TestEntry, opener=None, count: int = 1, since=None) -> Optional[Path]:
+def record_and_report(window, entry: TestEntry, opener=None, count: int = 1, since=None, power=None) -> Optional[Path]:
     """The typed scores are stored, then the session's report is written and opened (PugetBench gets its own
     section there)."""
     from app.ui import reports_folder
     reports_folder.choose(window)                  # the first time: where all reports go
     before = max((r["id"] for r in window.db.get_runs(include_test=True)), default=0) if since and window.db else 0
-    sid = record_scores(window, entry.ref, count, since=since)
+    sid = record_scores(window, entry.ref, count, since=since, power=power)
     folder = reports_folder.folder(window)
     if sid is None:
         return False                    # Cancel, or not saved: the scores can still be entered
@@ -2298,13 +2327,14 @@ def start_other(window, entry: TestEntry, choice: Optional[RunChoice] = None, af
 def start_library(window, entry: TestEntry, count: int, after=None) -> bool:
     """A test that needs you: its app opens, you run it and type its scores (then the line goes on)."""
     from datetime import datetime
-    since = datetime.now()
+    from app import by_hand
+    since, power = datetime.now(), by_hand.read_power()
     window._on_launch_clicked(entry.ref)
     times = "once" if count == 1 else f"{count} times"
     from app.pro.threedmark import LIBRARY_ID
     own = " The app reads them from 3DMark's result files when it finds them." if entry.id == LIBRARY_ID else ""
     window.tests_page.offer_record(f"{entry.name} was started. Run its benchmark {times}, then enter the "
                                    f"score{'s' if count > 1 else ''}.{own}",
-                                   lambda: record_and_report(window, entry, count=count, since=since),
+                                   lambda: record_and_report(window, entry, count=count, since=since, power=power),
                                    after or (lambda stopped: line_next(window, stopped)))
     return True

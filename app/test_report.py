@@ -218,7 +218,8 @@ class _Test:
         self.spread = max((s["cv"] or 0 for s in self.scores), default=0) if self.scores and self.cv is not None else self.cv
         if any(s["lower"] for s in self.scores):
             self.better = "more tok/s and a shorter time are faster"
-        full = display_names(export).get(self.name, self.name)
+        from app.pro import pugetbench                      # named in the session only since 2026-12-31
+        full = display_names(export).get(self.name) or pugetbench.name_of(self.name) or self.name
         self.title, _, rest = full.partition(" (")
         self.detail = rest.rstrip(")") if rest else ""
         manifest = export.get("manifest") or {}
@@ -293,6 +294,9 @@ def _header(t: _Test) -> str:
         score = '<div class="score none">No result</div>'
     session = t.export.get("session") or {}
     plan = next((str(i.get("value")) for i in t.items if i.get("name") == "Power plan"), "")
+    if not plan and t.done:
+        from app.by_hand import plan_of
+        plan = plan_of(t.done[-1].get("note")) or ""
     where = [f"Session #{esc(session.get('id'))}", esc("" if str(session.get("name") or "").startswith(("Automated", t.title)) else session.get("name") or ""), _day(session.get("created_at")),
              esc(str(t.env.get("cpu") or "").replace("(R)", "").replace("(TM)", "")),
              esc(" ".join(str(t.env.get(k)) for k in ("os_name",) if t.env.get(k))), esc(plan),

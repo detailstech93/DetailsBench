@@ -57,7 +57,6 @@ def saved_since(since: datetime, where: Optional[Path] = None) -> List[dict]:
 
 def name_test(db, session_id: int, test_id: str) -> None:
     """The session's record gets the test under its own name, with the program's version (once)."""
-    used = (db.get_session_manifest(session_id) or {}).get("benchmarks") or []
-    program = next((b for b in used if b.get("name") == LIBRARY_ID), None)
-    if program and test_id in dict(TESTS) and not any(b.get("name") == test_id for b in used):
-        db.add_manifest_benchmarks(session_id, [dict(program, name=test_id, display_name=f"3DMark {dict(TESTS)[test_id]}")])
+    from app.manifest import name_test as add
+    if test_id in dict(TESTS):
+        add(db, session_id, LIBRARY_ID, test_id, f"3DMark {dict(TESTS)[test_id]}")

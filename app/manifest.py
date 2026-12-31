@@ -105,6 +105,15 @@ def build_manifest(session: Mapping, run_settings: Optional[Mapping] = None,
     }
 
 
+def name_test(db, session_id: int, program_id: str, test_id: str, display_name: str, version: Optional[str] = None) -> None:
+    """One of a program's tests under its own name in the session's record (once); version: the test's own."""
+    used = (db.get_session_manifest(session_id) or {}).get("benchmarks") or []
+    program = next((b for b in used if b.get("name") == program_id), None)
+    if program and not any(b.get("name") == test_id for b in used):
+        db.add_manifest_benchmarks(session_id, [dict(program, name=test_id, display_name=display_name,
+                                                     **({"version": version} if version else {}))])
+
+
 def _app_version() -> str:
     from app import __version__
     return __version__

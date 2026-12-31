@@ -157,7 +157,9 @@ def test_geekbench_cpu_gets_its_single_core_score_beside_each_run(qapp):
 def test_pugetbench_keeps_its_application_and_details(qapp):
     from app.pro import pugetbench
     d = ScoresDialog("PugetBench", "#4", 2, puget=True, puget_version="1.2")
-    d.application.setCurrentIndex(0)
+    d.puget.application.setCurrentIndex(0)
+    d.puget.version.setText("1.0.3")
+    d.puget.preset.setCurrentText("Standard")
     d.scores[0].setText("1000")
     d.scores[1].setText("1100")
     twice(d)

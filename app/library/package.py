@@ -74,7 +74,8 @@ def _settings(manifest: Mapping, test_id: str) -> dict:
 
 # what changes a score, the only fields of a test's settings its fingerprint reads (owner, 2026-11-17: architecture,
 # drive and the version are facts about the PC or have their own note; a field added later must not split a test)
-REAL_SETTINGS = ("model", "ai_model", "stress_minutes", "prompt_book", "browser", "model_placement", "lmstudio_saved")
+REAL_SETTINGS = ("model", "ai_model", "stress_minutes", "prompt_book", "browser", "model_placement", "lmstudio_saved",
+                 "puget_preset", "puget_major")
 
 
 def fingerprint_of(test_id: str, settings: Mapping) -> str:
@@ -99,6 +100,9 @@ def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note:
     (an older session), never a guess."""
     conditions = manifest.get("conditions") or {}
     plan = next((i.get("value") for i in conditions.get("items") or [] if i.get("name") == "Power plan"), None)
+    if plan is None:
+        from app.by_hand import plan_of
+        plan = plan_of(note)                # a program run by hand: no check before it
     drivers = [" ".join(str(x) for x in (g.get("name") or g.get("driver_name"), g.get("driver")) if x)
                for g in hw.get("gpus") or []]
     ai = {k: ai_run[k] for k in AI_RUN_KEYS if (ai_run or {}).get(k) is not None} if ai_run else None
@@ -138,7 +142,8 @@ def work_curves(measured: List[Mapping]) -> Optional[List[dict]]:
 
 def _display_name(manifest: Mapping, test_id: str) -> str:
     entry = next((b for b in (manifest.get("benchmarks") or []) if b.get("name") == test_id), {}) or {}
-    return entry.get("display_name") or test_id
+    from app.pro import pugetbench
+    return entry.get("display_name") or pugetbench.name_of(test_id) or test_id
 
 
 def _efficiency(group, unit, measured) -> list:
@@ -223,6 +228,9 @@ def build_packages(export: Mapping, read_ai_run: Callable[[str], Optional[dict]]
         note = dead.pop("note", None) if dead else next((r.get("note") for r in measured if r.get("note")), None)
         if "Chromium, not Google Chrome" in (note or ""):
             settings["browser"] = "Chromium"            # web tests: never in one group with Google Chrome's
+        from app.pro import pugetbench
+        if pugetbench.name_of(test_id):
+            settings.update(pugetbench.group_settings(note))
         emulated = settings.get("comparable_to_native") is False
         ai_run = read_ai_run(test_id) if group == "ai" else None
         if (ai_run or {}).get("prompt_book"):

@@ -235,7 +235,7 @@ BENCHMARK_DEFINITIONS: List[BenchmarkDefinition] = [
 
     BenchmarkDefinition(
         id="pugetbench_creators",
-        display_name="PugetBench for Creators (Photoshop, Premiere Pro)",
+        display_name="PugetBench for Creators (Adobe, DaVinci Resolve)",
         category="synthetic",
         official_url="https://www.pugetsystems.com/pugetbench/creators/",
         name_patterns=['Puget\\s*Bench'],
@@ -245,7 +245,7 @@ BENCHMARK_DEFINITIONS: List[BenchmarkDefinition] = [
         major_version_policy="separate_per_major",
         supported_os=["windows"],
         supported_architectures=dict(UNVERIFIED_ARCHES),
-        license_note="Runs inside Photoshop / Premiere Pro; command-line runs and local results need a paid license",
+        license_note="Runs inside the application (DaVinci Resolve: the Studio version); command-line runs and local results need a paid license",
         discovery_channels=["registry", "filesystem", "start_menu"],
     ),
 

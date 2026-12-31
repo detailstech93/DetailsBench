@@ -1160,7 +1160,7 @@ def _pugetbench_section(export: Mapping) -> str:
         export, "PugetBench for Creators", TESTS,
         "PugetBench's Overall Score for each application, TYPED IN BY YOU from PugetBench's results screen (a "
         "manual entry: the app did not read it). Higher is faster. Scores can be compared only with the same "
-        "application, preset and PugetBench version. PugetBench's free version may upload its results to Puget "
+        "application, preset and benchmark version. PugetBench's free version may upload its results to Puget "
         "Systems; command-line runs need Puget's paid license, so the app does not run it.", readings=False)
 
 

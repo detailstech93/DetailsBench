@@ -58,7 +58,7 @@ different computers can be compared, and each session ends with an HTML report.
 
 | Group | Tests |
 |---|---|
-| CPU | 7-Zip (command line and File Manager), Cinebench 2026 (multi and single core), Geekbench 6 and 7, y-cruncher (Pi 1B and 2.5B), Blender (CPU), V-Ray (CPU), PassMark 11 and 12 (CPU and memory), HandBrake (x264 and x265), PugetBench (Photoshop, Premiere Pro) |
+| CPU | 7-Zip (command line and File Manager), Cinebench 2026 (multi and single core), Geekbench 6 and 7, y-cruncher (Pi 1B and 2.5B), Blender (CPU), V-Ray (CPU), PassMark 11 and 12 (CPU and memory), HandBrake (x264 and x265), PugetBench (Photoshop, Premiere Pro, After Effects, Lightroom Classic, DaVinci Resolve) |
 | GPU | Blender (GPU), V-Ray (GPU and RTX), PassMark 11 and 12 (2D and 3D), Geekbench 6 and 7 (OpenCL, Vulkan; 7 also CUDA), GravityMark (Vulkan, OpenGL, Direct3D 12), vkmark, glmark2 |
 | Games | Built-in benchmarks of Borderlands 3, Cyberpunk 2077, Far Cry 6, Red Dead Redemption 2, Shadow of the Tomb Raider, measured whole with the game's own number next to the app's; other Steam games with frame capture |
 | Storage | DiskSpd (Windows), fio, PassMark 12 (disk) |
@@ -216,7 +216,7 @@ must stay under the same license, with its source. The benchmark programs the ap
 
 | الفئة | الاختبارات |
 |---|---|
-| المعالج | 7-Zip (سطر الأوامر و File Manager)، و Cinebench 2026 (جميع الأنوية ونواة واحدة)، و Geekbench 6 و 7، و y-cruncher (Pi 1B و 2.5B)، و Blender (CPU)، و V-Ray (CPU)، و PassMark 11 و 12 (المعالج والذاكرة)، و HandBrake (x264 و x265)، و PugetBench (Photoshop و Premiere Pro) |
+| المعالج | 7-Zip (سطر الأوامر و File Manager)، و Cinebench 2026 (جميع الأنوية ونواة واحدة)، و Geekbench 6 و 7، و y-cruncher (Pi 1B و 2.5B)، و Blender (CPU)، و V-Ray (CPU)، و PassMark 11 و 12 (المعالج والذاكرة)، و HandBrake (x264 و x265)، و PugetBench (Photoshop و Premiere Pro و After Effects و Lightroom Classic و DaVinci Resolve) |
 | بطاقة الرسوميات | Blender (GPU)، و V-Ray (GPU و RTX)، و PassMark 11 و 12 (2D و 3D)، و Geekbench 6 و 7 (OpenCL و Vulkan، و CUDA في الإصدار 7)، و GravityMark (Vulkan و OpenGL و Direct3D 12)، و vkmark، و glmark2 |
 | الألعاب | الاختبار المدمج في Borderlands 3 و Cyberpunk 2077 و Far Cry 6 و Red Dead Redemption 2 و Shadow of the Tomb Raider، يُقاس كاملًا مع رقم اللعبة نفسها بجانب رقم التطبيق؛ وبقية ألعاب Steam مع التقاط الإطارات |
 | التخزين | DiskSpd (ويندوز)، و fio، و PassMark 12 (القرص) |
