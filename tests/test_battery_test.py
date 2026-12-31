@@ -243,6 +243,27 @@ def test_add_to_library_asks_first(tmp_path, monkeypatch):
     assert list((tmp_path / sync.OUTBOX).rglob("*.json"))
 
 
+def test_the_battery_result_carries_the_device_s_name(tmp_path, monkeypatch):
+    """Owner 2026-12-31: a laptop named on its reports stood under its firmware's name after a battery test."""
+    import json
+    from PySide6.QtWidgets import QApplication
+    from app import device_name
+    from app.library import sync
+    from app.paths import save_setting
+    from app.ui.battery_dialog import BatteryDialog
+    from tests.test_library_store import HW
+    QApplication.instance() or QApplication([])
+    save_setting(tmp_path, device_name.SETTING, "My Laptop")
+    box = BatteryDialog(None, tmp_path, make=lambda d, mode: make(d, mode, drain()))
+    box.found = [_quick(5.0), _quick(5.1), _quick(4.95)]
+    monkeypatch.setattr(sync, "folder_setting", lambda d: tmp_path / "lib")
+    monkeypatch.setattr(sync, "send_waiting", lambda d: "")
+    box.add_to_library(ask=lambda text: True, capture=lambda: HW, in_background=lambda fn: fn())
+    kept = [json.loads(f.read_text(encoding="utf-8")) for f in (tmp_path / sync.OUTBOX).rglob("*.json")]
+    assert [p["pc"]["name"] for p in kept if "pc" in p] == ["My Laptop"]
+    assert device_name.KEY not in HW
+
+
 def test_phone_line_shows_the_newest_result(tmp_path):
     from types import SimpleNamespace
     from app.ui.remote_control import battery_line

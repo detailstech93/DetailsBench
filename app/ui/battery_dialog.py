@@ -257,7 +257,9 @@ class BatteryDialog(QDialog):
 
     def add_to_library(self, ask=None, capture=None, in_background=None) -> str:
         """Plan 3.4: asks every time (owner 2026-11-17: never write to the library without a yes)."""
+        from app import device_name
         from app.library import package as pk, store, sync
+        from app.paths import load_settings
         ask = ask or (lambda text: QMessageBox.question(self, "Battery test", text) == QMessageBox.Yes)
         if sync.folder_setting(self.data_dir) is None:
             return self._say("No results library folder is chosen (Advanced, Library folder).")
@@ -266,7 +268,10 @@ class BatteryDialog(QDialog):
         item = self.list.currentItem()
         row = item.data(0, Qt.UserRole) if item is not None else None
         pick = self.found[row]["mode"] if isinstance(row, int) and 0 <= row < len(self.found) else None
-        pkg, why = pk.battery_package(self.found, capture(), {"name": "DetailsBench"}, pick=pick)
+        hw = dict(capture())
+        hw[device_name.KEY] = device_name.resolve(hw, load_settings(self.data_dir)[0].get(device_name.SETTING) or "",
+                                                  self.data_dir / sync.INDEX)      # the name on its reports
+        pkg, why = pk.battery_package(self.found, hw, {"name": "DetailsBench"}, pick=pick)
         if pkg is None:
             return self._say(f"Nothing to add: {why}.")
         text = (f"Add {pkg['test']['name']}: {bt.hours_text(pkg['result']['mean'])} "

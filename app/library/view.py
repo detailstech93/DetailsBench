@@ -15,14 +15,24 @@ CONTEXT_KEYS = (("driver", "Driver"), ("firmware", "Firmware"), ("browser", "Bro
                 ("bios", "BIOS"), ("proton", "Proton"))
 
 
+def device_said(pkgs: List[Mapping]) -> Optional[str]:
+    """The name a device gave itself (Advanced, Name on reports), from its newest result that has one."""
+    own = [p for p in pkgs if p["pc"].get("name") and not str(p["pc"].get("unit_id")).startswith("imported-")]
+    return max(own, key=lambda p: p.get("created_at") or "")["pc"]["name"] if own else None
+
+
 def part_name(pkgs: List[Mapping], names: Mapping[str, str]) -> str:
-    """The owner's name, else the name of the part's first result (a build keeps the date it was first tested)."""
+    """The owner's name in the library, else the one given on the device itself, else the name of the part's first
+    result (a build keeps the date it was first tested)."""
     key = pkgs[0]["attribution"]["part_key"]
     if names.get(key):
         return names[key]
     given = [names[j] for p in pkgs for j in [p["attribution"].get("joined_from")] if j and names.get(j)]
     if given:                       # the name given to the imported device it joined (BC-250, 2026-12-15)
         return given[0]
+    said = device_said(pkgs) if pkgs[0]["attribution"]["part"] == "system" else None
+    if said:
+        return said
     first = min(pkgs, key=lambda p: p.get("created_at") or "")
     return first["attribution"]["part_name"]
 
@@ -51,7 +61,7 @@ def parts(results: List[Mapping], names: Mapping[str, str]) -> Dict[str, List[di
                           "kind": kind})
     from app.library.index import device_name
     for key, pkgs in only.items():
-        out["system"].append({"key": key, "name": names.get(key) or device_name(pkgs[0]["pc"]),
+        out["system"].append({"key": key, "name": names.get(key) or device_said(pkgs) or device_name(pkgs[0]["pc"]),
                               "results": sum(1 for p in pkgs if not p.get("deleted")),
                               "deleted": sum(1 for p in pkgs if p.get("deleted")), "unnamed": False,
                               "kind": "system"})

@@ -811,3 +811,19 @@ def test_a_3dmark_score_that_counts_the_processor_ranks_no_graphics_card(tmp_pat
     assert whole["part_key"] == index.results()[0]["pc"]["system_key"]
     assert whole["linked"][0]["part_key"] == card["part_key"]            # the card is still shown next to it
     assert files and all(f.read_bytes() == was for f, was in files.items())
+
+
+def test_a_device_stands_under_the_name_given_on_it():
+    """Owner 2026-12-31: the Devices list showed the firmware's name, not the one typed on the laptop."""
+    from app.library import view
+    def one(day, name, part="system", unit="u1"):
+        return {"pc": {"unit_id": unit, "system_key": "system:acme:x1", "name": name, "device": {"maker": "Acme Inc.", "model": "X1_X1"}},
+                "attribution": {"part": part, "part_key": "system:acme:x1" if part == "system" else "cpu:c",
+                                "part_name": "Acme Inc. X1_X1" if part == "system" else "Chip C"},
+                "created_at": f"2026-12-{day}T10:00:00"}
+    pkgs = [one("01", "Old name"), one("02", "My Laptop"), one("03", None), one("04", "Listed", unit="imported-x1")]
+    assert view.part_name(pkgs, {}) == "My Laptop"                                   # newest that has one
+    assert view.part_name(pkgs, {"system:acme:x1": "Renamed"}) == "Renamed"          # the library's name wins
+    assert view.part_name([one("03", None)], {}) == "Acme Inc. X1_X1"
+    assert view.part_name([one("02", "My Laptop", "cpu")], {}) == "Chip C"           # only the device itself
+    assert view.parts([one("02", "My Laptop", "cpu")], {})["system"][0]["name"] == "My Laptop"

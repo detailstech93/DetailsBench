@@ -217,7 +217,7 @@ def compare(results: List[Mapping], part_keys: List[str], names: Optional[Mappin
         if not mine:
             continue
         parts.append({"key": key, "name": view.part_name(own, names) if own
-                      else names.get(key) or device_name(mine[0]["pc"])})
+                      else names.get(key) or view.device_said(mine) or device_name(mine[0]["pc"])})
         chosen[key] = _chosen([p for p in mine if _scorable(p)])
         dead[key] = {_line(p): failures.said(p) for p in mine if any(p is x for x in cannot)}
     return {"mode": "parts", "title": " vs ".join(p["name"] for p in parts), "parts": parts,
