@@ -164,3 +164,19 @@ def test_the_question_goes_on_with_the_test_unless_told_otherwise(qapp, monkeypa
         assert run_tests._save_fewer(None, {"Solar Bay": 1}, 3) is wanted
     assert "Solar Bay: 1 of 3 runs" in seen["text"] and "2 more times" in seen["text"]
     assert seen["default"] == "Continue the test"
+
+
+def test_the_report_says_how_these_scores_were_read(window, tmp_path, monkeypatch):
+    from app import by_hand, method
+    from app.test_report import _notes, _Test
+    names = [f"3DMark-SolarBay-30{n}0-2026010210050{n}.3dmark-result" for n in (1, 2)]
+    where = saved(tmp_path / "3DMark", *names)
+    monkeypatch.setattr(threedmark, "folder", lambda: where)
+    window.run_log = SimpleNamespace(append=lambda text: None)
+    power = {"on_battery": False, "mode": 3.0, "plan": "Made-up plan"}
+    monkeypatch.setattr(by_hand, "read_power", lambda: power)
+    run_tests.record_scores(window, BM, 2, since=SINCE, power=power)
+    t = _Test(build_session_export(window.db, window.current_session_id))
+    said = dict(method.rows_of(t))
+    assert "not typed" in said["Score"] and "During the runs" not in said       # the power was read twice, not each second
+    assert dict(_notes(t))[threedmark.FROM_FILE] == ", ".join(names)

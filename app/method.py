@@ -49,7 +49,7 @@ def _watched(done: List[Mapping], env: Mapping = {}) -> List[Row]:
     metrics = [r.get("metrics") or {} for r in done]
     rows = []
     read = [word for word in ("load", "temperature", "power", "clock")
-            if metrics and all(any(k.startswith("tel_") and k != ROOM + "_avg" and f"_{word}" in k for k in m)
+            if metrics and all(any(k.startswith("tel_") and k != ROOM + "_avg" and "_power_mode" not in k and f"_{word}" in k for k in m)
                                for m in metrics)]
     if read:
         rows.append(("During the runs", ", ".join(read) + " read about once a second"))
@@ -66,7 +66,7 @@ def _watched(done: List[Mapping], env: Mapping = {}) -> List[Row]:
 
 def rows_of(t) -> List[Row]:
     """t: app/test_report._Test."""
-    from app.trust import ONE_RUN_BY_DESIGN, corrections
+    from app.trust import ONE_RUN_BY_DESIGN, corrections, is_typed
     if t.kind == "stress":
         return _stress_rows(t)
     if t.kind == "idle":
@@ -79,7 +79,8 @@ def rows_of(t) -> List[Row]:
              "1, the program repeats its work and averages it itself" if t.name.startswith(ONE_RUN_BY_DESIGN) else
              "1, so how much runs differ is not known")]
     if any(r.get("is_manual") for r in t.done):
-        rows.append(("Score", "typed in from the program's own screen, not read by the app"))
+        rows.append(("Score", "typed in from the program's own screen, not read by the app" if is_typed(t.done) else
+                     "read from the name of the result file 3DMark saved, not typed"))
         rows += [(f"Run {n}, typed again" if part.startswith("Typed") else f"Run {n}, corrected",
                   part.split(" ", 2 if part.startswith("Typed") else 1)[-1].partition(" (replaces ")[0])
                  for n, r in enumerate(t.done, 1) for part in corrections(r.get("note"))]

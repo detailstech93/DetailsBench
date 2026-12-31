@@ -1047,12 +1047,14 @@ def _notes(t: _Test) -> list:
     """What the program said about its last run ("Test: Pi, 1 billion digits; Tuning profile: ..."), as rows."""
     last = (t.done or t.measured or [{}])[-1]
     from app.stress.workload import said
+    from app.pro.threedmark import FROM_FILE
     from app.trust import corrections
     out = []
+    files = [p.partition(": ")[2] for r in t.done for p in str(r.get("note") or "").split("; ") if p.startswith(FROM_FILE)]
     for part in said(last.get("note")).split("; "):
         key, sep, value = part.partition(": ")
         if sep and key and value and len(key) <= 40 and not corrections(part):      # those: How it was measured
-            out.append((key, value))
+            out.append((key, ", ".join(files) if key == FROM_FILE else value))      # each run has a file of its own
     return out[:12]
 
 
