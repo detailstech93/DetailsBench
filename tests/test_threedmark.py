@@ -62,7 +62,7 @@ def test_two_tests_become_two_results_nobody_typed(window, tmp_path, monkeypatch
 
     def never(*a, **k):
         raise AssertionError("nothing is asked")
-    sid = run_tests.record_scores(window, BM, 3, ask=never, since=SINCE)
+    sid = run_tests.record_scores(window, BM, 2, ask=never, since=SINCE)
     runs = window.db.get_runs(sid)
     assert [(r["benchmark_name"], r["score"], r["run_index"]) for r in runs] == \
         [("d3dmark_solar_bay", 3000.0, 1), ("d3dmark_steel_nomad", 2000.0, 1), ("d3dmark_steel_nomad", 2010.0, 2)]
@@ -132,3 +132,35 @@ def test_a_typed_run_after_one_from_a_file_has_its_own_number(window, tmp_path, 
     run_tests.record_scores(window, BM, 1, ask=lambda *a, **k: {
         "scores": [3010.0], "unit": "points", "note": None, "benchmark_name": "d3dmark_solar_bay"})
     assert [r["run_index"] for r in window.db.get_runs(sid, "d3dmark_solar_bay")] == [1, 2]
+
+
+def test_a_press_before_the_last_run_keeps_the_test_going(window, tmp_path, monkeypatch):
+    name = "3DMark-SolarBay-{}-2026010210050{}.3dmark-result"
+    where = saved(tmp_path / "3DMark", name.format(3000, 1), "3DMark-SteelNomad-2000-20260102100300.3dmark-result")
+    monkeypatch.setattr(threedmark, "folder", lambda: where)
+    window.run_log = SimpleNamespace(append=lambda text: None)
+    asked = []
+
+    def press(save):
+        return run_tests.record_scores(window, BM, 3, since=SINCE,
+                                       save_now=lambda w, found, count: asked.append((dict(found), count)) or save)
+    sid = window.current_session_id
+    assert press(False) is None and window.db.get_runs(sid) == []
+    assert asked == [({"Steel Nomad": 1, "Solar Bay": 1}, 3)]
+    saved(where, name.format(3010, 2), name.format(3020, 3))
+    assert press(False) == sid and len(asked) == 1                         # three of one test: finished, nothing asked
+    assert [r["score"] for r in window.db.get_runs(sid, "d3dmark_solar_bay")] == [3000.0, 3010.0, 3020.0]
+
+
+def test_the_question_goes_on_with_the_test_unless_told_otherwise(qapp, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    seen = {}
+
+    def shown(box, press):
+        seen.update(text=box.text(), default=box.defaultButton().text())
+        next(b for b in box.buttons() if b.text() == press).click()
+    for press, wanted in (("Continue the test", False), ("Save only these", True)):
+        monkeypatch.setattr(QMessageBox, "exec", lambda box, p=press: shown(box, p))
+        assert run_tests._save_fewer(None, {"Solar Bay": 1}, 3) is wanted
+    assert "Solar Bay: 1 of 3 runs" in seen["text"] and "2 more times" in seen["text"]
+    assert seen["default"] == "Continue the test"

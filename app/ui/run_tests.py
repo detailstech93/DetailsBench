@@ -15,6 +15,7 @@ import subprocess
 import sys
 import webbrowser
 from pathlib import Path
+from collections import Counter
 from typing import Callable, Dict, List, Optional, Tuple
 
 from PySide6.QtCore import Qt, QTimer
@@ -2075,7 +2076,8 @@ def enter_scores(window, session_id: int, test_id: str, opener=None, ask=None, n
     return (show_typed(window, session_id, now_id, opener) or True) if changed else None
 
 
-def record_scores(window, bm, count: int, ask=None, since=None, power=None) -> Optional[int]:
+def record_scores(window, bm, count: int, ask=None, since=None, power=None,
+                  save_now=None) -> Optional[int]:
     """Ask for the scores of `count` runs and store each one as a measured MANUAL run; the session id, or None.
     since: when the program was started; 3DMark's own files give the scores of the runs after it, nothing is typed.
     power: read then (app/by_hand.read_power); it is read again once the scores are here."""
@@ -2084,6 +2086,9 @@ def record_scores(window, bm, count: int, ask=None, since=None, power=None) -> O
     which = {"tests": threedmark.TESTS} if bm.name == threedmark.LIBRARY_ID else {}
     saved = threedmark.saved_since(since) if which and since else []
     if saved:
+        found = Counter(run["name"] for run in saved)
+        if max(found.values()) < count and not (save_now or _save_fewer)(window, found, count):
+            return None                     # still running: the bar keeps waiting (owner 2026-12-31)
         return _store_saved(window, bm, saved, power)
     values = (ask or _ask_scores)(window, bm.display_name, label, count, puget=bm.name == pugetbench.LIBRARY_ID,
                                   puget_version=bm.version, **which)
@@ -2115,6 +2120,22 @@ def record_scores(window, bm, count: int, ask=None, since=None, power=None) -> O
     from app.library.sync import after_run
     after_run(window, sid)                  # typed scores go to the library too (GEEKOM 3DMark, 2026-11-18)
     return sid
+
+
+def _save_fewer(window, found, count: int) -> bool:
+    """Fewer runs than asked for are in 3DMark's files: go on running them, unless the owner wants only these saved."""
+    from PySide6.QtWidgets import QMessageBox
+    most = max(found.values())
+    names = "\n".join(f"{name}: {n} of {count} runs" for name, n in found.items())
+    box = QMessageBox(QMessageBox.Information, "The test is not finished",
+                      f"{names}\n\nRun it {count - most} more time{'s' if count - most > 1 else ''} in 3DMark, "
+                      "then press Enter the score again.", parent=window)
+    go_on = box.addButton("Continue the test", QMessageBox.RejectRole)
+    fewer = box.addButton("Save only these", QMessageBox.AcceptRole)
+    box.setDefaultButton(go_on)
+    box.setEscapeButton(go_on)
+    box.exec()
+    return box.clickedButton() is fewer
 
 
 def _store_by_hand(db, start: Optional[dict]):
