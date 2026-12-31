@@ -24,6 +24,7 @@ from app.library.package import check, completes
 from app.units import canonical
 from app.library.store import open_library
 from app.trust import verdict_today
+from data.test_catalog import TEST_PARTS
 
 _reading = threading.Lock()       # one reading of the library at a time: the app's start has two that may meet
 IMPORTED = "system:imported:"     # the devices of results imported from the videos' sheets (2026-11-13)
@@ -58,6 +59,19 @@ def device_name(pc: dict) -> str:
     if len(words) == 2 and maker_in(*words):
         words = words[1:]
     return " ".join(words) or pc.get("unit_id") or ""
+
+
+def file_as_today(pkg: dict) -> None:
+    """A 3DMark score that counts the processor too, stored under the graphics card before 2026-12-31, belongs to the
+    whole PC. Done at each reading: the file stays as it was written."""
+    a, key = pkg["attribution"], pkg["pc"].get("system_key")
+    test = pkg["test"]["id"]
+    if test.startswith("d3dmark_") and a.get("part") == "gpu" and key and TEST_PARTS.get(test, {}).get("part") == "system":
+        card = {k: a.get(k) for k in ("part", "part_key", "part_name", "variant", "context")}
+        os_name = (a.get("context") or {}).get("os")
+        pkg["attribution"] = dict(a, part="system", part_key=key, part_name=device_name(pkg["pc"]), variant=None,
+                                  context={"bios": (pkg["pc"].get("device") or {}).get("bios"), "os": os_name},
+                                  linked=[card] + list(a.get("linked") or []))
 
 
 def _plain(name: Optional[str]) -> str:
@@ -346,6 +360,7 @@ class LibraryIndex:
             same = {k: v for k, v in same.items() if v}
             for text, code, path in db.execute(query + " ORDER BY created_at", args):
                 pkg = json.loads(text)
+                file_as_today(pkg)
                 pkg["signed_code"] = code
                 pkg["signed"] = signing.said(code, pkg["pc"].get("unit_id") or "", own, approved)
                 charts = listed.get(path.replace("packages/", "readings/", 1))

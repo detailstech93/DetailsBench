@@ -785,3 +785,29 @@ def test_a_mini_pc_once_called_a_laptop_is_a_mini_pc_in_all_its_results(tmp_path
 def _made(folder):
     folder.mkdir()
     return folder
+
+
+@pytest.mark.parametrize("before", [True, False])
+def test_a_3dmark_score_that_counts_the_processor_ranks_no_graphics_card(tmp_path, monkeypatch, before):
+    """Owner 2026-12-31. before: stored under the graphics card by an earlier version; its file is not changed."""
+    from data.test_catalog import TEST_PARTS
+    (tmp_path / "lib").mkdir()
+    outbox, lib = tmp_path / "outbox", store.open_library(tmp_path / "lib", create=True)
+    e = export(runs=[run("d3dmark_time_spy", "gpu", 5000.0), run("d3dmark_steel_nomad", "gpu", 900.0)])
+    with monkeypatch.context() as m:
+        if before:
+            m.delitem(TEST_PARTS, "d3dmark_time_spy")
+        pkgs = pk.build_packages(e)[0]
+    stored = {p["test"]["id"]: p["attribution"]["part"] for p in pkgs}
+    assert stored == {"d3dmark_time_spy": "gpu" if before else "system", "d3dmark_steel_nomad": "gpu"}
+    store.to_outbox(outbox, pkgs)
+    store.send(outbox, lib)
+    files = {f: f.read_bytes() for f in lib.rglob("d3dmark*.json")}
+    index = LibraryIndex(tmp_path / "i.db")
+    index.refresh(lib)
+    got = {p["test"]["id"]: p["attribution"] for p in index.results()}
+    whole, card = got["d3dmark_time_spy"], got["d3dmark_steel_nomad"]
+    assert (whole["part"], whole["part_name"]) == ("system", "Dell Inc. XPS 15") and card["part"] == "gpu"
+    assert whole["part_key"] == index.results()[0]["pc"]["system_key"]
+    assert whole["linked"][0]["part_key"] == card["part_key"]            # the card is still shown next to it
+    assert files and all(f.read_bytes() == was for f, was in files.items())

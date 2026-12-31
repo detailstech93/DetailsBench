@@ -240,6 +240,9 @@ TEST_PARTS: Dict[str, dict] = {
     "geekbench7_gpu_cuda": {"part": "gpu", "api": "cuda"},
     "geekbench_ai_gpu_openvino": {"part": "gpu", "api": "openvino"},
     "d3dmark": {"part": "gpu"},
+    # their one score counts the processor too (UL: 15 % and more), so it never ranks a graphics card (2026-12-31)
+    **{f"d3dmark_{name}": {"part": "system", "linked": ["gpu", "cpu"]} for name in (
+        "time_spy", "time_spy_extreme", "night_raid", "fire_strike", "fire_strike_extreme", "fire_strike_ultra")},
     "idle_power": {"part": "system"},                               # the whole PC's watts
     "selftest_python": {"part": None},                              # the app's own check, never filed
 }
