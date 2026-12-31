@@ -1377,7 +1377,7 @@ class MainWindow(QMainWindow):
             return None
         name = values.get("benchmark_name") or bm.name           # PugetBench: one test per application
         try:
-            run_index = max((r["run_index"] for r in self.db.get_runs(sid, name, include_test=True)), default=-1) + 1
+            run_index = max((r["run_index"] or 0 for r in self.db.get_runs(sid, name, include_test=True)), default=-1) + 1  # none: before the column
             self.db.create_result(
                 sid, name, bm.type.value, values["score"], values["unit"],
                 benchmark_version=values.get("benchmark_version") or bm.version, is_manual=True, status=values["status"],
