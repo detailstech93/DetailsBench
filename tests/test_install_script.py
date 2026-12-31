@@ -62,3 +62,13 @@ def test_the_windows_installers_library_check_is_silent():
     for name, exit_code in (("json", 0), ("no_such_module_here", 3)):
         res = subprocess.run([sys.executable, "-c", code.replace("PySide6", name)], capture_output=True, timeout=60)
         assert (res.returncode, res.stderr) == (exit_code, b"")
+
+
+def test_a_new_linux_is_tried_on_github_as_a_user_has_it():
+    root = SCRIPT.parent
+    text = (root / "tests" / "fresh_linux.sh").read_text(encoding="utf-8")
+    assert text.count("bash source/install.sh --no-start") == 2 and "ldd" in text and "Window shown" in text
+    jobs = (root / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+    assert "bash /src/tests/fresh_linux.sh" in jobs
+    for image in ("ubuntu:26.04", "fedora:45", "archlinux:latest", "cachyos/cachyos:latest"):
+        assert f'"{image}"' in jobs

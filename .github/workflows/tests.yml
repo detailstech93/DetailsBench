@@ -60,3 +60,14 @@ jobs:
           .venv/bin/python -c "from app.system_certs import use_system_certificates as u; import urllib.request; assert u(); print(urllib.request.urlopen('https://api.github.com/zen', timeout=30).status)"
           .venv/bin/python -m pip install --only-binary :all: -r requirements-dev.txt
           .venv/bin/python -X faulthandler -m pytest -v -p no:cacheprovider --capture=sys
+
+  fresh-linux:        # a new system with nothing of ours on it: tests/fresh_linux.sh
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["ubuntu:26.04", "fedora:45", "archlinux:latest", "cachyos/cachyos:latest"]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262  # v4.4.0
+      - run: docker run --rm -v "$GITHUB_WORKSPACE:/src:ro" "${{ matrix.image }}" bash /src/tests/fresh_linux.sh
