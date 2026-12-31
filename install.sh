@@ -80,18 +80,18 @@ main() {
             sudo apt-get install -y git python3 python3-venv python3-pip \
                 libgl1 libegl1 libglib2.0-bin libfontconfig1 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 \
                 libxcb-icccm4 libxcb-image0 libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 \
-                libxcb-xinerama0 libxcb-xkb1 ;;
+                libxcb-xinerama0 libxcb-xkb1 libwayland-cursor0 ;;
         dnf)
             sudo dnf install -y git python3 python3-pip mesa-libGL mesa-libEGL fontconfig dbus-libs \
                 libxkbcommon libxkbcommon-x11 xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms \
-                xcb-util-renderutil ;;
+                xcb-util-renderutil libwayland-cursor ;;
         pacman)
             sudo pacman -S --needed --noconfirm git python python-pip mesa fontconfig dbus libxkbcommon \
                 libxkbcommon-x11 xcb-util-cursor xcb-util-wm xcb-util-image xcb-util-keysyms xcb-util-renderutil ;;
         zypper)
             sudo zypper --non-interactive install git python3 python3-pip Mesa-libGL1 Mesa-libEGL1 fontconfig \
                 libdbus-1-3 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
-                libxcb-keysyms1 libxcb-render-util0 ;;
+                libxcb-keysyms1 libxcb-render-util0 libwayland-cursor0 ;;
         *)
             echo "Unknown distribution: install git, Python 3.11+ (with venv and pip) and the Qt 6 xcb libraries"
             echo "yourself, then run this again. Going on with what is there."

@@ -18,6 +18,8 @@ def test_the_installer_is_whole_and_linux_ready():
         assert manager in text
     assert "requirements.txt" in text and ".venv" in text and "--ff-only" in text
     assert "libxcb-cursor0" in text           # Qt 6.5+ will not open a window without it
+    # Ubuntu 26.04 and Fedora 45 without a desktop, 2026-12-31: Qt's Wayland part had no libwayland-cursor.so.0
+    assert text.count("libwayland-cursor") == 3
 
 
 def test_an_old_system_gets_its_own_checked_python_in_the_apps_folder():
