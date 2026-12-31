@@ -1,4 +1,4 @@
-{"source": "Blender Open Data (opendata.blender.org), CC0", "date": "2026-12-29", "blender": "5.2.0", "sha256": "ac2bcc8c152dfd45f5595971b1a8b0ec4e56d3df9d7818371291cf7f140cd416", "groups": [
+{"source": "Blender Open Data (opendata.blender.org), CC0", "date": "2026-12-31", "blender": "5.2.0", "sha256": "cba778de56343cd93f8d370f316ce4ef98f68776a3ac38a83a8f625d3ac55f85", "groups": [
 ["11th Gen Intel Core i5-11260H @ 2.60GHz", "CPU", "Windows", 12, 1],
 ["11th Gen Intel Core i5-11300H @ 3.10GHz", "CPU", "Windows", 8, 2],
 ["11th Gen Intel Core i5-11320H @ 3.20GHz", "CPU", "Windows", 8, 3],
@@ -156,7 +156,7 @@
 ["AMD EPYC 7402 24-Core Processor", "CPU", "Linux", 48, 1],
 ["AMD EPYC 7443 24-Core Processor", "CPU", "Linux", 48, 1],
 ["AMD EPYC 7502 32-Core Processor", "CPU", "Linux", 128, 2],
-["AMD EPYC 7532 32-Core Processor", "CPU", "Linux", 64, 1],
+["AMD EPYC 7532 32-Core Processor", "CPU", "Linux", 64, 2],
 ["AMD EPYC 7551 32-Core Processor", "CPU", "Linux", 128, 2],
 ["AMD EPYC 7642 48-Core Processor", "CPU", "Linux", 96, 7],
 ["AMD EPYC 7713 64-Core Processor", "CPU", "Linux", 256, 1],
@@ -1111,7 +1111,7 @@
 ["NVIDIA GeForce GTX 1080", "OPTIX", "Windows", 0, 8],
 ["NVIDIA GeForce GTX 1080 Ti", "OPTIX", "Windows", 0, 6],
 ["NVIDIA GeForce GTX 1650", "OPTIX", "Linux", 0, 5],
-["NVIDIA GeForce GTX 1650", "OPTIX", "Windows", 0, 34, 308.1, 381.5],
+["NVIDIA GeForce GTX 1650", "OPTIX", "Windows", 0, 35, 282.2, 381.4],
 ["NVIDIA GeForce GTX 1650 SUPER", "OPTIX", "Windows", 0, 5],
 ["NVIDIA GeForce GTX 1650 Ti", "OPTIX", "Linux", 0, 2],
 ["NVIDIA GeForce GTX 1650 Ti", "OPTIX", "Windows", 0, 5],
@@ -1147,7 +1147,7 @@
 ["NVIDIA GeForce RTX 2050", "OPTIX", "Windows", 0, 4],
 ["NVIDIA GeForce RTX 2060", "CUDA", "Linux", 0, 1],
 ["NVIDIA GeForce RTX 2060", "OPTIX", "Linux", 0, 11],
-["NVIDIA GeForce RTX 2060", "OPTIX", "Windows", 0, 33, 1207.7, 1585.9],
+["NVIDIA GeForce RTX 2060", "OPTIX", "Windows", 0, 34, 1208.1, 1595.2],
 ["NVIDIA GeForce RTX 2060 SUPER", "OPTIX", "Linux", 0, 7],
 ["NVIDIA GeForce RTX 2060 SUPER", "OPTIX", "Windows", 0, 15],
 ["NVIDIA GeForce RTX 2060 with Max-Q Design", "OPTIX", "Linux", 0, 1],
@@ -1184,7 +1184,7 @@
 ["NVIDIA GeForce RTX 3060 Ti", "OPTIX", "Linux", 0, 9],
 ["NVIDIA GeForce RTX 3060 Ti", "OPTIX", "Windows", 0, 53, 2340.4, 2719.8],
 ["NVIDIA GeForce RTX 3070", "OPTIX", "Linux", 0, 21, 2887.9, 3275.0],
-["NVIDIA GeForce RTX 3070", "OPTIX", "Windows", 0, 51, 2770.0, 3101.3],
+["NVIDIA GeForce RTX 3070", "OPTIX", "Windows", 0, 52, 2770.8, 3099.9],
 ["NVIDIA GeForce RTX 3070 Laptop GPU", "OPTIX", "Linux", 0, 4],
 ["NVIDIA GeForce RTX 3070 Laptop GPU", "OPTIX", "Windows", 0, 24, 1589.9, 2817.1],
 ["NVIDIA GeForce RTX 3070 Ti", "OPTIX", "Linux", 0, 3],
@@ -1399,5 +1399,5 @@
 ["Tesla T4", "OPTIX", "Windows", 0, 1],
 ["Tesla V100-PCIE-16GB", "OPTIX", "Linux", 0, 1],
 ["Tesla V100-SXM2-16GB", "OPTIX", "Linux", 0, 1],
-["Tesla V100-SXM2-16GB", "OPTIX", "Windows", 0, 10]
+["Tesla V100-SXM2-16GB", "OPTIX", "Windows", 0, 11]
 ]}
