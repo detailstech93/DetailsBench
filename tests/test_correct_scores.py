@@ -268,3 +268,62 @@ def test_the_index_shows_both_verdicts_and_takes_an_original_back(tmp_path):
     assert (r["trust"], r["trust_then"]) == ("Trusted", "Use with care: CPU slowed by heat") and "rejudged" not in r
     write({**first, "result": {**first["result"], "trust": "Trusted"}})
     assert "changed" in index.refresh(lib)["skipped"][0]
+
+
+def library(tmp_path):
+    from app.library.index import LibraryIndex
+    from tests.test_library_store import export, run
+    lib, outbox, index = tmp_path / "lib", tmp_path / "out", LibraryIndex(tmp_path / "i.db")
+    lib.mkdir()
+    store.open_library(lib, create=True)
+
+    def add(test_id, *notes, score=5000.0):
+        from app.library import package as pk
+        runs = [dict(run(test_id, "gpu", score, note=n), is_manual=True) for n in notes]
+        store.to_outbox(outbox, pk.build_packages(export(runs=runs))[0])
+        assert store.send(outbox, lib)[1] == []
+        index.refresh(lib)
+        return sorted(p["test"]["id"] for p in index.results())
+    return NS(lib=lib, index=index, add=add)
+
+
+FIRST = "Corrected 2026-12-30: the test was not named (replaces result 1)"
+
+
+def test_a_result_whose_test_was_corrected_leaves_the_library(tmp_path):
+    """Owner 2026-12-31: 3DMark's runs corrected to Solar Bay stood in the library twice."""
+    r = library(tmp_path)
+    assert r.add("d3dmark", TWICE) == ["d3dmark"]
+    assert r.add("d3dmark_steel_nomad", TWICE) == ["d3dmark", "d3dmark_steel_nomad"]        # another test: both stay
+    old = next(r.lib.rglob("d3dmark.json"))
+    as_written = old.read_bytes()
+    assert r.add("d3dmark_solar_bay", f"{FIRST}; {TWICE}") == ["d3dmark_solar_bay", "d3dmark_steel_nomad"]
+    assert old.read_bytes() == as_written
+    gone = next(p for p in r.index.results(include_deleted=True) if p["test"]["id"] == "d3dmark")
+    assert gone["deleted"]["at"] == "2026-12-30" and "solar_bay" in gone["deleted"]["reason"]
+    store.write_event(r.lib, gone["package_id"], "restore", "fedcba9876543210")              # the way back
+    r.index.refresh(r.lib)
+    assert "d3dmark" in [p["test"]["id"] for p in r.index.results()]
+
+
+def test_a_test_corrected_there_and_back_shows_the_last_one(tmp_path):
+    r = library(tmp_path)
+    second = "Corrected 2026-12-31: Score was 4, the test was Solar Bay (replaces result 2)"
+    third = "Corrected 2026-12-31: the test was Steel Nomad, the unit was pts (replaces result 3)"
+    r.add("d3dmark_solar_bay", f"{FIRST}; {TWICE}")
+    assert r.add("d3dmark_steel_nomad", f"{FIRST}; {second}; {TWICE}") == ["d3dmark_steel_nomad"]
+    assert r.add("d3dmark_solar_bay", f"{FIRST}; {second}; {third}; {TWICE}") == ["d3dmark_solar_bay"]
+
+
+def test_with_automatic_adding_off_a_corrected_test_is_offered_too(tmp_path, monkeypatch):
+    from app.library import sync
+    from tests.test_library_store import export, run
+    r = library(tmp_path)
+    r.add("d3dmark", TWICE)
+    now = export(runs=[dict(run("d3dmark_solar_bay", "gpu", 5000.0, note=f"{FIRST}; {TWICE}"), is_manual=True)])
+    monkeypatch.setattr("app.export.build_session_export", lambda db, sid: now)
+    monkeypatch.setattr(sync, "auto_setting", lambda d: False)
+    monkeypatch.setattr(sync, "folder_setting", lambda d: r.lib)
+    monkeypatch.setattr(sync, "INDEX", "i.db")
+    assert sync.behind(None, 7, "d3dmark", tmp_path) == "d3dmark_solar_bay"
+    assert sync.behind(None, 7, "d3dmark_time_spy", tmp_path) is None

@@ -21,6 +21,7 @@ from typing import Dict, List, Optional
 
 from app.library import signed_later, signing
 from app.library.package import check, completes
+from app.pro import pugetbench, threedmark
 from app.units import canonical
 from app.library.store import open_library
 from app.trust import verdict_today
@@ -72,6 +73,33 @@ def file_as_today(pkg: dict) -> None:
         pkg["attribution"] = dict(a, part="system", part_key=key, part_name=device_name(pkg["pc"]), variant=None,
                                   context={"bios": (pkg["pc"].get("device") or {}).get("bios"), "os": os_name},
                                   linked=[card] + list(a.get("linked") or []))
+
+
+def was_test(pkg: dict, test_id: str) -> Optional[str]:
+    """The day ("2026-12-31") this result's test was corrected from that one (app/ui/run_tests.py enter_scores), or None."""
+    name = pugetbench.name_of(test_id) or dict(threedmark.TESTS).get(test_id) or (
+        "not named" if test_id == threedmark.LIBRARY_ID else None)
+    said = "; ".join(pkg["result"].get("corrected") or ()) if name else ""
+    days = re.findall(rf"Corrected ([\d-]+): (?:[^;]*, )?the test was {re.escape(name)}(?:,| \(replaces)", said) if name else []
+    return days[-1] if days else None
+
+
+def renamed(results: List[dict]) -> Dict[str, dict]:
+    """{package id: a delete event} for the results whose test was corrected: the same runs are in the library under
+    the right test (3DMark's Solar Bay, owner 2026-12-31). Nothing is written: the old file stays as it was."""
+    by_session: Dict[tuple, list] = {}
+    for p in results:
+        by_session.setdefault((p["pc"].get("unit_id"), (p.get("session") or {}).get("id")), []).append(p)
+    out = {}
+    for group in by_session.values():
+        for new in (p for p in group if p["result"].get("corrected")):
+            for old in group:
+                day = old is not new and was_test(new, old["test"]["id"])
+                back = day and was_test(old, new["test"]["id"])      # corrected there and back: the one that says more
+                if day and not (back and len(old["result"]["corrected"]) > len(new["result"]["corrected"])):
+                    out[old["package_id"]] = {"action": "delete", "at": day, "by": new["pc"].get("unit_id"),
+                                              "reason": f"The test was corrected to {new['test']['name']}"}
+    return out
 
 
 def _plain(name: Optional[str]) -> str:
@@ -393,8 +421,13 @@ class LibraryIndex:
                 now = verdict_today(pkg)
                 if now:
                     pkg["result"].update(trust=now, trust_reasons=now.partition(": ")[2].split("; ") if ": " in now else [], trust_then=pkg["result"]["trust"])
-                if include_deleted or not pkg["deleted"]:
-                    out.append(pkg)
+                out.append(pkg)
+            decided = {pid for (pid,) in db.execute("SELECT package_id FROM events WHERE action IN ('delete', 'restore')")}
+        for pid, event in renamed(out).items():
+            if pid not in decided:                  # Restore brings it back
+                next(p for p in out if p["package_id"] == pid)["deleted"] = event
+        if not include_deleted:
+            out = [p for p in out if not p["deleted"]]
         # results from before 2026-12-29 call a mini PC with mobile firmware a laptop: one that knows better counts
         # for all of its device (the files stay as they are)
         mini = {p["pc"].get("system_key") for p in out if (p["pc"].get("device") or {}).get("kind") == "mini PC"} - {None}

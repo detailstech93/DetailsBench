@@ -11,7 +11,7 @@ from typing import Optional
 
 from app.library import package as pk
 from app.library import readings, store
-from app.library.index import LibraryIndex
+from app.library.index import LibraryIndex, was_test
 
 logger = logging.getLogger(__name__)
 
@@ -107,15 +107,21 @@ def add_session(db, session_id: int, data_dir: Path, runs_root: Optional[Path] =
     return send_waiting(data_dir)
 
 
-def behind(db, session_id: int, test_id: str, data_dir: Path) -> bool:
-    """The library has this result with typed scores that were corrected since (automatic adding is off)."""
+def behind(db, session_id: int, test_id: str, data_dir: Path) -> Optional[str]:
+    """The test to add again when the library has this result with typed scores that were corrected since (automatic
+    adding is off): the test itself, or the one it was corrected to. Else None."""
     from app.export import build_session_export
     if auto_setting(data_dir) or folder_setting(data_dir) is None:
-        return False
-    new = next((p for p in pk.build_packages(build_session_export(db, session_id))[0] if p["test"]["id"] == test_id), None)
-    there = new and next((p for p in LibraryIndex(Path(data_dir) / INDEX).results()
-                          if p["package_id"] == new["package_id"]), None)
-    return bool(there and pk.completes(new, there))
+        return None
+    packages = pk.build_packages(build_session_export(db, session_id))[0]
+    new = next((p for p in packages if p["test"]["id"] == test_id), None) or next(
+        (p for p in packages if was_test(p, test_id)), None)
+    if new is None:
+        return None
+    there = next((p for p in LibraryIndex(Path(data_dir) / INDEX).results() if (p.get("session") or {}).get("id") == session_id
+                  and p["pc"].get("unit_id") == new["pc"].get("unit_id") and p["test"]["id"] == test_id), None)
+    changed = there and (new["test"]["id"] != test_id or pk.completes(new, there))
+    return new["test"]["id"] if changed else None
 
 
 def after_run(window, session_id: Optional[int]) -> None:

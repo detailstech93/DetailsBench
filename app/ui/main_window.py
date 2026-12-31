@@ -885,12 +885,13 @@ class MainWindow(QMainWindow):
         try:
             data, runs = Path(self.frame_panel.data_dir), getattr(self.automation_panel, "output_root", None)
             # every write to the library is the owner's choice when automatic adding is off
-            if sync.behind(self.db, session_id, test_id, data) and ask_buttons(
+            stale = sync.behind(self.db, session_id, test_id, data)
+            if stale and ask_buttons(
                     self, "Results library", f"{title}\n\nThe results library still has the old scores.",
                     [("Correct them there", True), ("Not now", False)]):
                 import threading
                 threading.Thread(target=lambda: logger.info("Results library: %s", sync.add_session(
-                    self.db, session_id, data, runs, only=test_id)), name="results-library", daemon=True).start()
+                    self.db, session_id, data, runs, only=stale)), name="results-library", daemon=True).start()
         except Exception:
             logger.exception("Results library: the corrected scores were not added")
 
