@@ -194,7 +194,7 @@ def cli_install_text() -> str:
         return (f"Then HandBrake's own Flatpak from Flathub ({FLATPAK_ID}, about 45 MB, it carries HandBrakeCLI): "
                 "the system asks for your password once.")
     return ("HandBrakeCLI is not in this distribution's own repositories: install it yourself (HandBrake's site "
-            "lists the ways), then press 'I installed something: check again'.")
+            "lists the ways), then press Refresh.")
 
 
 def flatpak_commands(which: Callable = shutil.which) -> Tuple[list, Optional[str]]:

@@ -17,7 +17,7 @@ NAME = "Microsoft's OpenCL, OpenGL and Vulkan Compatibility Pack"
 PACKAGES_KEY = (r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository"
                 r"\Packages")
 BY_HAND = ("Open the Microsoft Store, search for \"OpenCL, OpenGL, and Vulkan Compatibility Pack\" (by Microsoft), "
-           "press Get, then Rescan")
+           "press Get, then Refresh")
 TEXT = (f"If the graphics driver has no Vulkan of its own, {NAME} comes too (136 MB, free, from the Microsoft "
         "Store). Yes also accepts the Store's terms; winget tells the Store this PC's region.")
 

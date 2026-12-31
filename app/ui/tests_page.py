@@ -383,7 +383,8 @@ class TestsPage(QWidget):
                                     "from its official source (you are asked first). Windows: the app can start "
                                     "again as administrator first, so Windows asks only once.")
         self.install_btn.clicked.connect(self.install_selected)
-        self.rescan_btn = QPushButton("I installed something: check again")
+        self.rescan_btn = QPushButton("Refresh")      # owner 2026-12-31: under its old long name it was not found
+        self.rescan_btn.setToolTip("You installed a program yourself: look for the installed tests again.")
         self.rescan_btn.clicked.connect(self.rescan_requested.emit)
         self.show_all = QCheckBox("Show tests this PC cannot run")
         self.show_all.toggled.connect(lambda _: self.fill())
@@ -892,7 +893,7 @@ class TestsPage(QWidget):
         if e.compatible and e.state == MISSING and needs_lmstudio(e, self.host):
             b = QPushButton("Get LM Studio first")
             b.setToolTip("This model downloads through LM Studio, which is not installed here. Install LM Studio "
-                         f"from its official page ({LMSTUDIO_URL}), open it once, then Rescan.")
+                         f"from its official page ({LMSTUDIO_URL}), open it once, then press Refresh.")
             b.clicked.connect(lambda checked=False: self.open_url(LMSTUDIO_URL))
             return b
         if e.compatible and e.state == MISSING and e.official_url:

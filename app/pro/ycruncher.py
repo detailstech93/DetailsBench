@@ -101,7 +101,7 @@ def install_runtime(exe=None, progress=lambda text: None, read=None, describe=No
     if outcome.ok and runtime_old(read):
         return winget.Outcome(False, f"{program} was installed; the Visual C++ runtime installer ended, but "
                                      f"{RUNTIME_DLL.name} is still older than "
-                                     f"{RUNTIME_MIN[0]}.{RUNTIME_MIN[1]}: restart Windows, then Rescan.")
+                                     f"{RUNTIME_MIN[0]}.{RUNTIME_MIN[1]}: restart Windows, then press Refresh.")
     return winget.Outcome(outcome.ok, f"{program} and Microsoft's Visual C++ runtime are ready." if outcome.ok
                           else f"{program} was installed; " + outcome.message)
 

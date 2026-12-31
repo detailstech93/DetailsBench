@@ -135,7 +135,7 @@ Storage, AI and Web:
   - **Assisted**: the app starts it and you start the benchmark inside it.
   - **Manual**: you type the score.
 - A test that is not installed has **Official download page**. The app downloads nothing from there itself.
-  After installing, press **I installed something: check again**.
+  After installing, press **Refresh**.
 - Tests for other systems are hidden; **Show tests this PC cannot run** lists them with the reason.
 - **Run...** on one test, or ticking several (**Select all installed**) and **Run selected**, asks how many measured
   runs, how many warm-up runs and the pause between runs. The automatic tests then run as one plan in one session,

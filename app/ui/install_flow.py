@@ -276,7 +276,7 @@ class InstallFlow(QObject):
             url = winget.steam_install_url(plan["app_id"])
             if not self._ask("Install", f"Open Steam's install dialog for {entry.name}?\n\n"
                              f"Steam shows the size and the folder there and installs it from Steam's servers "
-                             f"({url}). When Steam has finished, press 'I installed something: check again'."):
+                             f"({url}). When Steam has finished, press Refresh."):
                 return False
             self.window.tests_page.open_url(url)
             return True
@@ -373,7 +373,7 @@ class InstallFlow(QObject):
             if self.remote or not tests_page.lmstudio_one_click(host):
                 self._warn(f"{entry.name} downloads through LM Studio, which is not installed here: "
                            + ("press Install LM Studio at the PC first." if tests_page.lmstudio_one_click(host)
-                              else f"install it from {tests_page.LMSTUDIO_URL}, open it once, then Rescan."))
+                              else f"install it from {tests_page.LMSTUDIO_URL}, open it once, then press Refresh."))
                 return False
             self.after_lmstudio = entry
             if not self.start_lmstudio():
