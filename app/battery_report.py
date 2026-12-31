@@ -63,18 +63,30 @@ def _before(result: Mapping, others: List[Mapping]) -> str:
         return ('<details><summary>On this PC before <span class="r">first time here</span></summary><div class="in">'
                 '<p class="sub">No earlier finished run of this kind on this laptop.</p></div></details>')
     rows = [f'<tr><td><b>{_short_day(result.get("started"))} (this one)</b></td><td class="n"><b>'
-            f'{esc(bt.hours_text(result["hours"]))}</b></td><td class="n">{_light(result)}</td><td class="n">-</td></tr>']
+            f'{esc(bt.hours_text(result["hours"]))}</b></td><td class="n">{_light(result)}</td>'
+            f'<td class="n">{esc(result.get("power_mode") or "-")}</td><td class="n">-</td></tr>']
     for r in same[:10]:
         pct = 100.0 * result["hours"] / r["hours"] - 100.0 if r["hours"] else 0.0
         was = "the same" if abs(pct) < 0.5 else f"{abs(pct):.0f}% " + ("longer" if pct > 0 else "shorter")
         rows.append(f'<tr><td>{_short_day(r.get("started"))}</td><td class="n">{esc(bt.hours_text(r["hours"]))}</td>'
-                    f'<td class="n">{_light(r)}</td><td class="n">'
+                    f'<td class="n">{_light(r)}</td><td class="n">{esc(r.get("power_mode") or "-")}</td><td class="n">'
                     f"{was}</td></tr>")
     return ('<details><summary>On this PC before <span class="r">'
             f'{len(same)} earlier {"quick" if result["mode"] == bt.QUICK else "full"} run{"s" if len(same) > 1 else ""}'
             '</span></summary><div class="in"><table><tr><th>When</th><th class="n">Battery life</th>'
-            '<th class="n">Brightness</th><th class="n">This one was</th></tr>' + "".join(rows)
-            + '<tr><td colspan="4" class="sub">Compare runs at the same brightness.</td></tr></table></div></details>')
+            '<th class="n">Brightness</th><th class="n">Power mode</th><th class="n">This one was</th></tr>' + "".join(rows)
+            + '<tr><td colspan="5" class="sub">Compare runs at the same brightness and power mode.</td></tr>'
+            '</table></div></details>')
+
+
+def _power(r: Mapping) -> str:
+    """The same line as at the top of the other tests' reports; "" for a run from before it was recorded."""
+    from app.trust import power_html
+    plan = r.get("power_plan")
+    parts = ["On battery", plan if not plan or plan.lower().endswith("plan") else plan + " plan", r.get("power_mode")]
+    if not any(parts[1:]):
+        return ""
+    return f'<p class="sub" style="margin-top:4px">{power_html(" · ".join(x for x in parts if x))}</p>'
 
 
 def _light(r: Mapping) -> str:
@@ -118,6 +130,7 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             ("Power saver", f"turned on by the system at {result['saver_at']:.0f} %: the run after it is not at one "
              "power mode" if result.get("saver_at") is not None else
              "off for the whole run" if result.get("saver_read") else "not read"),
+            ("Power mode", result.get("power_mode") or "not read"),
             ("Battery wear", f"{result['wear_percent']:.0f} % (full charge against its design)"
              if result.get("wear_percent") is not None else "not read"),
             ("Screen brightness", f"{result['brightness']} % (not measured in nits)"
@@ -133,7 +146,7 @@ def render(result: Mapping, lines: List[Mapping], trust: Optional[str] = None, p
             + (f'<p class="sub right">{esc(trust)}</p>' if trust and quick else "")
             + f'<div class="score">{esc(life)}</div>'
             f'<span class="dir">{"worked out for the whole battery" if quick else "until it shut down"}</span>'
-            f'<p class="sub" style="margin-top:10px">{where}</p></div>'
+            f'<p class="sub" style="margin-top:10px">{where}</p>{_power(result)}</div>'
             + _chart(lines)
             + f'<details open><summary>The run</summary><div class="in"><table>{table}</table></div></details>'
             + _pc_section(lines) + _before(result, others or []) + section(battery_rows(quick))
@@ -166,7 +179,7 @@ def render_three(runs: List[Mapping], trust: str, pc: Optional[str] = None,
             f'<span class="pill {"ok" if good else "care"}">{"✓ Trusted" if good else "Not trusted"}</span></div>'
             f'<p class="sub right">{esc(trust)}</p><div class="score">{esc(bt.hours_text(mean))}</div>'
             '<span class="dir">the average, worked out for the whole battery</span>'
-            f'<p class="sub" style="margin-top:10px">{esc(when)} · {esc(pc or platform.node())}</p></div>'
+            f'<p class="sub" style="margin-top:10px">{esc(when)} · {esc(pc or platform.node())}</p>{_power(runs[0])}</div>'
             '<details open><summary>The runs</summary><div class="in"><table><tr><th>When</th>'
             '<th class="n">Battery life</th><th class="n">Power</th><th class="n">Drain an hour</th>'
             f'<th class="n">Brightness</th></tr>{rows}</table></div></details>'

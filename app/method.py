@@ -155,6 +155,6 @@ def battery_rows(quick: bool) -> List[Row]:
     return [("Work", f"the same round of work every {bt.ROUND_SECONDS // 60} minutes, idle in between"),
             ("Result", f"worked out for the whole battery from the energy used between {bt.START_AT:g}% and "
                        f"{bt.QUICK_END:g}%" if quick else "the time until the laptop shut down"),
-            ("Trusted means", f"{bt.TRUSTED_RUNS} quick runs at the same brightness that differ {bt.TRUSTED_CV:g}% or less "
+            ("Trusted means", f"{bt.TRUSTED_RUNS} quick runs at the same brightness and power mode that differ {bt.TRUSTED_CV:g}% or less "
                               "(standard deviation)"),
             ("Can change it", "screen brightness, power mode, battery wear, room temperature, Wi-Fi, other programs")]

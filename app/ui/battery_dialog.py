@@ -40,6 +40,8 @@ def result_line(r: dict) -> str:
     parts.append(f"{r['drain_per_hour']:.1f} % an hour")
     if r.get("brightness") is not None:
         parts.append(f"brightness {r['brightness']} %")
+    if r.get("power_mode"):
+        parts.append(r["power_mode"])
     return " · ".join(parts)
 
 

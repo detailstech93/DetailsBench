@@ -35,6 +35,7 @@ SAMPLE_SECONDS = 5               # owner 2026-12-12: the drain changes within a 
 EVERYDAY = "everyday"
 TRUSTED_RUNS = 3
 TRUSTED_CV = 5.0
+SAME = ("brightness", "power_mode", "power_plan")       # what the 3 runs must share
 FOLDER = "battery"
 REACHED = "reached 75 %"
 
@@ -158,6 +159,20 @@ def low_battery_saver(platform: str = sys.platform, run=subprocess.run) -> Optio
     return None
 
 
+def power_mode_now() -> Optional[str]:
+    """The system's power mode for running on the battery, by name; None when it cannot be read."""
+    from app.telemetry.sources import POWER_MODES, power_mode
+    return POWER_MODES.get(power_mode(True))
+
+
+def power_plan_now() -> Optional[str]:
+    """Windows' power plan: a maker's own program can switch it by itself (TUF A15, 2026-12-30)."""
+    if sys.platform != "win32":
+        return None
+    from app.environment.conditions import windows_plan_item
+    return (windows_plan_item() or {}).get("value")
+
+
 SAVER = ("Turn off the automatic power saver, so the whole run is at one power mode (Windows: Settings > System > "
          "Power & battery > Energy saver > Turn energy saver on automatically: Never; GNOME: Settings > Power > "
          "Automatic Power Saver). Turn it back on after the test.")
@@ -176,11 +191,14 @@ class BatteryTest:
                  wait: Optional[Callable[[float], object]] = None,
                  adaptive: Callable[[], Optional[bool]] = adaptive_brightness, kind: str = EVERYDAY,
                  saver: Callable[[], Optional[int]] = low_battery_saver,
-                 saver_now: Callable[[], Optional[bool]] = power_saver_now):
+                 saver_now: Callable[[], Optional[bool]] = power_saver_now,
+                 power: Callable[[], Optional[str]] = power_mode_now,
+                 plan: Callable[[], Optional[str]] = power_plan_now):
         self.data_dir, self.mode, self.read, self.work, self.clock, self.now = data_dir, mode, read, work, clock, now
         self.light = light
         self.adaptive = adaptive
         self.saver, self.saver_now = saver, saver_now
+        self.power, self.plan = power, plan
         self.kind = kind                # everyday (writing, web, video, build: app/battery_everyday.py)
         self.about: Callable[[], dict] = dict      # the PC and its conditions, kept in the log (plan 3.4)
         self.awake = awake
@@ -252,14 +270,14 @@ class BatteryTest:
                     parts = took if isinstance(took, dict) else {"seconds": took}
                     self._write(f, {"kind": "round", "t": busy["t"], "seconds": round(parts.get("seconds", 0.0), 3),
                                     "parts": {k: round(v, 3) for k, v in parts.items() if k != "seconds"},
-                                    "brightness": self.light()})
+                                    "brightness": self.light(), "plan": self.plan()})
                     self.status["rounds"] += 1
                     busy = None
                 if t >= next_sample:
                     s = self.read() or {}
                     self._write(f, {"kind": "sample", "t": round(t, 1), "percent": s.get("percent"),
                                     "mwh": s.get("mwh"), "rate_mw": s.get("rate_mw"), "volts": s.get("volts"),
-                                    "saver": self.saver_now(),
+                                    "saver": self.saver_now(), "power": self.power(),
                                     "brightness": None if sys.platform == "win32" else self.light()})
                     self.status.update(percent=s.get("percent"), seconds=t,
                                        watts=s["rate_mw"] / 1000.0 if s.get("rate_mw") else None)
@@ -350,12 +368,20 @@ def summarize(lines: List[dict]) -> Optional[dict]:
     above = max((x["t"] for x in samples if x["percent"] > floor), default=first["t"])
     seen |= {x["brightness"] for x in lines if x.get("kind") == "round" and first["t"] <= x.get("t", 0) <= above
              and isinstance(x.get("brightness"), (int, float))}
+    # owner 2026-12-31: the power mode is a condition like the brightness, and so is Windows' plan
+    modes = sorted({x["power"] for x in samples if x.get("power") and x["percent"] > floor})
+    plans = sorted({x["plan"] for x in lines if x.get("kind") == "round" and x.get("plan")
+                    and first["t"] <= x.get("t", 0) <= above})
     taken_out = next((x for x in lines if x.get("kind") == "excluded"), None)
     if taken_out:                       # owner 2026-12-12: a run kept on disk but out of the count
         done, why = False, f"taken out of the count: {taken_out.get('why') or ''}"
     elif done and seen and seen != {start.get("brightness")}:
         every = seen | {start.get("brightness")} - {None}
         done, why = False, f"the screen brightness changed during the run ({min(every)}-{max(every)} %)"
+    elif done and len(modes) > 1:
+        done, why = False, f"the power mode changed during the run ({', '.join(modes)})"
+    elif done and len(plans) > 1:
+        done, why = False, f"the power plan changed during the run ({', '.join(plans)})"
     used_wh = ((first["mwh"] - last["mwh"]) / 1000.0
                if isinstance(first.get("mwh"), (int, float)) and isinstance(last.get("mwh"), (int, float)) else None)
     rates = [x["rate_mw"] for x in samples if x.get("rate_mw")]
@@ -385,6 +411,7 @@ def summarize(lines: List[dict]) -> Optional[dict]:
             "drain_per_hour": used_pct / hours, "rounds": len(rounds),
             "round_seconds": statistics.median(rounds) if rounds else None,
             "wear_percent": 100.0 * (1 - start["full_mwh"] / design) if design and start.get("full_mwh") else None,
+            "power_mode": modes[0] if len(modes) == 1 else None, "power_plan": plans[0] if len(plans) == 1 else None,
             "brightness": start.get("brightness"), "work": work, "gauge_wh": gauge_wh,
             # owner 2026-12-12: the voltage explains the two energies (a charge-only gauge counts at the rated volts)
             "volts": statistics.mean(volts) if volts else None,
@@ -415,9 +442,10 @@ def exclude(path, why: str) -> None:
 
 
 def trusted_runs(found: List[dict]) -> List[dict]:
-    """The runs trust() judges: the last 3 finished quick runs at the newest one's brightness (fewer when not yet 3)."""
+    """The runs trust() judges: the last 3 finished quick runs at the newest one's brightness, power mode and plan
+    (fewer when not yet 3)."""
     quick = [r for r in found if r["mode"] == QUICK and r["done"] and r.get("work") == EVERYDAY]
-    return [r for r in quick if r.get("brightness") == quick[0].get("brightness")][:TRUSTED_RUNS] if quick else []
+    return [r for r in quick if all(r.get(k) == quick[0].get(k) for k in SAME)][:TRUSTED_RUNS] if quick else []
 
 
 def trust(found: List[dict]) -> Optional[str]:
@@ -426,7 +454,8 @@ def trust(found: List[dict]) -> Optional[str]:
     if not same:
         return None
     if len(same) < TRUSTED_RUNS:
-        return f"{len(same)} of {TRUSTED_RUNS} quick runs: run it {TRUSTED_RUNS - len(same)} more to trust it"
+        return (f"{len(same)} of {TRUSTED_RUNS} quick runs at the same brightness and power mode: "
+                f"run it {TRUSTED_RUNS - len(same)} more to trust it")
     hours = [r["hours"] for r in same]
     cv = 100.0 * statistics.stdev(hours) / statistics.mean(hours)
     average = statistics.mean(hours)

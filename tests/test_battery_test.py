@@ -35,6 +35,7 @@ def make(tmp_path, mode, read, **kw):
     clock = Clock()
     return bt.BatteryTest(tmp_path, mode, read=read, work=lambda: 2.0, clock=clock, wait=clock.wait,
                           awake=nullcontext, **dict({"light": lambda: 40, "adaptive": lambda: False, "saver": lambda: 0, "saver_now": lambda: False,
+                                                     "power": lambda: "Balanced", "plan": lambda: "Maker's own",
                                                      "now": lambda: datetime(2026, 12, 8, 9, 0)}, **kw))
 
 
@@ -61,6 +62,34 @@ def test_quick_run_ends_at_75_and_works_out_the_whole_battery(tmp_path):
     from app import battery_report
     page = battery_report.render(r, [])
     assert "V on average" in page
+
+
+def test_the_power_mode_is_kept_and_runs_are_judged_only_with_the_same(tmp_path):
+    from app import battery_report
+    days = iter(range(1, 9))
+    at = lambda: datetime(2026, 12, next(days), 9, 0)
+    def run(**kw):
+        day = at()
+        make(tmp_path, bt.QUICK, drain(), now=lambda: day, **kw).run()
+        return bt.results(tmp_path)[0]
+    r = run()
+    assert r["done"] and (r["power_mode"], r["power_plan"]) == ("Balanced", "Maker's own")
+    page = battery_report.render(r, [])
+    assert "On battery" in page and "Maker&#x27;s own plan" in page and "Balanced" in page
+    run(power=lambda: "Power saving")
+    assert bt.trust(bt.results(tmp_path)).startswith("1 of 3")          # another mode: not with the first
+    run(plan=lambda: "Performance")
+    assert bt.trust(bt.results(tmp_path)).startswith("1 of 3")          # another plan
+    run(), run()
+    found = bt.results(tmp_path)
+    assert bt.trust(found).startswith("Trusted") and {x["power_mode"] for x in bt.trusted_runs(found)} == {"Balanced"}
+    assert "Maker&#x27;s own plan" in battery_report.render_three(bt.trusted_runs(found), bt.trust(found))
+    reads = iter(range(10 ** 6))
+    r = run(power=lambda: "Balanced" if next(reads) < 200 else "Power saving")
+    assert not r["done"] and r["why"] == "the power mode changed during the run (Balanced, Power saving)"
+    rounds = iter(["Maker's own", "Maker's own"] + ["Performance"] * 50)
+    r = run(plan=lambda: next(rounds))
+    assert not r["done"] and "power plan changed" in r["why"]
 
 
 def test_charger_in_or_stop_is_not_a_result_and_full_survives_a_shutdown(tmp_path):
@@ -184,6 +213,7 @@ def test_library_package_needs_trust_and_lines_up_in_compare():
     full = dict(_quick(5.29), mode=bt.FULL, started="2026-12-12T23:27:23")
     found = [full, _quick(5.0), _quick(5.1), _quick(4.95)]
     pkg, why = pk.battery_package(found, HW, pick=bt.FULL)
+    assert pkg["result"]["power"] == "battery"
     assert why is None and pkg["test"]["id"] == "battery_full" and pkg["result"]["mean"] == 5.29
     assert pk.battery_package(found, HW, pick=bt.QUICK)[0]["test"]["id"] == "battery_quick"
     assert pk.battery_package(found, HW)[0]["test"]["id"] == "battery_quick"
