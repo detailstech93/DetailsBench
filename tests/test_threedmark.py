@@ -122,3 +122,13 @@ def test_a_run_by_hand_says_the_power_it_ran_on(window, tmp_path, monkeypatch):
     assert trust.power(export, "d3dmark_solar_bay")["text"] == "On charger · Best performance"
     run = window.db.get_runs(sid)[0]
     assert by_hand.plan_of(run["note"]) == "Made-up plan" and not trust.is_typed([run])
+
+
+def test_a_typed_run_after_one_from_a_file_has_its_own_number(window, tmp_path, monkeypatch):
+    where = saved(tmp_path / "3DMark", "3DMark-SolarBay-3000-20260102100500.3dmark-result")
+    monkeypatch.setattr(threedmark, "folder", lambda: where)
+    window.run_log = SimpleNamespace(append=lambda text: None)
+    sid = run_tests.record_scores(window, BM, 1, since=SINCE)
+    run_tests.record_scores(window, BM, 1, ask=lambda *a, **k: {
+        "scores": [3010.0], "unit": "points", "note": None, "benchmark_name": "d3dmark_solar_bay"})
+    assert [r["run_index"] for r in window.db.get_runs(sid, "d3dmark_solar_bay")] == [1, 2]

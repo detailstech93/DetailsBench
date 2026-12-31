@@ -2096,7 +2096,7 @@ def record_scores(window, bm, count: int, ask=None, since=None, power=None) -> O
     name = values.get("benchmark_name") or bm.name           # PugetBench: one test per application
     try:
         store = _store_by_hand(window.db, power)
-        first = len(window.db.get_runs(sid, name, include_test=True))
+        first = len(window.db.get_runs(sid, name, include_test=True)) + 1
         for n, score in enumerate(values["scores"]):
             store(sid, name, bm.type.value, score, values["unit"],
                   benchmark_version=values.get("benchmark_version") or bm.version,

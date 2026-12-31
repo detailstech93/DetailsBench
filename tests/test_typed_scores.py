@@ -199,7 +199,7 @@ def test_every_typed_score_is_its_own_measured_manual_run():
     assert run_tests.record_scores(w, bm, 3, ask=ask) == 9
     assert seen == [("Speedometer 3", "new session", 3, False)]
     assert [(r[2], r[3]["run_index"], r[3]["is_manual"], r[3]["status"], r[3]["is_warmup"]) for r in w.db.rows] == \
-        [(30.0, 0, True, "completed", False), (31.0, 1, True, "completed", False), (32.0, 2, True, "completed", False)]
+        [(30.0, 1, True, "completed", False), (31.0, 2, True, "completed", False), (32.0, 3, True, "completed", False)]
     assert run_tests.record_scores(w, bm, 3, ask=lambda *a, **k: None) is None and len(w.db.rows) == 3
 
 
