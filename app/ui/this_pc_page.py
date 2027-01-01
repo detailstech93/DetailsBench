@@ -81,7 +81,8 @@ def hardware_rows(hw: Optional[dict], opencl_text: Optional[str] = None) -> dict
     for n, g in enumerate(sorted(gpus, key=lambda g: -(g.get("vram_mb") or 0)), 1):
         bits = [g.get("name")]
         if g.get("vram_mb"):
-            bits.append(f"{g['vram_mb'] / 1024:.0f} GB")
+            gb = g["vram_mb"] / 1024
+            bits.append(f"{gb:.0f} GB" if gb >= 1 else f"{gb:.1f} GB")       # 512 MB was "0 GB"
         if g.get("driver"):
             bits.append(f"driver {g['driver']}")
         if g.get("power_limit_w"):

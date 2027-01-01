@@ -1873,3 +1873,11 @@ def test_a_line_waits_for_presentmon_and_ends_when_it_is_refused(qapp, tmp_path,
     finally:
         w.tests_page.timer.stop()
         w.close()
+
+
+def test_a_card_with_half_a_gigabyte_is_not_shown_as_0_gb():
+    """A GEEKOM A5 under CachyOS, 2027-01-02: 512 MB for the built-in graphics read "0 GB"."""
+    from app.ui.this_pc_page import hardware_rows
+    cards = [{"name": "Small", "vendor_id": "0x1002", "vram_mb": 512}, {"name": "Big", "vendor_id": "0x10de", "vram_mb": 24463}]
+    shown = [row[1] for rows in hardware_rows({"gpus": cards}).values() for row in rows]
+    assert "Small · 0.5 GB" in shown and "Big · 24 GB" in shown
