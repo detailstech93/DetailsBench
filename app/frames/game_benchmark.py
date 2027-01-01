@@ -262,7 +262,7 @@ class GameCapture:
     telemetry_unavailable: dict = field(default_factory=dict)
     display_mode: Optional[str] = None            # the screen's mode at the end of the benchmark ("1920x1080 at 60 Hz")
     on_cpu: bool = False                          # the game drew on a CPU renderer (llvmpipe): another card may be tried
-    ended: Optional[str] = None                   # the game closed or crashed before its benchmark ended (Linux run)
+    ended: Optional[str] = None                   # why this run has no benchmark: closed, crashed, menus (Linux run)
 
 
 def presentmon_text(out, ended_after: Optional[float]) -> str:
@@ -1459,6 +1459,7 @@ class GameBenchmark:
     def _passes(self, card, out, notes, last) -> GameCapture:
         from app.frames import mangohud_run as mh
         spec, guard = self.spec, self.settings_guard
+        tried_again = False
         for k in range(spec.count):
             if self.stop_event.is_set():
                 break
@@ -1479,6 +1480,17 @@ class GameBenchmark:
                 if game_closed.is_closed(last.ended):
                     last.message = last.message.replace(last.ended, last.ended + game_closed.TWICE, 1)
                     last.ended += game_closed.TWICE
+            # as on Windows: keys the menu dropped do not end the game (BC-250 2027-01-01: Borderlands 3 stayed on PLAY)
+            if last.ended == MENUS_MISSED and not tried_again and not self.stop_event.is_set():
+                tried_again = True
+                notes.append(f"run {k}, first try: " + "; ".join(x for x in [rewritten, last.message] if x))
+                self.on_progress(f"{spec.game_name}: {last.ended}; it is started once more")
+                self.sleep(PASS_GAP_SECONDS)
+                rewritten, problem = self._fresh_run(f"run_{k}_again")
+                if problem:
+                    notes.append(f"run {k}: {problem}")
+                    break
+                last = self._run_mangohud(pass_index=k)
             while last.on_cpu and card is not None and not self.stop_event.is_set():
                 number = card.next_number()
                 if number is None:
@@ -1747,7 +1759,7 @@ class GameBenchmark:
         if ended and not stopped:
             return GameCapture("failed", ended + closed, command=command, ended=ended)
         if steps is not None and t_mark is None and not stopped:
-            return GameCapture("failed", "the app did not reach the game's benchmark" + closed, command=command)
+            return GameCapture("failed", MENUS_MISSED + closed, command=command, ended=MENUS_MISSED)
         best = mh.best_log(logs, since - 2)
         if best is None:
             return GameCapture("cancelled" if stopped else "failed",

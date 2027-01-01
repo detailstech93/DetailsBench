@@ -1,5 +1,7 @@
 """app/games/graphics_card.py and the retry in a whole benchmark (Fedora 2026-11-20: RDR2 drew on llvmpipe)."""
 
+import pytest
+
 from app.frames.game_benchmark import GameBenchmark, GameCapture, GameBenchmarkSpec
 from app.games.graphics_card import CardChoice
 from app.games.red_dead_redemption2 import APP_ID
@@ -100,3 +102,33 @@ def test_a_number_that_drew_on_the_card_is_kept_even_when_the_menus_failed_after
     seen.clear()
     bench.run()
     assert seen == ["0"]
+
+
+@pytest.mark.parametrize("missed, launches, statuses", [
+    ({2}, 5, ["completed"] * 4),                        # one miss: that run is started once more, the others are run
+    ({2, 3}, 4, ["completed"] * 2 + ["invalid"] * 2),   # missed again: the runs end
+    ({1, 3}, 4, ["completed"] * 2 + ["invalid"] * 2)])  # once per game, as on Windows
+def test_linux_menus_that_missed_are_tried_once_more_and_the_run_says_why(tmp_path, monkeypatch, missed, launches,
+                                                                          statuses):
+    """BC-250, 2027-01-01: Borderlands 3 stayed on PLAY in run 2 (its menu dropped the keys). Linux had no second try,
+    and the report only said "not run: an earlier run did not complete"."""
+    from app.automation.runner import NOT_RUN, WorkloadResult
+    from app.frames.game_benchmark import MENUS_MISSED, WindowOutcome
+    s = GameBenchmarkSpec(game_name="Borderlands 3", app_id="397540", install_path=str(tmp_path / "g"),
+                          discovered_appids=["397540"], presentmon_path="/usr/bin/mangohud", warmup_runs=1,
+                          repetitions=3, benchmark_seconds=60, steps=[{"see": "stop", "within": 60, "mark": True}])
+    bench = GameBenchmark(s, tmp_path / "run", None, lambda m: None, linux=True, sleep=lambda x: None)
+    started = []
+
+    def one(pass_index=None):
+        started.append(pass_index)
+        if len(started) - 1 in missed:
+            return GameCapture("failed", MENUS_MISSED + "; step 2", ended=MENUS_MISSED)
+        return GameCapture("recorded", "ok", windows=[WindowOutcome(pass_index == 0, pass_index, WorkloadResult(
+            status="completed", score=60.0))])
+    monkeypatch.setattr(bench, "_run_mangohud", one)
+    cap = bench.run()
+    assert len(started) == launches and [w.result.status for w in cap.windows] == statuses
+    if "invalid" in statuses:
+        assert [w.result.error for w in cap.windows[2:]] == [MENUS_MISSED, NOT_RUN]
+    assert "first try: " + MENUS_MISSED in cap.message

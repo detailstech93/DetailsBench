@@ -259,6 +259,7 @@ def test_linux_menu_steps_that_fail_or_cannot_run(tmp_path, monkeypatch):
                           step_player=lambda st: FakeSteps(fakes, problem="step 1: 'stop' did not appear"))
     cap = bench.run()
     assert cap.status == "failed" and "did not reach the game's benchmark" in cap.message
+    assert cap.ended == "the app did not reach the game's benchmark"       # _passes starts such a run once more
     assert "'stop' did not appear" in cap.message and fakes.closed == [[7]]
     import app.simulation.desktop as desktop
     from app.simulation.x11_desktop import X11Desktop
