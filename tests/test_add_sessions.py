@@ -78,9 +78,11 @@ def test_advanced_says_how_many_are_missing_and_adds_the_ticked_ones(qapp, libra
     tab = LibraryTab(lambda: data, window=window, in_background=lambda fn: fn())
     page = AdvancedPage(window, QTabWidget(), tab)
     tab.count_missing()
-    assert page.values["Waiting on this PC"].text() == "Nothing to send"
+    assert page.buttons["Waiting on this PC"].isHidden()            # nothing waits: only Sessions is there
     assert page.values["Sessions"].text() == "2 sessions are not in the library"
+    lib.rename(lib.with_name("away"))                               # the list opens without reading the share
     page.buttons["Sessions"].click()
+    lib.with_name("away").rename(lib)
     box = tab.sessions_box
     assert box.ticked() == [] and not box.go.isEnabled()            # nothing is added unless it is picked
     assert _sessions(lib) == ["s7"]
@@ -116,3 +118,29 @@ def test_an_old_session_waits_until_this_pcs_parts_are_read(library, monkeypatch
     monkeypatch.setattr(Db, "get_session_manifest", lambda self, sid: {"environment": OLD_ENV})
     assert sync.missing(Db(), data) == []
     assert [s["id"] for s in sync.missing(Db(), data, this_pc=HW)] == [9, 8]
+
+
+def test_the_list_opens_without_reading_the_library_and_what_waits_has_its_row(qapp, library, monkeypatch):
+    """StarLite 2027-01-01: "I pressed Add, nothing opened": the library was read first, over half a minute."""
+    from PySide6.QtWidgets import QTabWidget
+    from app.library.index import LibraryIndex
+    from app.ui.advanced_page import AdvancedPage
+    from app.ui.library_tab import LibraryTab
+    data, lib = library
+    idle = SimpleNamespace(is_running=lambda: False, data_dir=str(data))
+    window = SimpleNamespace(db=Db(), automation_panel=idle, frame_panel=idle, edit_device_name=None,
+                             choose_reports_folder=None)
+    tab = LibraryTab(lambda: data, window=window, in_background=lambda fn: fn())
+    page = AdvancedPage(window, QTabWidget(), tab)
+    read = []
+    refresh = LibraryIndex.refresh
+    monkeypatch.setattr(LibraryIndex, "refresh", lambda self, *a, **k: read.append(1) or refresh(self, *a, **k))
+    page.buttons["Sessions"].click()
+    assert len(tab.sessions_box.rows) == 2 and read == []
+    lib.rename(lib.with_name("away"))
+    tab.add_sessions([9])
+    assert not page.buttons["Waiting on this PC"].isHidden()
+    assert page.values["Waiting on this PC"].text() == "1 result not sent yet"
+    lib.with_name("away").rename(lib)
+    page.buttons["Waiting on this PC"].click()
+    assert _sessions(lib) == ["s7", "s9"] and page.buttons["Waiting on this PC"].isHidden()

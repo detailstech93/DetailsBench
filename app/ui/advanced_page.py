@@ -97,6 +97,7 @@ class AdvancedPage(QScrollArea):
                 ("Devices", self.open_library, "Name..."),
                 ("Same device", self.answer_again, "Answer again..."))      # last: hidden until it was answered
         self.buttons = {}
+        self.waiting_row = []           # shown only while something waits (owner 2027-01-01: beside Sessions it was a repeat)
         for n, (name, slot, action) in enumerate(rows):
             if n:
                 line = look.mark(QFrame(), "line")
@@ -114,6 +115,8 @@ class AdvancedPage(QScrollArea):
                 grid.addWidget(b, 2 * n, 2, Qt.AlignRight)
             else:
                 grid.addWidget(action, 2 * n, 2, Qt.AlignRight)
+            if name == "Waiting on this PC":
+                self.waiting_row = [line, label, value, b]
         self.same_row = (line, label, value, b)
         box.addLayout(grid)
         library.status.setProperty("look", "sub")
@@ -267,8 +270,9 @@ class AdvancedPage(QScrollArea):
         from app.library import store, sync
         data = Path(self.library.data_dir())
         waiting = len(store.waiting(data / sync.OUTBOX))
-        self.values["Waiting on this PC"].setText(f"{waiting} {'result' if waiting == 1 else 'results'} not sent yet"
-                                                  if waiting else "Nothing to send")
+        self.values["Waiting on this PC"].setText(f"{waiting} {'result' if waiting == 1 else 'results'} not sent yet")
+        for widget in self.waiting_row:
+            widget.setVisible(waiting > 0)
         missing = self.library.missing
         n = len(missing or [])
         self.values["Sessions"].setText(

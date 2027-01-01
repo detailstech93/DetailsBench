@@ -361,21 +361,19 @@ class LibraryTab(QWidget):
         self.in_background(work)
 
     def add_earlier(self) -> None:
-        """Which sessions are not in the library (read again first), then the user picks."""
+        """Which sessions are not in the library, then the user picks. The library is not read again first: that took
+        over half a minute on the StarLite with nothing to see (owner 2027-01-01), the app's start reads it, and a
+        test that is there already stays as it is."""
         if self._reading:
             return
         db, data, runs, hw = self._sessions_of()
         self._reading = True
         for b in (self.choose, self.send_now, self.earlier, self.reload):
             b.setEnabled(False)
-        self.status.setText("Reading the results library...")
+        self.status.setText("Reading this PC's sessions...")
 
-        def work():                     # owner 2026-12-12: the NAS share can be slow: away from the window
+        def work():
             try:
-                try:
-                    LibraryIndex(data / sync.INDEX).refresh(sync.folder_setting(data))
-                except (store.LibraryError, OSError) as e:      # the share is away: as it was last read
-                    logger.info("Results library: not read before picking sessions: %s", e)
                 found = sync.missing(db, data, runs, hw)
             except Exception:
                 logger.exception("Results library: missing sessions not read")
