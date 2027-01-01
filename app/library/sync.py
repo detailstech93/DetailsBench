@@ -57,6 +57,10 @@ def send_waiting(data_dir: Path, library: Optional[Path] = None, every: bool = F
         return _send_waiting(data_dir, library, every)
 
 
+def sending() -> bool:
+    return _sending.locked()
+
+
 def share_back(data_dir: Path) -> None:
     """The library's folder is there again: what waited goes now, not only at the next start or result (2026-12-27)."""
     if _wanted(data_dir) and store.waiting(Path(data_dir) / OUTBOX):

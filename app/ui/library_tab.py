@@ -271,12 +271,11 @@ class LibraryTab(QWidget):
         self.auto.blockSignals(True)
         self.auto.setChecked(sync.auto_setting(data))
         self.auto.blockSignals(False)
-        waiting = len(store.waiting(data / sync.OUTBOX))
         try:
             when, trouble = self._index().info().get("refreshed_at"), self._index().trouble()
         except Exception:
             when, trouble = None, []
-        line = f"Waiting on this PC: {waiting}." + (f" Library last read: {when.replace('T', ' ')}." if when else "")
+        line = f"Library last read: {when.replace('T', ' ')}." if when else ""      # what waits has its own row
         if trouble:
             line += (f"\nNot taken from the library ({len(trouble)}):\n" + "\n".join(trouble[:TROUBLE_LINES])
                      + (f"\nand {len(trouble) - TROUBLE_LINES} more, see the log" if len(trouble) > TROUBLE_LINES else ""))

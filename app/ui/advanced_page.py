@@ -89,7 +89,7 @@ class AdvancedPage(QScrollArea):
                 ("Reports folder", window.choose_reports_folder, "Change..."),
                 ("Library folder", library.choose_folder, "Change..."),
                 ("After each run", None, library.auto),
-                ("Waiting on this PC", library.send, "Send now"),
+                ("Failed to send", self._send_again, "Try again"),
                 ("Sessions", library.add_earlier, "Add..."),
                 ("Check the library", lambda: library.send(every=True), "Check now"),
                 ("PCs that sign", self.approve_pcs, "Approve..."),
@@ -115,13 +115,14 @@ class AdvancedPage(QScrollArea):
                 grid.addWidget(b, 2 * n, 2, Qt.AlignRight)
             else:
                 grid.addWidget(action, 2 * n, 2, Qt.AlignRight)
-            if name == "Waiting on this PC":
+            if name == "Failed to send":
                 self.waiting_row = [line, label, value, b]
         self.same_row = (line, label, value, b)
         box.addLayout(grid)
         library.status.setProperty("look", "sub")
         box.addWidget(library.status)          # what the last send or add did
         library.counted.connect(self._say_library)
+        library.sent.connect(self._say_library)
         col.addWidget(card)
 
         # owner 2026-12-08: the AI models are set once, so here and not on the Tests screen
@@ -249,7 +250,7 @@ class AdvancedPage(QScrollArea):
         self.values["Same device"].setText(said)
         for widget in self.same_row:
             widget.setVisible(bool(said))
-        for name in ("Waiting on this PC", "Sessions", "Check the library", "Same device"):
+        for name in ("Sessions", "Check the library", "Same device"):
             self.buttons[name].setEnabled(folder is not None)
         self._fill_opencl(data)
         from app import notify
@@ -270,14 +271,26 @@ class AdvancedPage(QScrollArea):
         from app.library import store, sync
         data = Path(self.library.data_dir())
         waiting = len(store.waiting(data / sync.OUTBOX))
-        self.values["Waiting on this PC"].setText(f"{waiting} {'result' if waiting == 1 else 'results'} not sent yet")
+        results = f"{waiting} {'result' if waiting == 1 else 'results'}"
+        folder = sync.folder_setting(data)
+        # owner 2027-01-01: it failed, so it says so, with the reason and the button that solves it
+        self.values["Failed to send"].setText(f"{results} did not reach the library" if folder else
+                                              f"{results}: no library folder")
+        self.buttons["Failed to send"].setText("Try again" if folder else "Choose folder...")
         for widget in self.waiting_row:
-            widget.setVisible(waiting > 0)
+            widget.setVisible(waiting > 0 and not sync.sending())       # on its way now: not failed
         missing = self.library.missing
         n = len(missing or [])
         self.values["Sessions"].setText(
             "Add this PC's sessions" if missing is None else "Every session is in the library" if not n else
             f"{n} {'session is' if n == 1 else 'sessions are'} not in the library")
+
+    def _send_again(self):
+        from app.library import sync
+        if sync.folder_setting(Path(self.library.data_dir())) is None:
+            self.library.choose_folder()                # it sends what waited there too
+        else:
+            self.library.send()
 
     def _set_opencl(self, value: str):
         from app.paths import save_setting

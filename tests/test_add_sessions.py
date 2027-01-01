@@ -78,7 +78,7 @@ def test_advanced_says_how_many_are_missing_and_adds_the_ticked_ones(qapp, libra
     tab = LibraryTab(lambda: data, window=window, in_background=lambda fn: fn())
     page = AdvancedPage(window, QTabWidget(), tab)
     tab.count_missing()
-    assert page.buttons["Waiting on this PC"].isHidden()            # nothing waits: only Sessions is there
+    assert page.buttons["Failed to send"].isHidden()            # nothing waits: only Sessions is there
     assert page.values["Sessions"].text() == "2 sessions are not in the library"
     lib.rename(lib.with_name("away"))                               # the list opens without reading the share
     page.buttons["Sessions"].click()
@@ -139,8 +139,36 @@ def test_the_list_opens_without_reading_the_library_and_what_waits_has_its_row(q
     assert len(tab.sessions_box.rows) == 2 and read == []
     lib.rename(lib.with_name("away"))
     tab.add_sessions([9])
-    assert not page.buttons["Waiting on this PC"].isHidden()
-    assert page.values["Waiting on this PC"].text() == "1 result not sent yet"
+    assert not page.buttons["Failed to send"].isHidden()
+    assert page.values["Failed to send"].text() == "1 result did not reach the library"
     lib.with_name("away").rename(lib)
-    page.buttons["Waiting on this PC"].click()
-    assert _sessions(lib) == ["s7", "s9"] and page.buttons["Waiting on this PC"].isHidden()
+    page.buttons["Failed to send"].click()
+    assert _sessions(lib) == ["s7", "s9"] and page.buttons["Failed to send"].isHidden()
+
+
+def test_without_a_library_folder_the_row_says_so_and_its_button_chooses_one(qapp, library, monkeypatch):
+    from PySide6.QtWidgets import QTabWidget
+    from app.paths import save_setting
+    from app.ui.advanced_page import AdvancedPage
+    from app.ui.library_tab import LibraryTab
+    data, lib = library
+    save_setting(data, sync.FOLDER_KEY, "")
+    sync.add_session(Db(), 9, data)
+    idle = SimpleNamespace(is_running=lambda: False, data_dir=str(data))
+    window = SimpleNamespace(db=Db(), automation_panel=idle, frame_panel=idle, edit_device_name=None,
+                             choose_reports_folder=None)
+    tab = LibraryTab(lambda: data, window=window, in_background=lambda fn: fn())
+    tab.pick = lambda start: str(lib)
+    page = AdvancedPage(window, QTabWidget(), tab)
+    page.fill()
+    button = page.buttons["Failed to send"]
+    assert page.values["Failed to send"].text() == "1 result: no library folder"
+    assert button.text() == "Choose folder..." and button.isEnabled() and not button.isHidden()
+    with sync._sending:                                             # on its way now: nothing failed
+        page.fill()
+        assert button.isHidden()
+    page.fill()
+    from app.ui import same_device_box
+    monkeypatch.setattr(same_device_box, "check_later", lambda window: None)
+    button.click()
+    assert _sessions(lib) == ["s7", "s9"] and button.isHidden()

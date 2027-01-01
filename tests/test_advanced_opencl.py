@@ -20,7 +20,8 @@ def test_the_choice_is_saved_and_shown(tmp_path, monkeypatch):
     monkeypatch.setattr(advanced_page, "opencl_card_shown", lambda: True)
     monkeypatch.setattr(opencl, "amd_targets", lambda nodes=None: ["gfx1013"])
     library = SimpleNamespace(auto=QCheckBox(), status=QLabel(), choose_folder=lambda: None, send=lambda: None,
-                              counted=SimpleNamespace(connect=lambda slot: None), missing=None, count_missing=lambda: None,
+                              counted=SimpleNamespace(connect=lambda slot: None),
+                              sent=SimpleNamespace(connect=lambda slot: None), missing=None, count_missing=lambda: None,
                               add_earlier=lambda: None, refresh=lambda: None, data_dir=lambda: str(tmp_path))
     window = SimpleNamespace(edit_device_name=lambda: None, choose_reports_folder=lambda: None, edit_ai_models=lambda: None)
     monkeypatch.setattr(advanced_page.AdvancedPage, "fill", lambda self: self._fill_opencl(tmp_path))
