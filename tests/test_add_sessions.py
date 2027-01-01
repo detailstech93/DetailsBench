@@ -137,6 +137,7 @@ def test_the_list_opens_without_reading_the_library_and_what_waits_has_its_row(q
     monkeypatch.setattr(LibraryIndex, "refresh", lambda self, *a, **k: read.append(1) or refresh(self, *a, **k))
     page.buttons["Sessions"].click()
     assert len(tab.sessions_box.rows) == 2 and read == []
+    tab.sessions_box.close()        # a window left open holds the folder bar back in the tests after this one
     lib.rename(lib.with_name("away"))
     tab.add_sessions([9])
     assert not page.buttons["Failed to send"].isHidden()
