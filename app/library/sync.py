@@ -161,7 +161,8 @@ def _session_packages(db, sid: int, runs_root: Optional[Path], this_pc: Optional
     from app.library import legacy
     manifest = db.get_session_manifest(sid) or {}
     old = not ((manifest.get("environment") or {}).get("hardware") or {}).get("unit_id")
-    hw = legacy.hardware(manifest, this_pc) if old else None
+    # without this PC's parts (not read yet) an old session would be filed as another PC's, and looked for there
+    hw = legacy.hardware(manifest, this_pc) if old and (this_pc or {}).get("unit_id") else None
     if old and hw is None:
         return None
     try:

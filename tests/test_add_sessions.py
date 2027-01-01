@@ -107,3 +107,12 @@ def test_nothing_is_counted_while_a_test_runs(qapp, library):
     work = []
     LibraryTab(lambda: data, window=window, in_background=work.append).count_missing()
     assert work == []
+
+
+def test_an_old_session_waits_until_this_pcs_parts_are_read(library, monkeypatch):
+    """StarLite 2027-01-01: one that is in the library was counted as missing before the parts were read."""
+    from tests.test_library_compare import OLD_ENV
+    data, lib = library
+    monkeypatch.setattr(Db, "get_session_manifest", lambda self, sid: {"environment": OLD_ENV})
+    assert sync.missing(Db(), data) == []
+    assert [s["id"] for s in sync.missing(Db(), data, this_pc=HW)] == [9, 8]
