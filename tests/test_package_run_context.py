@@ -20,12 +20,12 @@ def test_run_context_from_the_manifest_and_ai_run():
                    "other_cpu_idle": 0.4, "driver_cpu_idle": None, "driver_core_idle": None, "power_at_rest": None, "features": None, "driver_settings": None,
                    "ai": {"model": "qwen3.5-4b", "quantization": "Q4_K_M", "backend": "llama.cpp-vulkan@2.73.0",
                           "pp": 512}, "cpu_power_limit": None, "mesa": None, "file_system": None,
-                   "drawn_at": None}
+                   "drawn_at": None, "program_build": None}
     # an older session: not recorded, never guessed
     assert run_context({}, {}, None) == {"screen": None, "power_plan": None, "gpu_drivers": None,
                                          "other_cpu_idle": None, "driver_cpu_idle": None,
                                          "driver_core_idle": None, "power_at_rest": None, "features": None, "driver_settings": None, "ai": None, "cpu_power_limit": None,
-                                         "mesa": None, "file_system": None, "drawn_at": None}
+                                         "mesa": None, "file_system": None, "drawn_at": None, "program_build": None}
 
 
 def test_stress_work_curve_goes_into_the_package():

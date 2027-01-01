@@ -98,6 +98,7 @@ def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note:
     """What the test ran on besides its parts (owner, 2026-11-19): the screen, the power plan, every GPU's driver, the
     other programs' CPU at rest and, for an AI test, its backend and quantization. None where it was not recorded
     (an older session), never a guess."""
+    from app.automation.program_build import build_in
     conditions = manifest.get("conditions") or {}
     plan = next((i.get("value") for i in conditions.get("items") or [] if i.get("name") == "Power plan"), None)
     if plan is None:
@@ -114,7 +115,8 @@ def run_context(manifest: Mapping, hw: Mapping, ai_run: Optional[Mapping], note:
             "cpu_power_limit": conditions.get("cpu_power_limit"), "mesa": conditions.get("mesa"),
             "file_system": conditions.get("data_file_system"),
             # the size a graphics tool printed it drew at (GravityMark, glmark2), from its result note
-            "drawn_at": (DRAWN_AT.search(note or "") or [None, None])[1]}
+            "drawn_at": (DRAWN_AT.search(note or "") or [None, None])[1],
+            "program_build": build_in(note)}      # 7-Zip: each Linux system builds its own
 
 
 def memory_of(environment: Mapping, hw: Mapping) -> Optional[dict]:

@@ -444,7 +444,8 @@ def run_notes(present: List[Mapping]) -> List[str]:
     driver settings changed from their defaults and drivers busy at rest. Said also when one result recorded it and
     another did not."""
     group = (present[0]["test"].get("group") or "") if present else ""
-    checks = [("power plan", lambda p: (p.get("run") or {}).get("power_plan")), ("CPU power limit", _limit),
+    checks = [("build of the program", lambda p: (p.get("run") or {}).get("program_build")),
+              ("power plan", lambda p: (p.get("run") or {}).get("power_plan")), ("CPU power limit", _limit),
               ("Windows features", _features), ("driver time at rest", _drivers_at_rest)]
     if group in ("gpu", "game"):
         checks.append(("driver settings", _driver_settings))

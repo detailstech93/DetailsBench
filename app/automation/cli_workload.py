@@ -69,13 +69,14 @@ class CliWorkload(Workload):
             return ended
         if outcome.exit_code not in self.spec.success_exit_codes:
             return WorkloadResult(status="failed", error=exit_text(outcome.exit_code), **common)
-        parsed = parse_output(self.spec.parser,
-                              out.read_text(encoding="utf-8", errors="replace"),
+        said = out.read_text(encoding="utf-8", errors="replace")
+        parsed = parse_output(self.spec.parser, said,
                               err.read_text(encoding="utf-8", errors="replace"))
         if parsed.error:
             return WorkloadResult(status="invalid", error=f"output not usable: {parsed.error}", **common)
-        return WorkloadResult(status="completed", score=parsed.score, unit=parsed.unit,
-                              metrics=parsed.metrics, **common)
+        from app.automation.program_build import sevenzip_note
+        return WorkloadResult(status="completed", score=parsed.score, unit=parsed.unit, metrics=parsed.metrics,
+                              note=sevenzip_note(path, said) if self.id == "sevenzip_benchmark" else None, **common)
 
 
 def load_tool_specs(directory: Path = TOOLS_DIR) -> Tuple[List[ToolSpec], List[str]]:
