@@ -96,6 +96,10 @@ def waiting(outbox: Path) -> List[Path]:
     return sorted(p for p in Path(outbox).glob("packages/*/*/*.json")) if Path(outbox).is_dir() else []
 
 
+def id_of(path: Path) -> Optional[str]:
+    return (_read(path) or {}).get("package_id")
+
+
 def _write_signed(dest: Path, pkg: Mapping, data_dir: Path) -> None:
     """The signature first: a PC that finds the result finds it signed."""
     signature = signing.sign(data_dir, pkg["hash"])

@@ -44,6 +44,8 @@ def _ask_text(parent, title: str, label: str, text: str = "") -> Optional[str]:
 
 class LibraryTab(QWidget):
     sent = Signal(str)          # the library was read in the background: what happened
+    counted = Signal(object)    # this PC's sessions that are not in the library (None: could not be told)
+    found = Signal(object)      # the same, to pick from
 
     def __init__(self, data_dir: Callable[[], Path], pick=None, window=None, ask_text=None, save_as=None, opener=None,
                  in_background: Optional[Callable] = None):
@@ -55,6 +57,9 @@ class LibraryTab(QWidget):
                                                                            daemon=True).start())
         self._reading = False
         self.sent.connect(self._sent)
+        self.missing = None         # not counted yet
+        self.counted.connect(self._counted)
+        self.found.connect(self._pick_sessions)
         self.window = window
         self.pick = pick or (lambda start: QFileDialog.getExistingDirectory(self, "Results library folder", start))
         self.ask_text = ask_text or (lambda title, label, text="": _ask_text(self, title, label, text))
@@ -89,10 +94,9 @@ class LibraryTab(QWidget):
         self.choose.clicked.connect(self.choose_folder)
         self.send_now = QPushButton("Send waiting results now")
         self.send_now.clicked.connect(lambda: self.send())
-        self.earlier = QPushButton("Add earlier sessions")
-        self.earlier.setToolTip("Every session of this PC. Sessions from before 0.1.3 kept only the names of its "
-                                "parts: their results say \"driver unknown\". A test already in the library stays "
-                                "as it is there.")
+        self.earlier = QPushButton("Add sessions...")
+        self.earlier.setToolTip("This PC's sessions that are not in the library: pick the ones to add. Sessions from "
+                                "before 0.1.3 kept only the names of its parts: their results say \"driver unknown\".")
         self.earlier.clicked.connect(self.add_earlier)
         self.reload = QPushButton("Refresh")
         self.reload.setToolTip("Reads the whole library again: what other PCs added, and whether each result is still "
@@ -328,24 +332,85 @@ class LibraryTab(QWidget):
             if self.window is not None:
                 from app.ui import same_device_box
                 same_device_box.check_later(self.window)
-        self.refresh(text)              # also turns Refresh and Add earlier back on when a folder is chosen
+        self.refresh(text)              # also turns Refresh and Add sessions back on when a folder is chosen
+        self.count_missing()
+
+    def _sessions_of(self) -> tuple:
+        """(database, data folder, run folders, this PC's parts)."""
+        w = self.window
+        return (w.db, self._data(), getattr(w.automation_panel, "output_root", None),
+                getattr(getattr(w, "environment_profile", None), "hardware", None))
+
+    def _counted(self, found: Optional[list]) -> None:
+        self.missing = found
+
+    def count_missing(self) -> None:
+        """How many sessions are not in the library, in the background; not while a test runs (it reads every session)."""
+        from app.ui.run_tests import running
+        if getattr(self.window, "db", None) is None or sync.folder_setting(self._data()) is None or running(self.window):
+            return
+        db, data, runs, hw = self._sessions_of()
+
+        def work():
+            try:
+                found = sync.missing(db, data, runs, hw)
+            except Exception:
+                logger.exception("Results library: missing sessions not counted")
+                found = None
+            self.counted.emit(found)
+        self.in_background(work)
 
     def add_earlier(self) -> None:
+        """Which sessions are not in the library (read again first), then the user picks."""
         if self._reading:
             return
-        w = self.window
-        hw = getattr(getattr(w, "environment_profile", None), "hardware", None)
-        data, runs = self._data(), getattr(w.automation_panel, "output_root", None)
+        db, data, runs, hw = self._sessions_of()
         self._reading = True
         for b in (self.choose, self.send_now, self.earlier, self.reload):
             b.setEnabled(False)
-        self.status.setText("Adding earlier sessions to the results library...")
+        self.status.setText("Reading the results library...")
 
         def work():                     # owner 2026-12-12: the NAS share can be slow: away from the window
             try:
-                text = sync.add_earlier(w.db, data, runs, hw)
+                try:
+                    LibraryIndex(data / sync.INDEX).refresh(sync.folder_setting(data))
+                except (store.LibraryError, OSError) as e:      # the share is away: as it was last read
+                    logger.info("Results library: not read before picking sessions: %s", e)
+                found = sync.missing(db, data, runs, hw)
+            except Exception:
+                logger.exception("Results library: missing sessions not read")
+                found = None
+            self.found.emit(found)
+        self.in_background(work)
+
+    def _pick_sessions(self, found: Optional[list]) -> None:
+        self._reading = False
+        for b in (self.choose, self.send_now):
+            b.setEnabled(True)
+        self.counted.emit(found)
+        self.refresh("This PC's sessions could not be read, see the log." if found is None else
+                     "" if found else "Every session of this PC is in the library.")
+        if found:
+            from app.ui.add_sessions import AddSessions
+            self.sessions_box = AddSessions(self.window if isinstance(self.window, QWidget) else None, found,
+                                            self.add_sessions)
+            self.sessions_box.setModal(True)
+            self.sessions_box.show()
+
+    def add_sessions(self, ids: list) -> None:
+        if self._reading or not ids:
+            return
+        db, data, runs, hw = self._sessions_of()
+        self._reading = True
+        for b in (self.choose, self.send_now, self.earlier, self.reload):
+            b.setEnabled(False)
+        self.status.setText("Adding the sessions to the results library...")
+
+        def work():
+            try:
+                text = sync.add_earlier(db, data, runs, hw, only=ids)
             except Exception as e:
-                logger.exception("Results library: earlier sessions not added")
+                logger.exception("Results library: sessions not added")
                 text = f"Not added: {e}"
             self.sent.emit(text)
         self.in_background(work)

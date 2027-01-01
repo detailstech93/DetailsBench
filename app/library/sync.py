@@ -152,31 +152,57 @@ def after_run(window, session_id: Optional[int]) -> None:
     threading.Thread(target=work, name="results-library", daemon=True).start()
 
 
-def add_earlier(db, data_dir: Path, runs_root: Optional[Path] = None, this_pc: Optional[dict] = None) -> str:
-    """Every session on this PC into the outbox, then sent. A session with the PC's parts record (from 0.1.3 on) as
-    it is; an older one with a record made from the names it kept (phase 6, app/library/legacy.py), each result
-    marked "driver unknown". A test already in the library stays as it is there."""
+def _session_packages(db, sid: int, runs_root: Optional[Path], this_pc: Optional[dict],
+                      listed: Optional[dict] = None) -> Optional[tuple]:
+    """(its packages, whether it is from before the parts record); None when it cannot go to the library. A session
+    with the PC's parts record (from 0.1.3 on) as it is; an older one with a record made from the names it kept
+    (phase 6, app/library/legacy.py), each result marked "driver unknown"."""
     from app.export import build_session_export
     from app.library import legacy
+    manifest = db.get_session_manifest(sid) or {}
+    old = not ((manifest.get("environment") or {}).get("hardware") or {}).get("unit_id")
+    hw = legacy.hardware(manifest, this_pc) if old else None
+    if old and hw is None:
+        return None
+    try:
+        export = build_session_export(db, sid, listed=listed) if listed else build_session_export(db, sid)
+        if old:
+            export["manifest"] = dict(export.get("manifest") or {})
+            export["manifest"]["environment"] = dict(export["manifest"].get("environment") or {}, hardware=hw)
+        packages, _ = pk.build_packages(export, ai_run_reader(runs_root, sid))
+    except Exception:
+        logger.exception("Results library: session %s not read", sid)
+        return None
+    return ([legacy.mark(p) for p in packages] if old else packages), old
+
+
+def missing(db, data_dir: Path, runs_root: Optional[Path] = None, this_pc: Optional[dict] = None) -> list:
+    """This PC's sessions with a result that is neither in the library, as it was last read here, nor waiting to be
+    sent; newest first: [{id, created_at, tests: [the names of those results]}]. A hidden result is in the library."""
+    outbox = Path(data_dir) / OUTBOX
+    have = LibraryIndex(Path(data_dir) / INDEX).ids() | {store.id_of(p) for p in store.waiting(outbox)}
+    out = []
+    for s in db.search_sessions():
+        packages = (_session_packages(db, s["id"], runs_root, this_pc, listed=s) or ([], False))[0]
+        tests = [p["test"]["name"] for p in packages if p["package_id"] not in have]
+        if tests:
+            out.append({"id": s["id"], "created_at": s["created_at"], "tests": tests})
+    return out
+
+
+def add_earlier(db, data_dir: Path, runs_root: Optional[Path] = None, this_pc: Optional[dict] = None,
+                only: Optional[list] = None) -> str:
+    """This PC's sessions (only: the ids the user picked) into the outbox, then sent. A test already in the library
+    stays as it is there."""
     sessions, older = 0, 0
     for s in db.get_sessions():
-        manifest = db.get_session_manifest(s["id"]) or {}
-        old = not ((manifest.get("environment") or {}).get("hardware") or {}).get("unit_id")
-        hw = legacy.hardware(manifest, this_pc) if old else None
-        if old and hw is None:
+        if only is not None and s["id"] not in only:
             continue
-        try:
-            export = build_session_export(db, s["id"])
-            if old:
-                export["manifest"] = dict(export.get("manifest") or {})
-                export["manifest"]["environment"] = dict(export["manifest"].get("environment") or {}, hardware=hw)
-            packages, _ = pk.build_packages(export, ai_run_reader(runs_root, s["id"]))
-        except Exception:
-            logger.exception("Results library: session %s not added", s["id"])
+        made = _session_packages(db, s["id"], runs_root, this_pc)
+        if made is None:
             continue
-        if old:
-            packages = [legacy.mark(p) for p in packages]
-            older += 1
+        packages, old = made
+        older += bool(old)
         sessions += 1
         readings.to_outbox(Path(data_dir) / OUTBOX, packages, runs_root)
         store.to_outbox(Path(data_dir) / OUTBOX, packages)

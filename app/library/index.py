@@ -336,6 +336,11 @@ class LibraryIndex:
                 db.execute(f"DELETE FROM {table}")
         return self.refresh(library)
 
+    def ids(self) -> set:
+        """Every package in the library, the hidden ones too."""
+        with self._db() as db:
+            return {row[0] for row in db.execute("SELECT package_id FROM packages")}
+
     def deleted(self) -> dict:
         """{package id: the delete event} for each package whose newest event is a delete."""
         out = {}

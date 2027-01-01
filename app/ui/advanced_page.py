@@ -90,7 +90,7 @@ class AdvancedPage(QScrollArea):
                 ("Library folder", library.choose_folder, "Change..."),
                 ("After each run", None, library.auto),
                 ("Waiting on this PC", library.send, "Send now"),
-                ("Earlier sessions", library.add_earlier, "Add..."),
+                ("Sessions", library.add_earlier, "Add..."),
                 ("Check the library", lambda: library.send(every=True), "Check now"),
                 ("PCs that sign", self.approve_pcs, "Approve..."),
                 ("Deleted results", self.open_library, "Show and restore..."),
@@ -118,6 +118,7 @@ class AdvancedPage(QScrollArea):
         box.addLayout(grid)
         library.status.setProperty("look", "sub")
         box.addWidget(library.status)          # what the last send or add did
+        library.counted.connect(self._say_library)
         col.addWidget(card)
 
         # owner 2026-12-08: the AI models are set once, so here and not on the Tests screen
@@ -229,10 +230,7 @@ class AdvancedPage(QScrollArea):
         folder = sync.folder_setting(data)
         self.values["Library folder"].setText(str(folder) if folder else "None chosen yet")
         self.values["After each run"].setText("Add the results to the library")
-        waiting = len(store.waiting(data / sync.OUTBOX))
-        self.values["Waiting on this PC"].setText(f"{waiting} results not sent yet" if waiting else
-                                                  "Nothing waiting")
-        self.values["Earlier sessions"].setText("Add this PC's older sessions")
+        self._say_library()
         self.values["Check the library"].setText("Is each result still as it was written?")
         waits = self._waiting_pcs()
         code = signing.own_code(data)
@@ -248,7 +246,7 @@ class AdvancedPage(QScrollArea):
         self.values["Same device"].setText(said)
         for widget in self.same_row:
             widget.setVisible(bool(said))
-        for name in ("Waiting on this PC", "Earlier sessions", "Check the library", "Same device"):
+        for name in ("Waiting on this PC", "Sessions", "Check the library", "Same device"):
             self.buttons[name].setEnabled(folder is not None)
         self._fill_opencl(data)
         from app import notify
@@ -262,6 +260,20 @@ class AdvancedPage(QScrollArea):
                                  f"{own} of yours.")
         except Exception:
             self.ai_text.setText("The models measured as their own AI tests.")
+
+    def _say_library(self, _found=None):
+        """What waits to be sent, and what was never made for the library (owner 2027-01-01: with "After each run" off
+        the page said "Nothing waiting" while a session was missing)."""
+        from app.library import store, sync
+        data = Path(self.library.data_dir())
+        waiting = len(store.waiting(data / sync.OUTBOX))
+        self.values["Waiting on this PC"].setText(f"{waiting} {'result' if waiting == 1 else 'results'} not sent yet"
+                                                  if waiting else "Nothing to send")
+        missing = self.library.missing
+        n = len(missing or [])
+        self.values["Sessions"].setText(
+            "Add this PC's sessions" if missing is None else "Every session is in the library" if not n else
+            f"{n} {'session is' if n == 1 else 'sessions are'} not in the library")
 
     def _set_opencl(self, value: str):
         from app.paths import save_setting
@@ -299,6 +311,7 @@ class AdvancedPage(QScrollArea):
     def showEvent(self, event):
         super().showEvent(event)
         self.fill()
+        self.library.count_missing()
 
     def open_library(self):
         """The library's own screen (delete, restore, name a device, readings chart) in a window of its own."""
