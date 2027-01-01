@@ -440,7 +440,8 @@ class RunCard(QFrame):
         title.setStyleSheet("font-weight: bold; font-size: 15px;")
         head.addWidget(title)
         head.addSpacing(6)
-        head.addWidget(_label(run["when"], "sub"))
+        # the number the other windows name it by (owner 2027-01-01: "how do I know which session it is?")
+        head.addWidget(_label(f"#{run['id']} · {run['when']}", "sub"))
         for kind in run.get("kinds") or []:
             head.addWidget(_label(kind, "chip"))
         head.addStretch(1)

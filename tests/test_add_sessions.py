@@ -84,6 +84,7 @@ def test_advanced_says_how_many_are_missing_and_adds_the_ticked_ones(qapp, libra
     page.buttons["Sessions"].click()
     lib.with_name("away").rename(lib)
     box = tab.sessions_box
+    assert [item.text(0) for _, item in box.rows] == ["#9", "#8"]   # as My runs writes it
     assert box.ticked() == [] and not box.go.isEnabled()            # nothing is added unless it is picked
     assert _sessions(lib) == ["s7"]
     box.rows[1][1].setCheckState(0, Qt.Checked)

@@ -36,7 +36,7 @@ class AddSessions(QDialog):
         for s in sessions:
             when = str(s["created_at"])
             tests = ", ".join(s["tests"])
-            item = QTreeWidgetItem([str(s["id"]), f"{days(when, when)} {when[11:16]}", tests])
+            item = QTreeWidgetItem([f"#{s['id']}", f"{days(when, when)} {when[11:16]}", tests])
             item.setFlags(Qt.ItemIsEnabled | Qt.ItemIsUserCheckable)
             item.setToolTip(2, "\n".join(s["tests"]))
             item.setCheckState(0, Qt.Unchecked)

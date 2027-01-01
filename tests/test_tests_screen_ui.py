@@ -1216,6 +1216,7 @@ def test_results_lists_this_pcs_runs_with_their_trust_words(qapp, monkeypatch):
     first, second = page.run_cards
     assert results_page.run_title(first.run) == "2 tests" and results_page.run_title(second.run) == "Far Cry 6"
     assert first.counts == ["1 Trusted", "1 Use with care"] and first.words[1] == "Use with care"
+    assert "#7 · 3 Dec 2026 · 20:01" in [w.text() for w in first.findChildren(QLabel)]      # which session it is
     assert not first.body.isHidden() and second.body.isHidden()     # the newest run opens to its tests
     second.open_btn.click()
     assert asked == [6]
