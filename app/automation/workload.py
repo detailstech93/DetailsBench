@@ -71,6 +71,7 @@ class Workload(ABC):
     benchmark_type: str = "cpu"
     is_test: bool = False          # framework self-tests are stored as test data
     needs_desktop: bool = False    # draws on the screen / needs its window in front: not run on a locked screen
+    sends_input: bool = False      # presses keys or moves the mouse: KDE's input question is asked before its run
 
     def availability(self) -> Tuple[bool, str]:
         """(can run now, short reason)."""

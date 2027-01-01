@@ -253,7 +253,7 @@ class BatteryDialog(QDialog):
         """The PC and its conditions for the report (plan 3.4); the charger check is left out: on battery is the test."""
         from app.environment import conditions
         return {"environment": self._environment(),
-                "items": conditions.check(battery=lambda: None)}
+                "items": conditions.check(battery=lambda: None, kde=lambda: None)}
 
     def add_to_library(self, ask=None, capture=None, in_background=None) -> str:
         """Plan 3.4: asks every time (owner 2026-11-17: never write to the library without a yes)."""

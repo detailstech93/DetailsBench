@@ -529,3 +529,20 @@ def test_a_line_cut_short_goes_on_from_the_bar_like_any_run(qapp, tmp_path, monk
         ("tool_a", 7.5), ("tool_b", 9.0)]
     assert sent == [sid] and len(opened) == 1 and "Summary" in opened[0].name
     assert len(list(opened[0].parent.glob("*.html"))) == 3 and bar.isHidden() and not path.exists()
+
+
+def test_kdes_input_question_only_before_a_test_that_presses_keys(qapp, tmp_path, monkeypatch):
+    """GEEKOM on CachyOS 2027-01-02: 28 tests without a game were held back by a permission none of them uses."""
+    from app.environment import conditions
+    asked = []
+    monkeypatch.setattr(conditions, "timed_check", lambda **kw: asked.append(
+        kw.get("kde", conditions.kde_input_item) is conditions.kde_input_item) or {"read_at": "t", "items": []})
+    quiet, pressing = workload("selftest_a", "print('SCORE=1')"), workload("selftest_b", "print('SCORE=1')")
+    pressing.sends_input = True
+    for ticked in ("selftest_a", "selftest_b"):
+        (tmp_path / ticked).mkdir()
+        panel, _ = make_panel(tmp_path / ticked, [quiet, pressing])
+        panel.set_checked(ticked)
+        assert panel.start_plan() is True
+        finish(qapp, panel)
+    assert asked == [False, True]

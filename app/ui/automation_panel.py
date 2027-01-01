@@ -699,7 +699,11 @@ class AutomationPanel(QGroupBox):
             while confirmed:
                 from app.ui.tests_page import RestStopped, resting
                 try:
-                    now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self))
+                    # KDE's input question only when a test presses keys (GEEKOM 2027-01-02: it held back a line of
+                    # 28 tests that never touch the mouse)
+                    unasked = {} if any(getattr(wl, "sends_input", False) for wl in workloads) else \
+                        {"kde": lambda: None}
+                    now = pc_now.timed_check(tick=resting(self.window(), [wl.id for wl in workloads], self), **unasked)
                     if workloads and all(wl.id == "idle_power" for wl in workloads):
                         now["items"] = pc_now.idle_items(now["items"], os.cpu_count())
                     # a program that runs once only (PassMark 12, Olares One 2026-12-29: its window stood open and all
