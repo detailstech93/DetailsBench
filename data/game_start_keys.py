@@ -77,7 +77,10 @@ GAME_MENU_STEPS: Dict[int, dict] = {
             # Challenge Tombs, the item above (2026-11-11: Windows OCR gave tilted words' boxes ~80 px high; fixed in
             # screen_text). Keys instead. 2026-11-11: the menu
             # once opened on Options, Down Down reached Quit Game: arrow keys until Options is the lit item
-            {"see": "options", "within": 240, "dismiss": {"adapter": "enter", "unavailable": "enter"},
+            # BC-250 2027-01-01: after "No display adapter installed" a second box, its only button OK, stayed 240 s:
+            # "You are running on an older version of your GPU display driver which could cause issues"
+            {"see": "options", "within": 240,
+             "dismiss": {"adapter": "enter", "unavailable": "enter", "older version": "enter"},
              "settle": 12, "pick": "options", "tap": 0.15, "wait": 3,
              "menu": ["continue", "load game", "new game", "challenge tombs", "options", "credits", "quit game"]},
             # menus remember the last item: click the word where it is read, then Enter if the click was missed

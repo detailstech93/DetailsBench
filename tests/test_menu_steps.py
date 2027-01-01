@@ -1630,3 +1630,15 @@ def test_a_short_gap_between_two_processes_of_the_game_is_no_close(tmp_path):
     b.folder_procs = folder_procs
     cap = b.run()
     assert fakes.launches == 3 and [w.result.status for w in cap.windows] == ["completed"] * 3
+
+
+def test_tomb_raider_closes_both_boxes_about_the_graphics_card(tmp_path):
+    """BC-250, 2027-01-01: its second box (one button, OK) was read for 240 s and left open; the words as OCR read them."""
+    timeline = [(0, ["Warning! No display adapter installed. Do you want to", "continue?"]),
+                (5, ["You are running on an older version of your GPU", "display driver which could cause issues. We"]),
+                (12, []), (60, ["Continue", "New Game", "Options"])]
+    step = menu_steps_for(750920)[0]
+    p, desk, clock = player(tmp_path, [step], timeline)
+    p._t0 = clock()
+    assert p._see(1, step) == "options"
+    assert {"closed a popup ('adapter')", "closed a popup ('older version')"} <= set(p.notes)
