@@ -79,7 +79,7 @@ def test_chrome_is_downloaded_from_google_with_the_index_size_and_checksum(tmp_p
     assert "no google-chrome-stable" in chrome_linux.fetch(deb, opener=lambda r, timeout: Response(b"", r.full_url))
 
 
-def test_the_web_tests_offer_google_chrome_on_debian_and_fedora_x64_and_arm64(tmp_path):
+def test_the_web_tests_offer_google_chrome_on_debian_and_fedora_x64_and_arm64(tmp_path, monkeypatch):
     plan = plans.plan_for("speedometer", host=LINUX)
     assert plan["kind"] == "linux" and plan["fetch"] == "chrome" and plan["package"].endswith("_amd64.deb")
     assert plans.plan_for("jetstream", host=LINUX) == plan
@@ -88,7 +88,11 @@ def test_the_web_tests_offer_google_chrome_on_debian_and_fedora_x64_and_arm64(tm
     fedora = plans.plan_for("speedometer", host=Host("linux", "x64", "fedora"))
     assert fedora["family"] == "fedora" and fedora["fetch"] == "chrome" and fedora["package"].endswith(".x86_64.rpm")
     assert plans.plan_for("speedometer", host=Host("linux", "arm64", "fedora"))["package"].endswith(".aarch64.rpm")
-    arch = Host("linux", "x64", "arch")                     # no Google package: its own Chromium
+    arch = Host("linux", "x64", "arch")                     # Google's .deb, unpacked by the app
+    monkeypatch.setattr(chrome_linux, "sandbox_ok", lambda: True)
+    got = plans.plan_for("speedometer", host=arch)
+    assert got["fetch"] == "chrome" and got["family"] == "arch" and got["package"].endswith("_amd64.deb")
+    monkeypatch.setattr(chrome_linux, "sandbox_ok", lambda: False)      # its sandbox cannot work: Arch's own Chromium
     assert plans.plan_for("speedometer", host=arch) == {"kind": "linux", "family": "arch", "package": "chromium"}
     for family in ("fedora", "arch"):
         host = Host("linux", "x64", family)
@@ -105,6 +109,77 @@ def test_the_web_tests_offer_google_chrome_on_debian_and_fedora_x64_and_arm64(tm
     assert chrome_linux.prepare({"kind": "linux", "package": "vkmark"}, fetch_fn=lambda *a, **k: called.append(1)) is None
     assert chrome_linux.prepare(plan, fetch_fn=lambda deb, progress: f"got {deb.name}") == f"got {Path(plan['package']).name}"
     assert called == []
+
+
+def _deb(path, files):
+    """A small .deb: {name: (bytes, mode)} in its data.tar.xz."""
+    import io
+    import tarfile
+    data = io.BytesIO()
+    with tarfile.open(fileobj=data, mode="w:xz") as t:
+        for name, (body, mode) in files.items():
+            m = tarfile.TarInfo(name)
+            m.size, m.mode = len(body), mode
+            t.addfile(m, io.BytesIO(body))
+        link = tarfile.TarInfo("./usr/bin/google-chrome-stable")
+        link.type, link.linkname = tarfile.SYMTYPE, "/opt/google/chrome/google-chrome"
+        t.addfile(link)
+    out = b"!<arch>\n"
+    for name, body in ((b"debian-binary", b"2.0\n"), (b"control.tar.xz", b"odd"), (b"data.tar.xz", data.getvalue())):
+        out += name.ljust(48) + str(len(body)).encode().ljust(10) + b"`\n" + body + b"\n" * (len(body) % 2)
+    path.write_bytes(out)
+    return path
+
+
+def test_arch_gets_google_chrome_in_the_apps_own_folder(tmp_path, monkeypatch):
+    """GEEKOM on CachyOS, 2027-01-02: Chrome was 37% above Arch's Chromium on Speedometer."""
+    from app.ui import install_flow
+    from app.web import cdp
+    monkeypatch.setattr(chrome_linux, "tools_root", lambda data_dir=None: tmp_path / "tools")
+    monkeypatch.setattr(chrome_linux, "sandbox_ok", lambda: True)
+    plan = plans.plan_for("speedometer", host=Host("linux", "x64", "arch"))
+
+    def fetch(deb, progress=None):
+        deb.parent.mkdir(parents=True, exist_ok=True)
+        _deb(deb, {"./opt/google/chrome/google-chrome": (b"#!/bin/sh", 0o755), "./etc/cron.daily/x": (b"no", 0o755),
+                   "./opt/google/chrome/chrome-sandbox": (b"x", 0o4755)})
+    assert chrome_linux.prepare(plan, fetch_fn=fetch) is None
+    chrome_linux.cleanup(plan)
+    own = tmp_path / "tools" / "google-chrome"
+    assert sorted(p.name for p in own.iterdir()) == ["chrome-sandbox", "google-chrome"]     # only Chrome's own folder
+    assert not (own / "chrome-sandbox").stat().st_mode & 0o4000 and not Path(plan["package"]).exists()
+    only = lambda name: lambda n: "/usr/bin/" + n if n == name else None
+    assert cdp.find_browser("linux", {}, which=only("chromium")) == str(own / "google-chrome")
+    assert cdp.find_browser("linux", {}, which=only("google-chrome")) == "/usr/bin/google-chrome"
+    # only the missing libraries come from pacman; with none missing nothing runs as root and nobody is asked
+    which = lambda n: "/usr/bin/" + n if n in ("pacman", "pkexec") else None
+    monkeypatch.setattr(chrome_linux, "arch_missing", lambda: ["nss"])
+    commands, why = plans.linux_commands("arch", plan["package"], which)
+    assert why is None and commands[0][-2:] == ["--needed", "nss"] and "chrome" not in " ".join(commands[0])
+    monkeypatch.setattr(chrome_linux, "arch_missing", lambda: [])
+    assert plans.linux_commands("arch", plan["package"], which) == ([], None)
+    assert install_flow.linux_needs_no_prompt(plan)
+    asked = install_flow.linux_question("Speedometer 3.1", plan, [])
+    assert "app's own folder" in asked and "password" not in asked and "Commands" not in asked
+
+
+def test_a_broken_chrome_package_leaves_nothing(tmp_path):
+    bad = tmp_path / "x.deb"
+    bad.write_bytes(b"<html>")
+    assert "could not be unpacked" in chrome_linux.unpack(bad, tmp_path / "google-chrome")
+    _deb(bad, {"./opt/google/chrome/../../../../out": (b"x", 0o644), "./opt/google/chrome/google-chrome": (b"x", 0o755)})
+    assert "unsafe path" in chrome_linux.unpack(bad, tmp_path / "google-chrome")
+    assert [p.name for p in tmp_path.iterdir()] == ["x.deb"]
+
+
+def test_what_chrome_needs_on_arch(tmp_path):
+    from types import SimpleNamespace
+    run = lambda *a, **k: SimpleNamespace(stdout="nss\nlibxss\n")
+    assert chrome_linux.arch_missing(run) == ["libxss", "nss"]
+    assert chrome_linux.sandbox_ok(tmp_path)                        # a kernel without these switches
+    (tmp_path / "kernel").mkdir()
+    (tmp_path / "kernel" / "unprivileged_userns_clone").write_text("0\n")          # linux-hardened
+    assert not chrome_linux.sandbox_ok(tmp_path)
 
 
 RPM_SHA = "996e7bea59498a03bd987dec61d5dbcc56e7f86360f22f8ff791a3c969405629"
@@ -282,7 +357,7 @@ def test_fedora_and_arch_on_arm_get_the_same_packages():
     assert distro_family({"ID": "archarm", "ID_LIKE": "arch"}) == "arch"
     assert distro_family({"ID": "fedora"}) == "fedora"
     for family in ("fedora", "arch"):
-        for test_id in ("sevenzip_benchmark", "fio", "glmark2", "vkmark") + (("jetstream",) if family == "arch" else ()):
+        for test_id in ("sevenzip_benchmark", "fio", "glmark2", "vkmark"):
             on_arm = plans.plan_for(test_id, host=Host("linux", "arm64", family))
             assert on_arm is not None and on_arm == plans.plan_for(test_id, host=Host("linux", "x64", family))
     assert plans.plan_for("sevenzip_benchmark", host=Host("linux", "arm64", "fedora"))["package"] == "7zip"

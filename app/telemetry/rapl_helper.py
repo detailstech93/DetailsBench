@@ -236,12 +236,13 @@ def allowed_packages() -> set:
     """Every package name the app itself installs on Linux (any distribution): the only names the Remote helper may
     install (owner 2026-12-13, vault "Plan - Remote root helper for installs")."""
     from data.installers import HANDBRAKE_CLI, INSTALLERS
+    from app.install.chrome_linux import ARCH_NEEDS
     from app.pro.handbrake import FLATPAK_ID
     from app.pro.passmark import NCURSES5_PACKAGES
     from app.pro.opencl import INTEL_PACKAGES, MESA_PACKAGES, ROCM_PACKAGES, card_maker, packages
     from app.pro.linux_gl import WAYLAND_BUILDS
     from app.ui.run_all import LIBATOMIC
-    names = {"mangohud", *NCURSES5_PACKAGES.values(), *MESA_PACKAGES.values(),
+    names = {"mangohud", *ARCH_NEEDS, *NCURSES5_PACKAGES.values(), *MESA_PACKAGES.values(),
              *(p for names in (*INTEL_PACKAGES.values(), *ROCM_PACKAGES.values()) for p in names), *WAYLAND_BUILDS.values(),
              *LIBATOMIC.values(), *HANDBRAKE_CLI["linux"].values(), FLATPAK_ID, "flatpak"}
     if card_maker() == "nvidia":            # its name carries the running driver's version

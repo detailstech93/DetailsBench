@@ -325,8 +325,8 @@ for _id in ("gravitymark_vulkan", "gravitymark_opengl", "gravitymark_d3d12"):
 # the web tests on Linux: Google Chrome's current stable .deb (Debian/Ubuntu) or .rpm (Fedora) from dl.google.com,
 # x64 or arm64, its size and SHA-256 read from Google's own list at install time (app/install/chrome_linux.py),
 # installed by apt or dnf (owner, 2026-11-19: Fedora's own Chromium was 30% behind Google Chrome on Speedometer).
-# Arch: no Google package, so its own Chromium (Arch extra, 2026-10-22), found as chromium (app/web/cdp.py); a run
-# on Chromium says it is not comparable with Google Chrome (app/web/benchmarks.py).
+# Arch: Google's .deb unpacked into the app's own folder (owner, 2027-01-02); Arch's own Chromium only where Chrome's
+# sandbox cannot work (chrome_linux.sandbox_ok), and such a run says it is not comparable with Google Chrome.
 # Windows (owner, 2027-01-02: one browser everywhere, no more Edge): winget's Google.Chrome, x64 and arm64, whose
 # installers are on dl.google.com/dl/chrome/install (winget show, 2027-01-02).
 INSTALLERS["speedometer"] = INSTALLERS["jetstream"] = {

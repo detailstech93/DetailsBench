@@ -112,7 +112,9 @@ class Item:
         if self.plan.get("fetch") == "chrome":
             from app.install.chrome_linux import SERVER, TERMS_URL
             return (f"- {self.entry.name}: Google Chrome (stable), the newest from {SERVER}, kept only if size and "
-                    f"SHA-256 match Google's package list, then apt installs it (terms: {TERMS_URL})")
+                    f"SHA-256 match Google's package list, then "
+                    + {"arch": "unpacked into the app's own folder", "fedora": "dnf installs it"}.get(
+                        self.plan.get("family"), "apt installs it") + f" (terms: {TERMS_URL})")
         return (f"- {self.entry.name}: package {self.plan['package']!r} from your distribution "
                 f"(not checked on a real {self.plan['family']} machine yet): " + "; ".join(" ".join(c) for c in
                                                                                           self.commands))

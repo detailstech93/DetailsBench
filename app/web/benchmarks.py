@@ -147,7 +147,7 @@ class WebBenchmarkWorkload(Workload):
         if not exe:
             return False, "browser not installed: the web tests run in Google Chrome, and it was not found"
         if is_chromium(exe) and self._chrome_offered():
-            # owner, 2026-11-19 and 2027-01-02: Google Chrome wherever Google ships it; Chromium only where not (Arch)
+            # owner, 2026-11-19 and 2027-01-02: Google Chrome wherever it runs; Chromium only where not
             return False, ("browser not installed: only Chromium found, and its scores are not comparable with "
                            "Google Chrome's: the Install button installs Google Chrome")
         return True, exe

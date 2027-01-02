@@ -10,15 +10,25 @@ Chrome's own package then adds Google's apt source, so apt keeps Chrome up to da
 not the app). Nothing else is run. Fedora: the same from Google's rpm repository (repodata/repomd.xml names its
 primary.xml.gz, which lists the package's file, size and SHA-256); dnf installs the file and Chrome adds Google's
 dnf source. openSUSE is not offered: zypper stops at Google's signature until its key is imported by hand.
+Arch (owner, 2027-01-02: on the GEEKOM Speedometer was 37% higher in Chrome than in Arch's own Chromium of the same
+version): Google has no Arch package, so its .deb, checked the same way, is unpacked into the app's own folder and run
+from there; only the system libraries it needs and that are missing come from Arch through pacman. Chrome's sandbox
+then needs the kernel's user namespaces; where they are off (linux-hardened) Arch's Chromium stays.
+shortcut: nothing updates that copy, as no package manager knows it; renew it when a test needs a newer one.
 """
 
 import hashlib
+import io
+import os
+import shutil
+import subprocess
+import tarfile
 import zlib
 import xml.etree.ElementTree as ET
 
 import urllib.request
 from pathlib import Path
-from typing import Callable, Optional, Tuple
+from typing import Callable, List, Optional, Tuple
 
 from app.install.direct import tools_root
 from app.short_text import with_details
@@ -33,11 +43,16 @@ PACKAGE = "google-chrome-stable"
 TERMS_URL = "https://www.google.com/chrome/terms/"
 MAX_INDEX_BYTES = 1024 * 1024
 MAX_DEB_BYTES = 600 * 1024 * 1024
+MAX_UNPACKED_BYTES = 1536 * 1024 * 1024         # 460 MB in Chrome 159
+OWN_FOLDER = "google-chrome"                    # Arch: under the app's tools folder
+IN_DEB = "opt/google/chrome/"
+# the .deb's Depends in Arch's names (archlinux.org and the AUR's google-chrome, 2027-01-02)
+ARCH_NEEDS = ("alsa-lib", "gtk3", "libcups", "libxss", "libxtst", "nss", "ttf-liberation", "xdg-utils")
 
 
 def package_path(family: str, arch: str, data_dir: Optional[Path] = None) -> Path:
     """Where the checked package is kept until it is installed; its name says which list it comes from."""
-    name = (f"{PACKAGE}_current_{DEB_ARCH[arch]}.deb" if family == "debian"
+    name = (f"{PACKAGE}_current_{DEB_ARCH[arch]}.deb" if family in ("debian", "arch")
             else f"{PACKAGE}-current.{RPM_ARCH[arch]}.rpm")
     return tools_root(data_dir) / "downloads" / name
 
@@ -48,6 +63,71 @@ def _source(path: Path) -> Tuple[str, str]:
     if name.endswith(".rpm"):
         return "rpm", f"{RPM_SERVER}{'aarch64' if 'aarch64' in name else 'x86_64'}/"
     return "deb", f"{SERVER}dists/stable/main/binary-{'arm64' if '_arm64' in name else 'amd64'}/Packages"
+
+
+def own_browser(data_dir: Optional[Path] = None) -> Path:
+    """Arch: the Chrome the app unpacked for itself (it may not be there)."""
+    return tools_root(data_dir) / OWN_FOLDER / "google-chrome"
+
+
+def sandbox_ok(root: Path = Path("/proc/sys")) -> bool:
+    """Can Chrome's sandbox work without a root-owned helper file, by user namespaces?"""
+    def value(name: str, default: int) -> int:
+        try:
+            return int((root / name).read_text())
+        except (OSError, ValueError):
+            return default                      # not there: the kernel has no such switch
+    return (value("kernel/unprivileged_userns_clone", 1) != 0 and value("user/max_user_namespaces", 1) != 0
+            and value("kernel/apparmor_restrict_unprivileged_userns", 0) == 0)
+
+
+def arch_missing(run=subprocess.run) -> List[str]:
+    """The system libraries of ARCH_NEEDS that are not installed (`pacman -T` only asks, no root)."""
+    try:
+        res = run(["pacman", "-T", *ARCH_NEEDS], capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return list(ARCH_NEEDS)
+    return [n for n in ARCH_NEEDS if n in (res.stdout or "").split()]
+
+
+def _data_tar(deb: Path) -> bytes:
+    """The data.tar.* member of a .deb (an ar archive: "!<arch>", then 60-byte headers)."""
+    with open(deb, "rb") as f:
+        if f.read(8) != b"!<arch>\n":
+            raise ValueError("not a .deb file")
+        while len(head := f.read(60)) == 60:
+            size = int(head[48:58])
+            if head[:16].startswith(b"data.tar"):
+                return f.read(size)
+            f.seek(size + size % 2, os.SEEK_CUR)
+    raise ValueError("no data.tar in the .deb")
+
+
+def unpack(deb: Path, dest: Path) -> Optional[str]:
+    """Chrome's own folder out of its checked .deb into `dest`, through dest.partial. None, or why not."""
+    from app.install.direct import _check
+    partial = dest.with_name(dest.name + ".partial")
+    shutil.rmtree(partial, ignore_errors=True)          # our own leftover
+    try:
+        with tarfile.open(fileobj=io.BytesIO(_data_tar(deb)), mode="r:*") as t:
+            members = []
+            for m in t.getmembers():
+                name = m.name.removeprefix("./")
+                if name.startswith(IN_DEB) and (m.isfile() or m.isdir()):
+                    m.name = name[len(IN_DEB):]
+                    m.mode &= 0o755                     # its sandbox helper's setuid bit means nothing for a user's file
+                    members.append(m)
+            partial.mkdir(parents=True)
+            _check([(m.name, m.size) for m in members], partial, max_bytes=MAX_UNPACKED_BYTES)
+            t.extractall(partial, members=members)
+        if not (partial / "google-chrome").is_file():
+            raise ValueError("google-chrome is not in the .deb")
+        shutil.rmtree(dest, ignore_errors=True)         # an older copy of the app's own
+        os.replace(partial, dest)
+        return None
+    except Exception as e:
+        shutil.rmtree(partial, ignore_errors=True)
+        return f"Google Chrome could not be unpacked: {e}"
 
 
 def parse_index(text: str, package: str = PACKAGE) -> Optional[dict]:
@@ -71,7 +151,15 @@ def parse_index(text: str, package: str = PACKAGE) -> Optional[dict]:
     return None
 
 
-def question(deb: Path, boxed: bool = False) -> str:
+def question(deb: Path, boxed: bool = False, family: str = "") -> str:
+    if family == "arch":
+        return with_details(
+            "Download Google Chrome (stable) for the web tests?\n\nFrom Google's own server, into the app's own folder. "
+            f"By installing it you accept Google Chrome's terms: {TERMS_URL}",
+            f"The newest stable package from Google's own server ({SERVER}): its size and SHA-256 are read from "
+            f"Google's package list there and the file is kept only if both match. It is unpacked to "
+            f"{own_browser().parent}; nothing in it is installed on the system. Only missing system libraries come "
+            "from your distribution.")
     rpm = _source(deb)[0] == "rpm"
     tool, source = ("dnf", "dnf") if rpm else ("apt-get", "apt")
     return with_details(
@@ -203,7 +291,8 @@ def prepare(plan: dict, progress: Callable[[int, int], None] = lambda d, t: None
     """Before a Linux install plan's commands: Chrome's file is downloaded first. None, or why not."""
     if plan.get("fetch") != "chrome":
         return None
-    return (fetch_fn or fetch)(Path(plan["package"]), progress=progress)
+    why = (fetch_fn or fetch)(Path(plan["package"]), progress=progress)
+    return why if why or plan.get("family") != "arch" else unpack(Path(plan["package"]), own_browser().parent)
 
 
 def cleanup(plan: dict) -> None:

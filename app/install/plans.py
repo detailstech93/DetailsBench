@@ -70,8 +70,8 @@ def plan_for(test_id: str, source: str = "", app_id=None, host: Optional[Host] =
         return {"kind": "winget", "test_id": test_id, "winget": entry["winget"], "hosts": list(entry["hosts"]),
                 "path_prefix": entry.get("path_prefix", "")}
     if host.os == "linux" and entry.get("google_chrome") and host.arch in entry.get("arch", []):
-        from app.install.chrome_linux import FAMILIES, package_path     # Google's current .deb or .rpm
-        if host.family in FAMILIES:
+        from app.install.chrome_linux import FAMILIES, package_path, sandbox_ok     # Google's current .deb or .rpm
+        if host.family in FAMILIES or host.family == "arch" and sandbox_ok():
             return {"kind": "linux", "family": host.family, "package": str(package_path(host.family, host.arch)),
                     "fetch": "chrome", "label": "Google Chrome (stable)"}
     if host.os == "linux":
@@ -94,7 +94,11 @@ def linux_commands(family: str, package, which: Callable[[str], Optional[str]] =
     """(argv list to run in order, None) or ([], why not). apt-get refreshes its package list first. `package`: one
     name, or a list installed in one call (one password for the whole install line, owner 2026-11-19)."""
     packages = [package] if isinstance(package, str) else list(package)
-    from app.install import distrobox
+    from app.install import chrome_linux, distrobox
+    if family == "arch" and packages[0].endswith(".deb"):   # Chrome is unpacked by the app: only its missing libraries
+        packages = chrome_linux.arch_missing()
+        if not packages:
+            return [], None
     if family == "fedora" and distrobox.immutable():        # Bazzite, Silverblue...: dnf cannot install on the system
         return distrobox.commands(packages, which)
     package = " ".join(packages)

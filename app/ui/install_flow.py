@@ -126,7 +126,7 @@ def linux_needs_no_prompt(plan: dict, commands_of=None) -> bool:
     from app.telemetry import rapl_helper
     commands, problem = (commands_of or plans.linux_commands)(plan["family"], plan["package"])
     if problem or not commands:
-        return False
+        return not problem and bool(plan.get("fetch"))      # Chrome on Arch with every library there: a download only
     # the distrobox (its sudo is inside the box) and per-user installs (HandBrake's Flatpak --user) ask nothing
     asks = any(os.path.basename(c[0]) in ("pkexec", "sudo") for c in commands if c)
     return not asks or rapl_helper.no_password(commands)
@@ -170,7 +170,7 @@ def linux_question(name: str, plan: dict, commands) -> str:
                             "the container itself is downloaded (a few hundred MB).", box)
     if plan.get("fetch") == "chrome":
         from app.install.chrome_linux import question
-        return question(Path(plan["package"])) + f"\n\nCommands:\n{shown}"
+        return question(Path(plan["package"]), family=plan["family"]) + (f"\n\nCommands:\n{shown}" if shown else "")
     return with_details(
             f"Install {name} with your distribution's package manager?\n\nFrom your distribution's own servers; "
             f"{password_text(commands)}.", f"{shown}\n\nThe package "
@@ -192,6 +192,8 @@ def question_text(entry: TestEntry, host=None, describe=winget.describe):
         if problem:
             return None, problem
         from app.telemetry import rapl_helper
+        if not commands:                                    # Chrome on Arch, every library there: nothing as root
+            return linux_question(entry.name, plan, commands), ""
         return add_note(linux_question(entry.name, plan, commands),
                         REMOTE_NOTE if rapl_helper.no_password(commands) else LINUX_NOTE), ""
     if kind == "zip":
@@ -298,7 +300,8 @@ class InstallFlow(QObject):
             return False
         what = plan.get("label") or plan["package"]
         boxed = any("distrobox" in os.path.basename(c[0]) for c in commands if c)
-        self._show(f"Installing {what} in the distrobox (the first time takes a few minutes)..." if boxed else
+        self._show(f"Installing {what}..." if not commands else
+                   f"Installing {what} in the distrobox (the first time takes a few minutes)..." if boxed else
                    f"Installing {what} ({'no password needed: Remote mode' if 'Remote' in password_text(commands) else 'enter your password in the system prompt'})...")
 
         def work():

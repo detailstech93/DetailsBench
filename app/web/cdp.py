@@ -36,7 +36,8 @@ BROWSER_FLAGS = ("--no-first-run", "--no-default-browser-check", "--disable-sync
 
 
 def browser_candidates(platform: Optional[str] = None, env=None) -> List[str]:
-    """One browser for the web tests everywhere, Google Chrome (owner, 2027-01-02); Chromium where Google ships none."""
+    """One browser for the web tests everywhere, Google Chrome (owner, 2027-01-02); Chromium only where it
+    cannot run."""
     platform = platform or sys.platform
     env = os.environ if env is None else env
     if platform == "win32":
@@ -46,7 +47,8 @@ def browser_candidates(platform: Optional[str] = None, env=None) -> List[str]:
                 out.append(ntpath.join(base, "Google", "Chrome", "Application", "chrome.exe"))
         return out
     if platform.startswith("linux"):
-        return ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
+        from app.install.chrome_linux import own_browser        # Arch: the copy the app unpacked
+        return ["google-chrome", "google-chrome-stable", str(own_browser()), "chromium", "chromium-browser"]
     return []
 
 
