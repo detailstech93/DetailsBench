@@ -17,7 +17,7 @@ from typing import Dict, List, Mapping, Optional
 from app import blender_public
 from app.library import failures, games, view
 from app.library.index import device_name
-from app.library.package import fingerprint_of
+from app.library.package import browser_settings, fingerprint_of
 from app.trust import short, uneven
 from app.stats import CLOSE, MIN_RUNS, REAL, SMALLEST_PERCENT, difference, difference_text, interval_text
 
@@ -532,7 +532,7 @@ def _rows(parts: List[dict], chosen: Mapping[str, Mapping[tuple, Mapping]],
             notes.append("another benchmark version: not the same test")
         # read from the saved settings, not the saved fingerprint: older packages hashed every field (owner, 2026-11-17)
         if len({p["test"].get("fingerprint") if games.of(p) else
-                fingerprint_of(p["test"]["id"], p["test"].get("settings") or {})
+                fingerprint_of(p["test"]["id"], browser_settings(p))
                 for p in present if p["test"].get("fingerprint")}) > 1:
             notes.append("other settings: not the same test")
         notes += run_notes(present)

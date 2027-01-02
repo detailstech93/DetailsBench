@@ -95,7 +95,10 @@ def test_the_web_tests_offer_google_chrome_on_debian_and_fedora_x64_and_arm64(tm
         assert plans.plan_for("glmark2", host=host)["package"] == "glmark2"
         assert plans.plan_for("vkmark", host=host)["package"] == "vkmark"
     assert plans.plan_for("speedometer", host=Host("linux", "x64", "suse")) is None
-    assert plans.plan_for("speedometer", host=Host("windows", "x64")) is None
+    for arch in ("x64", "arm64"):            # owner, 2027-01-02: Google Chrome on Windows too, never Edge
+        for test in ("speedometer", "jetstream"):
+            win = plans.plan_for(test, host=Host("windows", arch))
+            assert (win["kind"], win["winget"], win["hosts"]) == ("winget", "Google.Chrome", ["dl.google.com"])
     assert "dnf install -y" in chrome_linux.question(Path(fedora["package"]))
     assert "apt-get install -y" in chrome_linux.question(Path(plan["package"]))
     called = []

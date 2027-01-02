@@ -78,6 +78,14 @@ REAL_SETTINGS = ("model", "ai_model", "stress_minutes", "prompt_book", "browser"
                  "puget_preset", "puget_major")
 
 
+def browser_settings(pkg: Mapping) -> Mapping:
+    """The saved settings of a package, and Edge said where a web test ran in it (until 2027-01-02 it could, and its
+    file did not count it as a setting): an Edge result is not like a Google Chrome one."""
+    settings = pkg["test"].get("settings") or {}
+    browser = str(((pkg.get("attribution") or {}).get("context") or {}).get("browser") or "")
+    return {**settings, "browser": "Edge"} if browser.startswith("Edg") else settings
+
+
 def fingerprint_of(test_id: str, settings: Mapping) -> str:
     """The test's fingerprint from its real settings (and emulated, which a native run is not like)."""
     real = {k: settings[k] for k in REAL_SETTINGS if settings.get(k) is not None}

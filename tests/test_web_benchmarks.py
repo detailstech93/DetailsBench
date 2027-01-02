@@ -36,10 +36,13 @@ def test_browser_command_uses_an_own_profile_and_a_free_port(tmp_path):
     assert cmd[-1] == "https://x/"
 
 
-def test_find_browser_prefers_chrome_then_edge():
+def test_google_chrome_is_the_browser_and_edge_never_is():
     env = {"ProgramFiles": r"C:\PF", "ProgramFiles(x86)": r"C:\PF86", "LOCALAPPDATA": r"C:\L"}
     edge = r"C:\PF86\Microsoft\Edge\Application\msedge.exe"
-    assert cdp.find_browser("win32", env, isfile=lambda p: p == edge) == edge
+    assert cdp.find_browser("win32", env, isfile=lambda p: p == edge) is None
+    chrome = r"C:\PF\Google\Chrome\Application\chrome.exe"
+    assert cdp.find_browser("win32", env, isfile=lambda p: p in (edge, chrome)) == chrome
+    assert cdp.find_browser("linux", {}, which=lambda n: "/usr/bin/" + n if "edge" in n else None) is None
     assert cdp.find_browser("linux", {}, which=lambda n: "/usr/bin/chromium" if n == "chromium" else None) \
         == "/usr/bin/chromium"
     assert cdp.find_browser("darwin", {}) is None
@@ -235,7 +238,7 @@ def test_the_browser_is_looked_up_at_each_run_and_named_in_the_note(tmp_path, fa
     started = []
     offered = [False]
     wl = wb.WebBenchmarkWorkload(wb.SPEEDOMETER, finder=lambda: found[0], popen=fake_browser(started), opener=opener,
-                                 others=lambda: [], chrome_offered=lambda: offered[0])
+                                 chrome_offered=lambda: offered[0])
     assert wl.availability() == (True, "/usr/bin/chromium-browser")           # Arch: Google ships no Chrome
     offered[0] = True                                                         # Fedora, Debian: Install gets it
     ok, why = wl.availability()
@@ -267,23 +270,9 @@ def test_the_bar_moves():
     assert wl.progress == (0.5, 120.0)
 
 
-def test_a_browser_without_a_port_is_named_and_the_next_one_runs(tmp_path, fakes):
+def test_a_browser_without_a_port_is_named_and_closed(tmp_path, fakes):
     """NucBox K10, 2026-11-14: Chrome 157 started by the app opened no DevTools port in 60 s, 7 runs failed."""
-    started = []
-    working = fake_browser(started)
-
-    def popen(command, **kw):
-        if command[0].endswith("chrome.exe"):
-            started.append(command)
-            return FakeProc()                       # runs, writes no port
-        return working(command, **kw)
-
-    FakeWS.answers = ["31.4"]
-    wl = wb.WebBenchmarkWorkload(wb.SPEEDOMETER, browser=r"C:\x\chrome.exe", popen=popen, opener=opener,
-                                 others=lambda: [r"C:\x\msedge.exe"])
-    r = wl.run(RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=threading.Event()))
-    assert r.status == "completed" and r.score == 31.4 and r.command[0].endswith("msedge.exe")
-    assert len(fakes) == 2                                   # both browsers it started were closed
+    popen = lambda command, **kw: FakeProc()        # runs, writes no port
     wl = wb.WebBenchmarkWorkload(wb.SPEEDOMETER, browser=r"C:\x\chrome.exe", popen=popen, opener=opener)
     r = wl.run(RunContext(output_dir=tmp_path, timeout_seconds=60, stop_event=threading.Event()))
     assert r.status == "failed" and r.error.startswith("Chrome opened no DevTools port within 60 s")

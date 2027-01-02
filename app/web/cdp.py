@@ -36,6 +36,7 @@ BROWSER_FLAGS = ("--no-first-run", "--no-default-browser-check", "--disable-sync
 
 
 def browser_candidates(platform: Optional[str] = None, env=None) -> List[str]:
+    """One browser for the web tests everywhere, Google Chrome (owner, 2027-01-02); Chromium where Google ships none."""
     platform = platform or sys.platform
     env = os.environ if env is None else env
     if platform == "win32":
@@ -43,12 +44,9 @@ def browser_candidates(platform: Optional[str] = None, env=None) -> List[str]:
         for base in (env.get("ProgramFiles"), env.get("ProgramFiles(x86)"), env.get("LOCALAPPDATA")):
             if base:
                 out.append(ntpath.join(base, "Google", "Chrome", "Application", "chrome.exe"))
-        for base in (env.get("ProgramFiles(x86)"), env.get("ProgramFiles")):
-            if base:
-                out.append(ntpath.join(base, "Microsoft", "Edge", "Application", "msedge.exe"))
         return out
     if platform.startswith("linux"):
-        return ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "microsoft-edge"]
+        return ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"]
     return []
 
 
@@ -63,17 +61,6 @@ def find_browser(platform: Optional[str] = None, env=None, isfile=os.path.isfile
             if found:
                 return found
     return None
-
-
-def installed_browsers(platform: Optional[str] = None, env=None, isfile=os.path.isfile,
-                       which=shutil.which) -> List[str]:
-    """Every Chromium browser found, in find_browser's order (the next one is tried when one does not answer)."""
-    out: List[str] = []
-    for c in browser_candidates(platform, env):
-        found = (c if isfile(c) else None) if (ntpath.isabs(c) or posixpath.isabs(c)) else which(c)
-        if found and found not in out:
-            out.append(found)
-    return out
 
 
 def browser_command(exe: str, profile: Path, url: str) -> List[str]:

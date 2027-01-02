@@ -336,6 +336,10 @@ def test_other_settings_reads_only_real_settings_not_fields_added_later():
     for settings in ({"stress_minutes": 10.0}, {"model": "qwen/qwen3.5-4b"}, {"comparable_to_native": False}):
         row, = compare.compare([old, with_settings("b", {"version": "6.4", **settings})], ["a", "b"])["rows"]
         assert "other settings: not the same test" in row["notes"]
+    edge = with_settings("b", {"version": "6.4"})           # one browser since 2027-01-02: an older Edge result is
+    edge["attribution"]["context"] = {"browser": "Edg/157.0"}                         # not like a Google Chrome one
+    row, = compare.compare([old, edge], ["a", "b"])["rows"]
+    assert "other settings: not the same test" in row["notes"]
 
 
 def test_the_power_mode_stands_beside_each_ranked_result():

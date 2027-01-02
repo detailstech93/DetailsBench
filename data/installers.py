@@ -327,8 +327,12 @@ for _id in ("gravitymark_vulkan", "gravitymark_opengl", "gravitymark_d3d12"):
 # installed by apt or dnf (owner, 2026-11-19: Fedora's own Chromium was 30% behind Google Chrome on Speedometer).
 # Arch: no Google package, so its own Chromium (Arch extra, 2026-10-22), found as chromium (app/web/cdp.py); a run
 # on Chromium says it is not comparable with Google Chrome (app/web/benchmarks.py).
-INSTALLERS["speedometer"] = INSTALLERS["jetstream"] = {"linux": {"google_chrome": True, "arch": ["x64", "arm64"],
-                                                                 "packages": {"arch": "chromium"}}}
+# Windows (owner, 2027-01-02: one browser everywhere, no more Edge): winget's Google.Chrome, x64 and arm64, whose
+# installers are on dl.google.com/dl/chrome/install (winget show, 2027-01-02).
+INSTALLERS["speedometer"] = INSTALLERS["jetstream"] = {
+    "windows": {"winget": "Google.Chrome", "hosts": ["dl.google.com"], "path_prefix": "/dl/chrome/install/",
+                "arch": ["x64", "arm64"]},
+    "linux": {"google_chrome": True, "arch": ["x64", "arm64"], "packages": {"arch": "chromium"}}}
 INSTALLERS["vkmark"] = {"linux": {"packages": {"debian": "vkmark", "fedora": "vkmark", "arch": "vkmark"}}}
 INSTALLERS["glmark2"] = {"linux": {"packages": {"debian": "glmark2-x11", "fedora": "glmark2", "arch": "glmark2"}}}
 # MLPerf Client 2.0.1 (owner, 2026-10-22: every test installs with one click): MLCommons' own GitHub release zip

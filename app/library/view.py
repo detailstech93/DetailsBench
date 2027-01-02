@@ -7,6 +7,7 @@ from typing import Dict, List, Mapping, Optional
 from app import blender_public
 from app.history import REMOTE_ADAPTER
 from app.library import failures, games
+from app.library.package import browser_settings
 from app.trust import HEAT_RULE, IDLE_RULE, TYPED, shown
 
 KINDS = (("system", "Devices"), ("cpu", "Processors"), ("gpu", "Graphics cards"), ("memory", "Memory"),
@@ -315,7 +316,8 @@ def rows(results: List[Mapping], part_key: str, names: Optional[Mapping[str, str
     groups: Dict[tuple, List[Mapping]] = {}
     for p in pkgs:
         if p["attribution"].get("kind") not in ("info", "stress", "failed"):
-            groups.setdefault((unit_of(p), p["test"]["id"], p["test"].get("fingerprint"), ai_settings(p)), []).append(p)
+            groups.setdefault((unit_of(p), p["test"]["id"], p["test"].get("fingerprint"), ai_settings(p),
+                               browser_settings(p).get("browser")), []).append(p)
     setups = {pid: s for g in groups.values() for pid, s in _setups(g).items()}
     out = []
     for p in pkgs:

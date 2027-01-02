@@ -114,7 +114,7 @@ class WebBenchmarkWorkload(Workload):
                "browser's profile); leave the window in front and the PC alone while it runs.")
 
     def __init__(self, spec: dict, browser: Optional[str] = None, finder: Callable = cdp.find_browser,
-                 popen=None, connect=None, opener=None, clock=time.monotonic, others: Optional[Callable] = None,
+                 popen=None, connect=None, opener=None, clock=time.monotonic,
                  chrome_offered: Optional[Callable[[], bool]] = None):
         self.spec = None            # not a tool spec (app/ui/automation_panel.py reads attributes then)
         self.page = spec
@@ -123,10 +123,6 @@ class WebBenchmarkWorkload(Workload):
         self.verified = True        # real scores in the results library (read 2026-12-27)
         self._browser, self._finder = browser, finder
         self._chrome_offered = chrome_offered or self._chrome_installable
-        # NucBox K10, 2026-11-14: Chrome 157 started by the app opened no DevTools port in 60 s (it did when started
-        # by hand); the next browser found (Edge) is tried before the run fails
-        self._others = others or ((lambda: [b for b in cdp.installed_browsers() if b != self.browser])
-                                  if browser is None else (lambda: []))
         self._popen, self._connect, self._opener, self.clock = popen, connect, opener, clock
         self._started: Optional[float] = None
 
@@ -149,15 +145,15 @@ class WebBenchmarkWorkload(Workload):
     def availability(self) -> Tuple[bool, str]:
         exe = self.browser
         if not exe:
-            return False, "browser not installed: no Chrome, Edge or Chromium found (the web tests use one of them)"
+            return False, "browser not installed: the web tests run in Google Chrome, and it was not found"
         if is_chromium(exe) and self._chrome_offered():
-            # owner, 2026-11-19: Google Chrome wherever Google ships it; Chromium only where it does not (Arch)
+            # owner, 2026-11-19 and 2027-01-02: Google Chrome wherever Google ships it; Chromium only where not (Arch)
             return False, ("browser not installed: only Chromium found, and its scores are not comparable with "
                            "Google Chrome's: the Install button installs Google Chrome")
         return True, exe
 
     def executable(self) -> Tuple[Optional[str], str]:
-        return self.browser, "Chrome, Edge or Chromium"
+        return self.browser, "Google Chrome"
 
     def version(self) -> Optional[str]:
         return self.page["version"]
@@ -185,38 +181,27 @@ class WebBenchmarkWorkload(Workload):
         return profile_place() if self.page is JETSTREAM else Path(tempfile.gettempdir())
 
     def _once(self, ctx: RunContext) -> WorkloadResult:
-        first = self.browser
-        if not first:
+        exe = self.browser
+        if not exe:
             return WorkloadResult(status="skipped", error=self.availability()[1])
         import subprocess
         popen = self._popen or subprocess.Popen
         stop = ctx.stop_event or threading.Event()
         timeout = float(ctx.timeout_seconds or self.timeout_seconds)
-        shown = [first, "(new empty profile)", self.page["url"]]
+        shown = [exe, "(new empty profile)", self.page["url"]]
         started = self.clock()
         self._started = started
-        proc = ws = profile = port = None
-        tried = []
+        proc = ws = profile = None
         try:
-            for exe in [first] + [b for b in self._others() if b != first]:
-                if proc is not None:            # the one before did not answer: closed, its profile removed
-                    cdp.end_browser(proc)
-                    cdp.remove_profile(profile)
-                    proc = None
-                profile = Path(tempfile.mkdtemp(prefix="pcbm-browser-", dir=str(self._place())))
-                shown = [exe, "(new empty profile)", self.page["url"]]
-                try:
-                    proc = popen(cdp.browser_command(exe, profile, self.page["url"]), stdin=subprocess.DEVNULL,
-                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-                except OSError as e:
-                    tried.append(f"{_name(exe)} could not start: {e}")
-                    continue
-                port = cdp.wait_for(lambda: cdp.read_active_port(profile), 60, stop)
-                if port is not None or stop.is_set():
-                    break
-                tried.append(_no_port(exe, proc, profile))
+            profile = Path(tempfile.mkdtemp(prefix="pcbm-browser-", dir=str(self._place())))
+            try:
+                proc = popen(cdp.browser_command(exe, profile, self.page["url"]), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            except OSError as e:
+                return self._end(stop, f"{_name(exe)} could not start: {e}", shown, started)
+            port = cdp.wait_for(lambda: cdp.read_active_port(profile), 60, stop)
             if port is None:
-                return self._end(stop, "; ".join(tried) or "no browser could be started", shown, started)
+                return self._end(stop, _no_port(exe, proc, profile), shown, started)
             opener = self._opener or urllib.request.urlopen
             browser_name = ""
             try:

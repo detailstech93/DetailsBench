@@ -554,6 +554,11 @@ def test_a_chromium_web_run_never_groups_with_google_chrome():
     old = pk.build_packages(export(runs=[run("speedometer", "web", 27.5, note="Browser: Chrome/157; Page: x")]))[0][0]
     assert "browser" not in a["test"]["settings"] and b["test"]["settings"]["browser"] == "Chromium"
     assert a["test"]["fingerprint"] == old["test"]["fingerprint"] != b["test"]["fingerprint"]
+    # owner, 2027-01-02: one browser; an Edge result saved before that is told apart, its file as it was
+    edge = pk.build_packages(export(runs=[run("speedometer", "web", 27.5,
+                                              note="Browser: Edg/157.0.4341.60; Page: x")]))[0][0]
+    assert "browser" not in edge["test"]["settings"] and pk.browser_settings(edge)["browser"] == "Edge"
+    assert pk.browser_settings(a) == a["test"]["settings"] and pk.browser_settings(b)["browser"] == "Chromium"
 
 
 def test_a_device_with_only_processor_and_card_results_gets_its_card_and_joins_its_imports():
