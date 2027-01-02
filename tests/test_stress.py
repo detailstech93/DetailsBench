@@ -402,7 +402,7 @@ def test_report_says_what_held_each_part_back():
     assert "GPU: power limit." in cap and "its limit of 175 W 90 %" in cap
     steady = _held({"tel_cpu_package_power_avg": 149, "tel_cpu_power_steady_share": 96,
                     "tel_cpu_at_heat_limit_avg": 0.0}, ["cpu"])
-    assert "read from its steady power" in steady and "Windows does not report" in steady
+    assert "read from its steady power" in steady and "limit itself was not read" in steady and "Windows" not in steady
     free = _held({"tel_cpu_package_power_avg": 102, "tel_cpu_power_steady_share": 30,
                   "tel_cpu_temperature_hottest_max": 90, "tel_cpu_at_heat_limit_avg": 0.0}, ["cpu"])
     assert "CPU: nothing held it back" in free and "102 W on average, hottest 90" in free
@@ -417,6 +417,7 @@ def test_report_says_what_held_each_part_back():
                    "tel_cpu_load_avg": 98, "tel_cpu_power_steady_share": 56, "tel_cpu_at_heat_limit_avg": 0.0,
                    "tel_cpu_temperature_hottest_max": 96}, ["cpu"])
     assert "CPU: no clear limit seen" in moved and "between 33 and 140 W" in moved
+    assert "Windows" not in moved
     boost = _held({"tel_gpu0_power_avg": 11, "tel_gpu0_limit_power_avg": 0.0, "tel_gpu0_limit_heat_avg": 0.0,
                    "tel_gpu0_power_limit_min": 130, "tel_gpu0_power_limit_max": 175}, ["gpu"])
     assert "GPU: nothing held it back" in boost and "its power limit: 130-175 W" in boost

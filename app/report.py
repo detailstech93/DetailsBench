@@ -428,14 +428,14 @@ def _held_back(readings: Mapping, parts, constant_load: bool = True) -> str:
         elif steady is not None and steady >= STEADY_SHARE and power is not None:
             cls, text = "warn", (f"<b>{name}: power limit (read from its steady power).</b> Fully loaded, it stayed "
                                  f"at about {power:.0f} W {steady:.0f} % of the time{hot}: that is a ceiling. "
-                                 "Windows does not report the processor's limit, so this is read from the power.")
+                                 "The processor's limit itself was not read, so this is read from the power.")
         elif constant_load and cpu and cap is None and loaded and low_power and top_power and low_power < 0.85 * top_power:
             # fully loaded, no heat limit, no steady ceiling: the power itself was moved (seen on the 275HX laptop
             # 2026-12-02: 33-140 W, clock under its highest); Windows does not say who moved it
             cls, text = "warn", (f"<b>{name}: no clear limit seen.</b> It did not reach its heat limit{hot}, but "
                                  f"fully loaded its power moved between {low_power:.0f} and {top_power:.0f} W "
                                  f"({watts}). The laptop's or the board's own power management most likely set it; "
-                                 "Windows does not report the processor's power limit.")
+                                 "The processor's power limit itself was not read.")
         elif constant_load and heat is None:
             # "nothing held it back" was said of a CPU whose clock had fallen from 2.72 to 2.25 GHz at 94 C, on a board
             # that reports no limit (Radxa Dragon Q8B, 2026-12-28): without the limit read, only its clock is told
