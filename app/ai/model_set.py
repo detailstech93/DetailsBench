@@ -32,6 +32,7 @@ removed again. The three above stay.
 import json
 import re
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Tuple
@@ -359,6 +360,20 @@ def memory_short(title: str, size: str, free_gb: Callable[[], Optional[float]] =
             "loaded and the computer does not run out of memory")
 
 
+def kernel_refused_memory(since: float, run: Callable = subprocess.run) -> bool:
+    """Did Linux refuse the graphics more memory since then? GEEKOM A5 on CachyOS, 2027-01-02: Gemma 4 12B, LM Studio
+    said only "signal=SIGABRT" in all 5 tries; the kernel's log said this in each (amdgpu: 512 MB of its own and half
+    of the computer's memory, 8.0 GiB together)."""
+    if not sys.platform.startswith("linux"):
+        return False
+    try:
+        done = run(["journalctl", "-k", "--no-pager", "-q", "-o", "cat", "--since", f"@{int(since)}"],
+                   capture_output=True, text=True, errors="replace", timeout=20)
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "Not enough memory for command submission" in (done.stdout or "")
+
+
 class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
     VERIFIED = ("llama_benchy_gemma4_12b", "llama_benchy_qwen35_4b", "llama_benchy_qwen38_27b")     # real scores in the results library (read 2026-12-27)
     asks_settings = False             # fixed model and settings: the free test's dialog is not shown
@@ -442,6 +457,7 @@ class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
             return WorkloadResult(status="skipped", error=short)
         self.lmstudio_saved = saved_settings(self.key, self.lms) or "none (LM Studio's defaults)"
         load = load_command(lms, self.key, self.model)
+        load_started = time.time()
         code, text = self._lms_run(load, LOAD_SECONDS)
         self.speculative = "MTP off"
         if code != 0 and NO_MTP_OPTION.search(text or ""):
@@ -455,7 +471,8 @@ class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
         try:
             if code != 0:
                 last = lms_error(text) or f"exit code {code}"
-                if "failed to allocate" in text or "out of memory" in text.lower():
+                if ("failed to allocate" in text or "out of memory" in text.lower()
+                        or kernel_refused_memory(load_started)):
                     # NucBox K10 (Intel UHD), 2026-11-14: Gemma 4 12B, "failed to allocate compute pp buffers"
                     return WorkloadResult(status="failed", error=(
                         f"{llama_benchy.NOT_ENOUGH_MEMORY}: the graphics memory was too small for {self.title} with "

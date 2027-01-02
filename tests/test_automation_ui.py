@@ -546,3 +546,19 @@ def test_kdes_input_question_only_before_a_test_that_presses_keys(qapp, tmp_path
         assert panel.start_plan() is True
         finish(qapp, panel)
     assert asked == [False, True]
+
+
+def test_the_bar_says_the_tests_name_not_its_id(qapp, tmp_path):
+    """Owner's photo, 2027-01-02: "Did not complete: llama_benchy_gemma4_12b"."""
+    from types import SimpleNamespace as N
+    from app.automation.runner import RunSummary
+    from app.automation.workload import WorkloadResult
+    panel, *_ = make_panel(tmp_path, [workload("selftest_a", "print('SCORE=1')")])
+    said = []
+    panel.on_failures = lambda text, sid: said.append(text)
+    panel.workloads[0].display_name = "Test A"
+    records = [N(workload_id="selftest_a", result=WorkloadResult(status="failed", error="x"), run_index=1,
+                 is_warmup=False, result_id=None, run_dir=None)]
+    panel.last_session_id = panel.db.create_session("s")
+    panel._on_finished(RunSummary(records=records))
+    assert said == ["Did not complete: Test A."]

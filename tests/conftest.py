@@ -163,6 +163,13 @@ def _no_real_card_check(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_kernel_log(monkeypatch):
+    """A model that does not load asks this computer's kernel log on Linux: never in tests."""
+    from app.ai import model_set
+    monkeypatch.setattr(model_set, "kernel_refused_memory", lambda since: False)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_telemetry(monkeypatch):
     """Runs started from the panels record telemetry by default (nvidia-smi, psutil, a local
     LibreHardwareMonitor server). Tests must not depend on this computer, so no source is used

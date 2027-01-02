@@ -377,3 +377,40 @@ def test_a_click_in_the_empty_model_box_opens_the_list_of_models_on_this_pc(qapp
     assert opened == [1] and d.choice.itemText(0) == "Qwen3 8B · Q4_K_M · 5.0 GB"
     assert "down-arrow" in look.sheet() and look.Path(look.ARROW).exists()     # every list box shows its arrow
     d.close()
+
+
+KERNEL_REFUSED = ms.kernel_refused_memory           # the real one: conftest puts a stand-in in its place
+
+
+def test_a_load_the_kernel_refused_memory_is_not_enough_memory(tmp_path, monkeypatch):
+    """GEEKOM A5 on CachyOS, 2027-01-02: LM Studio said only SIGABRT, the kernel said why; the app then asked the
+    owner for a problem report although there is nothing to fix in it."""
+    from types import SimpleNamespace
+    from app.ui.automation_panel import failed_tests
+    for refused in (True, False):
+        monkeypatch.setattr(ms, "kernel_refused_memory", lambda since: refused)
+        w = _workload(tmp_path, FakeLms())
+        run = w._lms_run
+        w._lms_run = lambda argv, timeout: (1, "Error: llama-server exited, signal=SIGABRT") if "load" in argv else run(
+            argv, timeout)
+        result = w.run(RunContext(output_dir=str(tmp_path / "o"), timeout_seconds=60))
+        assert result.status == "failed" and result.error.startswith("not enough memory") is refused
+        assert bool(failed_tests([SimpleNamespace(workload_id="x", result=result)])) is not refused
+
+
+def test_the_kernel_log_is_read_from_the_start_of_the_load(monkeypatch):
+    from types import SimpleNamespace
+    asked = []
+
+    def run(argv, **kw):
+        asked.append(argv)
+        return SimpleNamespace(stdout="amdgpu 0000:05:00.0: [drm] *ERROR* Not enough memory for command submission!")
+    monkeypatch.setattr(ms.sys, "platform", "linux")
+    assert KERNEL_REFUSED(1000.9, run) and asked[0][-2:] == ["--since", "@1000"]
+    assert not KERNEL_REFUSED(1, lambda *a, **k: SimpleNamespace(stdout="usb 1-1: new device"))
+
+    def missing(*a, **k):
+        raise FileNotFoundError("journalctl")
+    assert not KERNEL_REFUSED(1, missing)
+    monkeypatch.setattr(ms.sys, "platform", "win32")
+    assert not KERNEL_REFUSED(1, run) and len(asked) == 1

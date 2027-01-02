@@ -958,4 +958,6 @@ class AutomationPanel(QGroupBox):
         if isinstance(summary, RunSummary) and self.on_failures is not None:
             failed = failed_tests(summary.records)
             if failed:
-                self.on_failures(f"Did not complete: {', '.join(failed)}.", self.last_session_id)
+                names = {wl.id: wl.display_name or wl.id for wl in self.workloads}
+                self.on_failures(f"Did not complete: {', '.join(names.get(i, i) for i in failed)}.",
+                                 self.last_session_id)
