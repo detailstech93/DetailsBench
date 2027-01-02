@@ -34,7 +34,7 @@ TIMEOUT = re.compile(r"^(?:timeout after|no score within) ([\d.]+) s\b.*", re.S)
 def _own_words(note) -> str:
     """The run's own error, without why it was an extra run, the cooling wait before it or a game's settings."""
     text = re.sub(r"^Extra run: .*?extra run \d+ of \d+; ", "", str(note or ""))
-    return re.split(r"; (?:Before it|Forced): ", text)[0]
+    return re.split(r"; (?:Before it|After it|Graphics card|Forced): ", text)[0]
 
 
 def reason(run: Mapping) -> str:

@@ -40,13 +40,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Callable, Dict, Iterable, List, Optional, Tuple
 
-from app.automation import awake
+from app.automation import awake, gpu_alive
 from app.automation.diagnostics import write_snapshot
 from app.automation.journal import INTERRUPTED_ERROR
 from app.frames import game_closed
 from app.library.failures import TOO_LONG
 from app.automation.workload import RunContext, Workload, WorkloadResult
 from app.stats import AVERAGE_WITHIN
+from app.trust import HUNG_BEFORE
 
 
 @dataclass
@@ -91,11 +92,21 @@ HANG_MARKS = ("GPU Hang", "GPU hang", "ring gfx", "GPU reset", "GPU Recovery Fai
               "hard recovery")
 GPU_NOT_RUN = "not run: the graphics card stopped answering in"
 GPU_FREE_TYPES = ("cpu", "storage")         # tests that do not draw or compute on the graphics card
+GPU_BACK = "After it: the graphics card works again"
+GPU_GONE = "After it: the graphics card did not come back, restart the PC"
+GPU_UNKNOWN = "After it: whether the graphics card works could not be checked, restart the PC"
+
+
+def needs_card(workload) -> bool:
+    """A stress test of the processor, the memory or the drive never touches the card (owner 2027-01-02, GEEKOM)."""
+    uses = getattr(workload, "uses_card", None)
+    return workload.benchmark_type not in GPU_FREE_TYPES if uses is None else uses
 
 
 def gpu_hung(result: WorkloadResult) -> bool:
     """The graphics card stopped answering (BC-250, 2026-12-15: ROCm's OpenCL in Geekbench gave "HW Exception by GPU
-    node-1 ... reason :GPU Hang" and the kernel could not bring the card back until a restart)."""
+    node-1 ... reason :GPU Hang" and the kernel could not bring the card back until a restart). Whether it came back
+    is asked after each hang (gpu_alive)."""
     texts = [str(result.error or "")]
     for path in (result.stderr_path, result.stdout_path):
         try:
@@ -191,7 +202,8 @@ class AutomationRunner:
                  on_step: Optional[Callable[[int, int, str], None]] = None,
                  screen_locked: Optional[Callable[[], Optional[bool]]] = None,
                  keep_awake: Optional[Callable] = None, cool: Optional[Callable] = None,
-                 ask_long: Optional[Callable[[str], bool]] = None, on_test_over: Optional[Callable] = None):
+                 ask_long: Optional[Callable[[str], bool]] = None, on_test_over: Optional[Callable] = None,
+                 card_works: Optional[Callable] = None):
         self.db = db
         self.on_test_over = on_test_over    # (name, its records, last=, session=): between two tests
         self._told: set = set()
@@ -214,7 +226,9 @@ class AutomationRunner:
         self.stamp = stamp                  # resumed plan: the same run folder
         self.skip_event = threading.Event()
         self.dropped: set = set()           # tests taken out of the line before they started (drop)
-        self.gpu_broken: Optional[str] = None   # the test in which the graphics card hung
+        self.card_works = card_works or gpu_alive.card_works
+        self.gpu_broken: Optional[str] = None   # the test in which the graphics card hung and did not come back
+        self.gpu_hung_in: Optional[str] = None  # the test in which it hung, and works again
         self.current_id: Optional[str] = None       # the test going on (or next, during a pause)
         self.skip_target: Optional[str] = None
         self.running_id: Optional[str] = None       # set while the plan runs (current_id stays after it)
@@ -385,6 +399,21 @@ class AutomationRunner:
             self.skip_target = None
             self.skip_event.clear()
         return len(rest)
+
+    def _after_hang(self, wl, result: WorkloadResult, position: int, total: int) -> None:
+        """The line goes on when the card came back; the hung test itself is not run again in it."""
+        self.on_step(position, total, f"{wl.display_name}: the graphics card hung. Checking if it works again")
+        ok, seen = self.card_works(self.stop_event)
+        said = GPU_BACK if ok else GPU_GONE if ok is False else GPU_UNKNOWN
+        if ok:
+            self.gpu_hung_in = wl.display_name
+        else:
+            self.gpu_broken = wl.display_name
+        if result.error:
+            result.error += f"; {said}"
+        else:
+            result.note = "; ".join(p for p in (result.note, said) if p)
+        self.on_progress(f"{wl.display_name}: the graphics card stopped answering (GPU hang). {said} ({seen})")
 
     def _store_skip(self, summary: "RunSummary", item, run_index: int, note: Optional[str] = None) -> str:
         result = WorkloadResult(status="skipped", error=note or self._skip_note(summary, item))
@@ -585,7 +614,7 @@ class AutomationRunner:
             self.current_id = self.running_id = item.workload.id
             self._live = (schedule, position, summary)
             either = _RunStop(self.stop_event, self.skip_event)
-            if self.gpu_broken and item.workload.benchmark_type not in GPU_FREE_TYPES:
+            if self.gpu_broken and needs_card(item.workload):
                 # every later test on the card would hang or fail too (BC-250: 4 more tests, 15 min each)
                 note = self._store_skip(summary, item, run_index,
                                         f"{GPU_NOT_RUN} {self.gpu_broken} "
@@ -663,6 +692,10 @@ class AutomationRunner:
             twice = closed and before is not None and game_closed.is_closed(before.error)
             if twice:
                 result.error += game_closed.TWICE
+            hung = not skipping and gpu_hung(result)
+            hung_before = self.gpu_hung_in if needs_card(wl) else None
+            if hung:
+                self._after_hang(wl, result, position, total)
             record = RunRecord(wl.id, run_index, is_warmup, result, None, run_dir)
             if result.status != "completed" and not skipping:
                 record.diagnostics = write_snapshot(
@@ -674,6 +707,7 @@ class AutomationRunner:
                 benchmark_version=wl.version(), is_test=wl.is_test, is_manual=False,
                 status=result.status, is_warmup=is_warmup, run_index=run_index,
                 note="; ".join(p for p in (why, result.error or result.note, result.error and result.ran_with,
+                                            hung_before and f"{HUNG_BEFORE}{hung_before}, and works again",
                                             cooled and f"Before it: {cooled}", self._sensor_note) if p) or None,
                 duration_seconds=result.duration_seconds)
             if result.status == "completed" and (result.metrics or telemetry_metrics):
@@ -698,11 +732,8 @@ class AutomationRunner:
                 self._drop_rest(schedule, position, item)
                 self.on_step(position + 1, len(schedule), f"{wl.display_name}: skipped")    # the count shrank
                 continue
-            if not skipping and gpu_hung(result):
-                self.gpu_broken = wl.display_name
+            if hung:
                 self._drop_rest(schedule, position, item, skip=False)
-                self.on_progress(f"{wl.display_name}: the graphics card stopped answering (GPU hang); "
-                                 "the tests that use it are not run")
                 continue
             if result.status == "skipped" and not skipping and result.error != awake.LOCKED_ERROR:
                 # it said why it cannot run here (Blender found no GPU): its other runs would say the same

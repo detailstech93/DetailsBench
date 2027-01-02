@@ -539,8 +539,8 @@ class GeekbenchWorkload(Workload):
                 opencl.remember_hang()          # this card never gets ROCm's OpenCL again here
             elif self._plan and self._plan.driver == "rusticl":
                 opencl.remember_test_hang(self.id, "Mesa Rusticl")     # this test is not run on this card again
-            return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang); "
-                                  "restart the PC before testing the card again", **common)
+            return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang)",
+                                  **common)
         step = STEP_ERROR.search(hang)
         if step:
             at = RUNNING.findall(text)

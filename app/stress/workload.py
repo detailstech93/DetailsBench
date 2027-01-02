@@ -97,6 +97,7 @@ class StressWorkload(Workload):
                  drive_factory=None):
         self.mode = mode
         self.id, self.display_name = MODES[mode]
+        self.uses_card = mode in ("gpu", "both", "system")
         self.minutes = minutes or stress_minutes
         self.cpu_factory = cpu_factory
         self.gpu_factory = gpu_factory

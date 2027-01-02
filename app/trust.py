@@ -169,6 +169,7 @@ def uneven(cv, runs: int, average: bool) -> str:
 
 # owner 2026-12-29: the verdict is two or three words, the details stand under "Why this result". The full reasons stay
 # what is stored and compared; they are only shown short, so an older library result reads the same as a new one
+HUNG_BEFORE = "Graphics card: it hung earlier in this line, in "
 SHORT = [(re.compile(pattern), words) for pattern, words in (
     (r"(?:(.+): )?average known only to (±[\d.]+%)", r"\1: Uneven runs \2"),
     (r"(?:(.+): )?runs differ ([\d.]+%(?: or more)?)", r"\1: Uneven runs \2"),
@@ -199,6 +200,10 @@ SHORT = [(re.compile(pattern), words) for pattern, words in (
     (r"ran emulated", "Emulated"),
     (r"MTP on \(not the steady speed\)", "MTP on"),
     (r"no measured run completed", "No run finished"),
+    (r"not run: the graphics card stopped answering.*", "Graphics card hung before it"),
+    (r"not run: .*found no (?:NVIDIA )?GPU.*", "No GPU it can use"),
+    (r"not run: .*", "Not run"),
+    (r"the graphics card hung earlier in this line", "Graphics card hung before it"),
     (r"not enough graphics memory for these settings", "Not enough graphics memory"),
     (r"the warm-up failed: .*", "Warm-up failed"),
     (r"Skipped by the user.*", "Skipped"),
@@ -341,6 +346,8 @@ def verdict(export: Mapping, name: str) -> dict:
             why = f"{cannot} for these settings"
         elif warm and all(str(r.get("note") or "").startswith(NOT_RUN) for r in measured):  # no run below says why
             why = "the warm-up failed: " + failure_reason(warm[-1].get("note") or warm[-1].get("status")).split("; ")[0]
+        elif runs and not skipped_note(runs) and all(r.get("status") == "skipped" for r in runs):
+            why = "not run: " + failure_reason(runs[-1].get("note")).removeprefix("not run: ")
         return {"level": NONE, "text": f"No result: {why}", "reasons": [why]}
     if kind == "stress":                    # judged by its own work: stable / speed not steady / NOT stable
         from app.stress.workload import STABLE, run_state
@@ -353,6 +360,8 @@ def verdict(export: Mapping, name: str) -> dict:
     limit = frame_limit(done) if kind == "game" else None
     if limit:
         reasons.append(f"a frame limit held it at {limit:.0f} FPS")
+    if any(HUNG_BEFORE in str(r.get("note") or "") for r in done):      # not measured yet if it changes the score
+        reasons.append("the graphics card hung earlier in this line")
     if kind == "gpu":
         reasons += [x["text"] for x in too_big(done)]
     cv = (((export.get("summaries") or {}).get(name) or {}).get("stats") or {}).get("cv_percent")

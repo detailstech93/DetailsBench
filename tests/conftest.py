@@ -156,6 +156,13 @@ def _not_elevated(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_real_card_check(monkeypatch):
+    """After a hang the runner lets this computer's graphics card draw and compute: never in tests."""
+    from app.automation import gpu_alive
+    monkeypatch.setattr(gpu_alive, "card_works", lambda *a, **k: (False, "not checked in tests"))
+
+
+@pytest.fixture(autouse=True)
 def _no_real_telemetry(monkeypatch):
     """Runs started from the panels record telemetry by default (nvidia-smi, psutil, a local
     LibreHardwareMonitor server). Tests must not depend on this computer, so no source is used

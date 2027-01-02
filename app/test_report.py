@@ -999,6 +999,13 @@ def _all_readings(t: _Test) -> str:
             '<th class="n">Average</th><th class="n">Highest</th></tr>' + "".join(body) + "</table></div></details>")
 
 
+def _not_run(r: Mapping) -> str:
+    """Skipped by the user, or not run and why (GEEKOM, 2027-01-02: Blender GPU said only "skipped")."""
+    from app.report_set import skipped_note
+    why = str(r.get("note") or "").removeprefix("not run: ")
+    return f"not run: {why}" if why and not skipped_note([r]) else "skipped"
+
+
 def _experts(t: _Test) -> str:
     from app.report import failure_reason
     rows = []
@@ -1008,7 +1015,7 @@ def _experts(t: _Test) -> str:
             label += ' <span class="sub">(not counted)</span>'
         ok = r.get("status") == "completed" and _num(r.get("score"))
         result = esc(number(r.get("score"), t.unit)) if ok else esc(
-            "skipped" if r.get("status") == "skipped" else "failed: " + failure_reason(r.get("note") or r.get("status")))
+            _not_run(r) if r.get("status") == "skipped" else "failed: " + failure_reason(r.get("note") or r.get("status")))
         took = r.get("duration_seconds")
         rows.append(f'<tr><td>{label}</td><td class="n">{result}</td><td class="n">{_started(r)}</td>'
                     f'<td class="n">{esc(number(took, "s")) if _num(took) else "-"}</td></tr>')
