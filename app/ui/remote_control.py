@@ -140,7 +140,9 @@ def remote_listing(entries: List[TestEntry], platform: str = sys.platform,
         if e.waits_for_typed_score() or (e.source != "workload" and not steam_auto):
             continue                            # run by hand at the PC: not shown on the phone (owner, 2026-10-21)
         ref, why, warning = e.ref, "", ""
-        if e.refused:
+        if e.hung and e.refused:
+            why = f"{e.refused}. Try it again at the PC."
+        elif e.refused:
             why = f"Not supported on this PC: {e.refused}"
         elif not e.can_run():
             why = f"Not ready on the PC: {e.state_reason or e.state}"[:160]

@@ -747,8 +747,9 @@ class AutomationPanel(QGroupBox):
                 and not self.worker.stop_event.is_set())
 
     def typed_runs(self) -> bool:
-        """A test whose score is typed runs: it is alone from its start to its score (owner 2026-12-25)."""
-        return self.is_running() and any(getattr(wl, "typed_score", False) is True
+        """A test whose score is typed runs: it is alone from its start to its score (owner 2026-12-25). So is one
+        tried again after it hung the graphics card (owner 2027-01-02)."""
+        return self.is_running() and any(getattr(wl, "typed_score", False) is True or getattr(wl, "hung_before", False) is True
                                          for wl in getattr(self, "plan_workloads", []))
 
     def queue_workloads(self, workloads) -> Tuple[List[str], Dict[str, str]]:

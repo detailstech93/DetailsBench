@@ -56,6 +56,33 @@ def test_the_card_did_not_come_back_only_its_tests_are_not_run(db, tmp_path, ans
     assert said in runs["gb_opencl"]["note"] and "restart the PC" in runs["glmark2"]["note"]
 
 
+def test_a_test_that_hung_the_card_stays_out_until_it_finished_all_its_runs(tmp_path):
+    """Owner 2027-01-02: out of runs of several tests, never blocked for good."""
+    from app.library.failures import hung_here
+    database = Database(str(tmp_path / "t.db"))
+
+    def session(*runs, mesa=None, version="7 (Rusticl)"):
+        sid = database.create_session("s")
+        if mesa:
+            database.save_session_manifest(sid, {"conditions": {"mesa": mesa}})
+        for n, (score, status, note) in enumerate(runs):
+            database.create_result(sid, "gb", "gpu", score, unit="points", passed=score is not None, status=status,
+                                   note=note, run_index=n + 1)
+    good, hang = (5.0, "completed", None), (None, "failed", "the graphics card hung (its driver reported a GPU hang)")
+    assert hung_here(database) == {} == hung_here(None)
+    session((None, "failed", "the graphics card hung with ROCm's OpenCL (its driver reported a GPU hang)"))
+    assert hung_here(database) == {}                    # the next run uses Mesa's by itself
+    session(good, hang, mesa="26.3.3")
+    assert hung_here(database)["gb"]["driver"] == "Mesa 26.3.3" and len(hung_here(database)["gb"]["on"]) == 10
+    session(good, (None, "cancelled", "stopped"))
+    session(good, (None, "failed", "exit code 1; After it: the graphics card works again"), mesa="26.4.0")
+    assert hung_here(database)["gb"]["driver"] == "Mesa 26.4.0"         # the last hang counts
+    session((None, "skipped", "not installed"))
+    assert "gb" in hung_here(database)
+    session(good, good)
+    assert hung_here(database) == {}
+
+
 def test_which_stress_tests_use_the_card():
     assert {m for m in MODES if needs_card(StressWorkload(m))} == {"gpu", "both", "system"}
 

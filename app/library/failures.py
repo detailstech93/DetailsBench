@@ -17,6 +17,9 @@ NOT_SUPPORTED = ("found no GPU it can render on", "found no NVIDIA GPU", "graphi
                  "suitable memory type", "graphics driver has no OpenCL of its own", "GPU workloads failed in the driver",
                  "does not list the card through Microsoft's Vulkan", "No local sizes available",
                  "gives no 3D Graphics Mark on Windows ARM", "PerformanceTest 12 found no NPU")
+# the run's own error, or what the check of the card after it said (app/automation/runner.py GPU_BACK...)
+HUNG = ("the graphics card hung", "After it: the graphics card", "After it: whether the graphics card")
+HUNG_ROCM = "the graphics card hung with ROCm's OpenCL"
 OPEN_WINDOW = "is already open: close it"       # PassMark 12: its own window stood open
 NOT_THE_DEVICE = ("the app ended during this run", "workload raised:", "the screen was locked", "not answered", "declined",
                   OPEN_WINDOW,
@@ -94,6 +97,32 @@ def not_supported(db) -> Dict[str, str]:
         return {name: f"{reason({'note': note})} (tried on {str(when)[:10]})" for name, note, when in cur.fetchall()}
     except Exception:                       # no database (or an older one): nothing is said
         return {}
+
+
+def hung_here(db) -> Dict[str, dict]:
+    """{test id: {"on": date, "driver": the graphics driver then}} of the tests that hung this PC's graphics card. Each
+    stays out of runs of several tests until a later session finished all its runs (owner 2027-01-02: a hang comes and
+    goes, so one good run is not enough). A hang with ROCm's OpenCL is not among them: the next run uses Mesa's."""
+    try:
+        cur = db._get_connection().cursor()
+        cur.execute("SELECT benchmark_name, MAX(session_id), MAX(timestamp) FROM results r WHERE COALESCE(is_test, 0) = 0 "
+                    "AND (" + " OR ".join(["note LIKE ?"] * len(HUNG)) + ") AND note NOT LIKE ? AND NOT EXISTS ("
+                    "SELECT 1 FROM results n WHERE n.benchmark_name = r.benchmark_name AND n.session_id > r.session_id "
+                    "GROUP BY n.session_id HAVING SUM(n.score IS NOT NULL AND n.passed = 1) > 0 "
+                    "AND SUM(n.status IS NOT 'completed') = 0) GROUP BY benchmark_name",
+                    [*(f"%{x}%" for x in HUNG), f"%{HUNG_ROCM}%"])
+        rows = list(cur.fetchall())
+    except Exception:                       # no database (or an older one): nothing is said
+        return {}
+    from app.test_report import drivers_of
+    out = {}
+    for name, sid, when in rows:
+        try:
+            driver = drivers_of(db.get_session_manifest(sid) or {})
+        except Exception:                   # an older session: its driver is not known
+            driver = ""
+        out[name] = {"on": str(when)[:10], "driver": driver}
+    return out
 
 
 def left_out(runs: List[Mapping]) -> List[str]:

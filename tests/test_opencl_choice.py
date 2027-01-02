@@ -150,17 +150,6 @@ def test_stop_in_box_never_matches_its_own_shell():
     assert seen == [["db", "enter", "box", "--", "pkill", "-f", "[g]eekbench"]]
 
 
-def test_a_test_that_hung_the_card_on_rusticl_is_not_run_there_again(tmp_path):
-    """BC-250, Rusticl, 2026-12-15: Geekbench 7's Path Tracer made the card page fault and reset."""
-    from app.paths import load_settings
-    opencl.remember_test_hang("geekbench7_gpu_opencl", "Mesa Rusticl", tmp_path, ["gfx1013"], today="2026-12-15")
-    settings = load_settings(tmp_path)[0]
-    why = opencl.test_hung("geekbench7_gpu_opencl", settings, ["gfx1013"])
-    assert "hung this graphics card (gfx1013) here on 2026-12-15, Mesa Rusticl" in why
-    assert opencl.test_hung("geekbench7_gpu_opencl", settings, ["gfx1100"]) is None
-    assert opencl.test_hung("geekbench6_gpu_opencl", settings, ["gfx1013"]) is None
-
-
 def test_a_newer_card_gets_rocm_only_from_the_version_whose_list_has_it():
     """Ubuntu 26.04 installs ROCm 7.1.0; AMD lists gfx1151 from 7.2.1 and gfx1103 from 10.2 (2026-12-27)."""
     assert opencl.decide({}, ["gfx1103"], lambda: (7, 1, 0)) == (

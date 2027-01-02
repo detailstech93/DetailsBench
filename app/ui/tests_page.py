@@ -22,6 +22,8 @@ COLUMNS = ["Test", "Installed", "How it runs", "Verified", "Time", ""]
 MODE_TEXT = {AUTOMATIC: "Automatic", ASSISTED: "Assisted (you start it)", "manual": "Manual (you type the score)"}
 STATE_TEXT = {INSTALLED: "✔ installed", MISSING: "⬇ not installed", "unusable": "⚠ cannot run"}
 NOT_SUPPORTED = "⚠ not supported here"
+HUNG = "⚠ hung the graphics card"
+HUNG_TIP = "Left out of runs of several tests until it finishes all its runs. Try again runs it alone."
 TRY_AGAIN = "Not run any more. Try again after a new graphics driver."
 STATE_COLOR = {INSTALLED: "#15803d", MISSING: "#757575", "unusable": "#B26A00"}
 EMULATED_COLOR = "#8E24AA"      # the name of a test that runs emulated (owner, 2026-10-23)
@@ -204,7 +206,7 @@ def state_text(entry: TestEntry) -> str:
     if not entry.compatible:
         return "✖ " + (entry.compatibility_reason or "not for this PC")
     if entry.refused:
-        return NOT_SUPPORTED
+        return HUNG if entry.hung else NOT_SUPPORTED
     lacks = getattr(entry.ref, "lacks", None) if entry.state == "unusable" else None
     return f"⚠ {lacks}" if lacks else STATE_TEXT.get(entry.state, entry.state)
 
@@ -562,6 +564,8 @@ class TestsPage(QWidget):
         self.can_queue: Callable[..., bool] = lambda entry=None: False
         self.last_result: Callable[..., Optional[tuple]] = lambda test_id, *a: None   # the window: last_result()
         self.does_not_run: Callable[..., Optional[tuple]] = lambda app_id, wanted: None      # and does_not_run()
+        self.hung_here: Callable[[], Dict[str, dict]] = dict       # the window: library/failures.py hung_here()
+        self.driver_now: Callable[[], str] = str                   # the window: today's graphics driver
         self.not_supported: Callable[[], Dict[str, str]] = dict     # the window: library/failures.py not_supported()
         self.can_add: Callable[[], bool] = lambda: False        # the window: a run that takes queued tests
         self.waiting: Callable[[], Dict[str, str]] = dict        # the window: tests in line after it (their dots)
@@ -667,7 +671,7 @@ class TestsPage(QWidget):
                 if e.emulated:
                     item.setForeground(0, _brush(EMULATED_COLOR))
                     item.setToolTip(0, EMULATED_TIP + (f"\n{e.state_reason}" if e.state_reason else ""))
-                item.setToolTip(1, f"{e.refused}\n{TRY_AGAIN}" if e.refused else
+                item.setToolTip(1, f"{e.refused}\n{HUNG_TIP if e.hung else TRY_AGAIN}" if e.refused else
                                 e.compatibility_reason or e.state_reason or "")
                 item.setForeground(1, self.palette().text() if not e.compatible else
                                    _brush(STATE_COLOR.get("unusable" if e.refused else e.state, "#757575")))
@@ -696,17 +700,37 @@ class TestsPage(QWidget):
     def mark_refused(self) -> bool:
         """A test this PC tried and its graphics cannot run stays listed, says so and is not run any more (owner
         2026-12-26). True when that changed for one."""
-        why, changed = self.not_supported(), False
+        why, hung, changed = self.not_supported(), self.hung_here(), False
         for e in self.entries:
             found = why.get(e.id, "") if e.state == INSTALLED else ""
+            e.hung = hung.get(e.id, {}) if e.source == "workload" and e.group != "game" else {}
+            if e.hung or getattr(e.ref, "hung_before", False):
+                e.ref.hung_before = bool(e.hung)        # tried again, it runs alone (automation_panel typed_runs)
+            if e.hung and e.state == INSTALLED:
+                found = (f"It hung the graphics card here on {e.hung['on']}"
+                         + (f" ({e.hung['driver']})" if e.hung.get("driver") else ""))
             changed, e.refused = changed or found != e.refused, found
         return changed
 
     def try_again(self, e: TestEntry) -> None:
         """Only the user starts it again: a new graphics driver can change it, and Linux does not say it did."""
-        if not self.blocked():
-            e.refused = ""                          # until the run is over: its result says it again, or not
-            self.request_run([e])
+        if self.blocked() or e.hung and not self.hang_accepted(e):
+            return
+        e.refused = ""                          # until the run is over: its result says it again, or not
+        self.request_run([e])
+        if not self.busy and self.mark_refused():       # cancelled in the run's dialog: as it was
+            self.fill()
+
+    def hang_accepted(self, e: TestEntry) -> bool:
+        """Owner 2027-01-02: whoever tries such a test again knows what can happen, and whether the driver is new."""
+        from app.ui.long_question import ask_buttons
+        then, now = e.hung.get("driver"), self.driver_now()
+        driver = ("" if not then or not now else
+                  "The graphics driver is the same as then." if then == now else f"The graphics driver is another one now: {now}.")
+        return ask_buttons(self, "Try again", "\n\n".join(x for x in (
+            f"WARNING: {e.name}", f"{e.refused}.", driver,
+            "It may hang again: the screen can go black and the PC may need a restart. Save your work first."
+            "\nIt runs alone: no other test can wait behind it.") if x), [("Try again", True), ("Cancel", None)], default=1) is True
 
     def _clear_cards(self):
         while self.cards_grid.count():

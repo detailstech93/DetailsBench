@@ -777,8 +777,12 @@ def driver_text(t) -> str:
     # the load read is the first card's: a graphics test on the second one (Intel beside NVIDIA) leaves it idle
     if not hasattr(t, "done") or t.kind in NO_GPU_KINDS + ("idle",) or t.kind not in ("gpu", "game") and t.idle("gpu"):
         return ""
+    return drivers_of(t.export.get("manifest") or {}) or "not recorded"
+
+
+def drivers_of(manifest: Mapping) -> str:
+    """The graphics drivers a session's manifest recorded; "" when none."""
     from app.history import REMOTE_ADAPTER
-    manifest = t.export.get("manifest") or {}
     hw = (manifest.get("environment") or {}).get("hardware") or {}
     kernel, mesa = (hw.get("os") or {}).get("kernel"), (manifest.get("conditions") or {}).get("mesa")
     cards = [g for g in hw.get("gpus") or [] if isinstance(g, Mapping) and g.get("name") and g["name"] != REMOTE_ADAPTER]
@@ -786,7 +790,7 @@ def driver_text(t) -> str:
     for g in cards:
         driver = g.get("driver") or (g.get("driver_name") and g["driver_name"] + (f" (kernel {kernel})" if kernel else ""))
         found.append(" ".join(x for x in (g["name"] if len(cards) > 1 else "", str(driver or "not recorded")) if x))
-    return " · ".join(found + ([f"Mesa {mesa}"] if mesa else [])) or "not recorded"
+    return " · ".join(found + ([f"Mesa {mesa}"] if mesa else []))
 
 
 def _pc(t: _Test, tests: Optional[list] = None) -> str:

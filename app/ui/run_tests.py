@@ -1417,8 +1417,8 @@ def queue_tests(window, entries: List[TestEntry], licenses=check_licenses, ask=a
         QMessageBox.information(window, "Queue next", "No run is going on; start them with Run.")
         return []
     if panel.typed_runs():
-        QMessageBox.information(window, "Queue next", "You type the score of the test that runs, so it runs alone. "
-                                                      "Start the next one after it.")
+        QMessageBox.information(window, "Queue next", "The test that runs is one that runs alone. Start the next one "
+                                                      "after it.")
         return []
     entries = [e for e in licenses(window, entries) if e.can_run()]
     joining = ([e for e in entries if e.source == "workload" and not e.waits_for_typed_score()]

@@ -8,7 +8,7 @@ Sources (all already loaded elsewhere; nothing is run or downloaded here):
 Pure functions: callers pass the loaded objects and the environment profile dict in.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Tuple
 
 from data.game_start_keys import GAME_MENU_STEPS
@@ -55,6 +55,8 @@ class TestEntry:
     ref: object = None          # the workload, BenchmarkInfo or game dict it came from
     emulated: bool = False      # its program is another processor's build, run emulated (app/emulation.py)
     refused: str = ""           # why this PC's graphics cannot run it, as a run here showed (library/failures.py)
+
+    hung: dict = field(default_factory=dict)    # it hung the graphics card here: when, and the driver then
 
     def can_run(self) -> bool:
         return self.compatible and self.state == INSTALLED and not self.refused

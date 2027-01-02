@@ -376,7 +376,7 @@ class GeekbenchWorkload(Workload):
         self._started: Optional[float] = None
         self._opencl_linux = self.options[1:] == ["OpenCL"] and sys.platform.startswith("linux")
         self._opencl_present = opencl_driver_present
-        self._opencl_plan, self._plan, self._test_hung = opencl.plan, None, opencl.test_hung
+        self._opencl_plan, self._plan = opencl.plan, None
         self._env = opencl_env() if self._opencl_linux else None
 
     @property
@@ -411,10 +411,6 @@ class GeekbenchWorkload(Workload):
                 return False, self._opencl_plan().blocked or "it needs an OpenCL driver, which is not installed"
             return False, f"it needs an OpenCL driver, which is not installed: the Install button installs {package}"
         if self._opencl_linux:
-            from app.paths import get_data_dir, load_settings
-            why = self._test_hung(self.id, load_settings(get_data_dir())[0], opencl.amd_targets())
-            if why:
-                return False, why
             self._plan = self._opencl_plan()
             if self._plan.blocked:
                 return False, self._plan.blocked
@@ -535,11 +531,12 @@ class GeekbenchWorkload(Workload):
         text = out.read_text(encoding="utf-8", errors="replace")
         hang = err.read_text(encoding="utf-8", errors="replace") if err.is_file() else ""
         if any(mark in hang for mark in CARD_HANG):
-            if self._plan and self._plan.driver == "rocm":
+            rocm = bool(self._plan and self._plan.driver == "rocm")
+            if rocm:
                 opencl.remember_hang()          # this card never gets ROCm's OpenCL again here
-            elif self._plan and self._plan.driver == "rusticl":
-                opencl.remember_test_hang(self.id, "Mesa Rusticl")     # this test is not run on this card again
-            return WorkloadResult(status="failed", error="the graphics card hung (its driver reported a GPU hang)",
+            # the test stays out of runs of several tests from now on (library/failures.py hung_here)
+            on = " with ROCm's OpenCL" if rocm else ""
+            return WorkloadResult(status="failed", error=f"the graphics card hung{on} (its driver reported a GPU hang)",
                                   **common)
         step = STEP_ERROR.search(hang)
         if step:

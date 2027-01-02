@@ -785,10 +785,19 @@ class MainWindow(QMainWindow):
         except Exception:
             logger.exception("Could not build the test list")
             entries = []
-        from app.library.failures import not_supported
+        from app.library.failures import hung_here, not_supported
+        self.tests_page.hung_here = lambda: hung_here(self.db)
+        self.tests_page.driver_now = self.graphics_driver_now
         self.tests_page.not_supported = lambda: not_supported(self.db)
         self.tests_page.set_entries(entries)
         self.refresh_game_box(entries)
+
+    def graphics_driver_now(self) -> str:
+        """As a session's manifest would record it now (failures.hung_here compares them)."""
+        from app.environment.conditions import mesa_version
+        from app.test_report import drivers_of
+        env = self.environment_profile.to_dict() if self.environment_profile else {}
+        return drivers_of({"environment": env, "conditions": {"mesa": mesa_version()}})
 
     def refresh_game_box(self, entries: list):
         """The game settings on the Games screen (owner, plan 4.3), for the installed games; built again only when

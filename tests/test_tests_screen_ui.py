@@ -1817,6 +1817,39 @@ def test_a_test_proven_not_to_run_here_stays_listed_and_says_so(qapp):
     QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
 
 
+def test_a_test_that_hung_the_card_is_tried_again_alone_by_its_user(qapp, monkeypatch):
+    """Owner 2027-01-02: it cannot break a run of several tests, and who tries it again is warned."""
+    from types import SimpleNamespace as NS
+    import app.ui.long_question as lq
+    from app.ui.automation_panel import AutomationPanel
+    from app.ui.remote_control import remote_listing
+    hung = {"gb": {"on": "2027-01-02", "driver": "Mesa 26.3.3"}, "game": {"on": "2027-01-02", "driver": ""}}
+    asked, runs, answer = [], [], [None]
+    monkeypatch.setattr(lq, "ask_buttons", lambda parent, title, text, buttons, default=0: asked.append(text) or answer[0])
+    page, ref = TestsPage(), NS(id="gb")
+    page.hung_here, page.driver_now = lambda: hung, lambda: "Mesa 26.4.0"
+    page.set_entries([entry("gb", ref=ref), entry("b"), entry("game", group="game")])
+    row = page.items["gb"]
+    assert row.text(1) == "⚠ hung the graphics card" and "2027-01-02 (Mesa 26.3.3)" in row.toolTip(1)
+    assert not row.flags() & Qt.ItemIsUserCheckable and [e.id for e in page.entries if e.can_run()] == ["b", "game"]
+    said = {e.id: w for e, w, _ in remote_listing(page.entries, "linux")}
+    assert said["gb"].endswith("Try it again at the PC.") and "Not supported" not in said["gb"]
+    page.run_requested.connect(lambda es: runs.append([(e.id, e.can_run()) for e in es]))
+    page.tree.itemWidget(row, 5).click()
+    assert runs == [] and "another one now: Mesa 26.4.0" in asked[0] and "Save your work first" in asked[0]
+    answer[0], page.driver_now = True, lambda: "Mesa 26.3.3"
+    page.tree.itemWidget(page.items["gb"], 5).click()
+    assert runs == [[("gb", True)]] and "same as then" in asked[1]
+    assert not page.entry("gb").can_run()               # the run's dialog was cancelled: still out of the others' runs
+    panel = NS(is_running=lambda: True, plan_workloads=[ref])
+    assert AutomationPanel.typed_runs(panel)            # nothing waits behind it
+    hung.clear()
+    page.set_busy(False)
+    assert page.entry("gb").can_run() and page.items["gb"].text(1) == "✔ installed" and not AutomationPanel.typed_runs(panel)
+    page.deleteLater()
+    QApplication.sendPostedEvents(None, QEvent.DeferredDelete)
+
+
 def _first_game_waits(qapp, tmp_path, monkeypatch, name, telemetry):
     """A line of two games whose first one waits for a tool; (window, its frame panel, the waiting answers)."""
     from app.frames.provision import Found
