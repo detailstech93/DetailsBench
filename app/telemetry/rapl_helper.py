@@ -33,7 +33,10 @@ import threading
 from typing import Optional
 
 PYTHON = "/usr/bin/python3"
-CODE = r'''
+# The password window shows this command's first 38 and last 37 characters (polkit's pkexec.c, cmdline_short): they
+# are words, not code (owner, 2027-01-02, CachyOS: "python3 -I -c import hashlib ... flush=True) [] {}").
+READS, INSTALLS = "reads the CPU power, changes nothing.", "installs only the tests' own programs"
+CODE = r'''# DetailsBench
 import hashlib, json, os, re, shutil, stat, subprocess, sys, tempfile
 ok = re.compile(r"^/sys/class/powercap/intel-rapl:\d+(:\d+)?/(name|energy_uj|max_energy_range_uj|constraint_0_power_limit_uw)$")
 allow = set(json.loads(sys.argv[1])) if len(sys.argv) > 1 else set()
@@ -146,7 +149,8 @@ class RaplHelper:
         if not os.path.exists(PYTHON):
             return f"{PYTHON} is not there"
         try:
-            self.proc = self.popen([*prefix, PYTHON, "-I", "-c", CODE, json.dumps(self.allow), json.dumps(self.files)],
+            self.proc = self.popen([*prefix, PYTHON, "-I", "-c", CODE, json.dumps(self.allow), json.dumps(self.files),
+                                    INSTALLS if self.allow or self.files else READS],
                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                    stderr=subprocess.DEVNULL, text=True, bufsize=1)
             first = self.proc.stdout.readline()     # waits for the password window

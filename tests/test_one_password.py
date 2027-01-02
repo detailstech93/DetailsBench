@@ -154,7 +154,7 @@ def test_sudo_where_there_is_no_pkexec_also_asks_once(monkeypatch):
         seen.append(argv)
         return SimpleNamespace(stdout=SimpleNamespace(readline=lambda: '{"ready": true}\n'))
     assert rapl_helper.RaplHelper(popen, lambda n: None, allow=["x"], files={"/a": "b"}).start() is None
-    assert seen[0][:4] == ["env", "sudo", "-A", rapl_helper.PYTHON] and json.loads(seen[0][-1]) == {"/a": "b"}
+    assert seen[0][:4] == ["env", "sudo", "-A", rapl_helper.PYTHON] and json.loads(seen[0][-2]) == {"/a": "b"}
 
 
 def test_every_package_of_the_line_is_one_the_helper_may_install():
@@ -401,3 +401,19 @@ def test_this_pc_offers_read_power_only_where_root_alone_reads_it(qapp, monkeypa
     page.stop_live()
     page.tick()
     assert page.power_btn.isHidden()                        # nothing a password would open
+
+
+def test_the_password_window_shows_words_not_code(monkeypatch):
+    """Owner, 2027-01-02 (CachyOS, KDE): the window said "python3 -I -c import hashlib ... flush=True) [] {}".
+    polkit shows a command's first 38 and last 37 characters (pkexec.c, cmdline_short)."""
+    from app.telemetry import rapl_helper as rh
+    monkeypatch.setattr(rh.os.path, "exists", lambda p: True)
+    for allow, words in (((), rh.READS), (("fio",), rh.INSTALLS)):
+        seen = []
+
+        def popen(argv, **kw):
+            seen.extend(argv)
+            raise OSError("not run here")
+        rh.RaplHelper(popen=popen, which=lambda n: "/usr/bin/" + n, allow=allow).start()
+        line = " ".join(seen[1:])
+        assert line[:38] == "/usr/bin/python3 -I -c # DetailsBench\n" and line[-37:] == words
