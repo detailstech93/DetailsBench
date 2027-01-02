@@ -92,6 +92,9 @@ def main():
         qt_app = QApplication.instance()
         if qt_app is None:
             qt_app = QApplication(sys.argv)
+        import locale
+        # on Linux Qt takes the system's language: the reports said "2 ian 2027" (GEEKOM on CachyOS, 2027-01-02)
+        locale.setlocale(locale.LC_TIME, "C")
             
         from app.ui import theme
         theme.apply(theme.saved())          # Light / Dark / System, as last chosen
