@@ -119,6 +119,17 @@ def test_a_model_that_does_not_fit_stores_no_score_and_is_unloaded(tmp_path):
     assert w.run(RunContext(output_dir=tmp_path / "b")).status == "skipped"
 
 
+def test_a_load_that_crashed_is_said_without_terminal_codes(tmp_path):
+    """GEEKOM on CachyOS, 2027-01-02: the report showed "[K[?25hError: Engine protocol runtime ...". """
+    said = "\x1b[K\x1b[?25hError: Engine protocol runtime llama-server for X exited before becoming healthy."
+    w = _workload(tmp_path, FakeLms())
+    run = w._lms_run
+    w._lms_run = lambda argv, timeout: (1, said) if "load" in argv else run(argv, timeout)
+    result = w.run(RunContext(output_dir=str(tmp_path / "o"), timeout_seconds=60))
+    assert result.status == "failed" and "context 4096: Error: Engine protocol runtime" in result.error
+    assert "\x1b" not in result.error and "[K" not in result.error
+
+
 def test_the_other_tests_have_their_own_report_sections():
     from app.report import _free_llama_section, _sevenzip_section, _storage_section
     runs = [{"benchmark_name": n, "status": "completed", "is_warmup": False, "unit": u, "note": note}

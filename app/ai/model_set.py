@@ -454,7 +454,7 @@ class FixedModelWorkload(llama_benchy.LlamaBenchyWorkload):
         (folder / "lms_load.txt").write_text(subprocess.list2cmdline(load) + "\n\n" + text, encoding="utf-8")
         try:
             if code != 0:
-                last = text.splitlines()[-1] if text else f"exit code {code}"
+                last = lms_error(text) or f"exit code {code}"
                 if "failed to allocate" in text or "out of memory" in text.lower():
                     # NucBox K10 (Intel UHD), 2026-11-14: Gemma 4 12B, "failed to allocate compute pp buffers"
                     return WorkloadResult(status="failed", error=(
