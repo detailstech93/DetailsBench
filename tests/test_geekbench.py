@@ -610,6 +610,21 @@ def test_a_score_with_failed_gpu_workloads_is_no_result(tmp_path, monkeypatch):
     assert r.status == "invalid" and r.score is None and r.error.startswith("3 of Geekbench's GPU workloads failed")
 
 
+def test_a_score_with_a_workload_the_card_got_wrong_is_no_result(tmp_path, monkeypatch):
+    """GEEKOM A5, 2027-01-02: Geekbench ends well and prints a score in which that workload counts as 0."""
+    wl, _ = _workload("geekbench7_gpu_opencl", GPU_OUT, monkeypatch)
+    real = gb.run_process
+
+    def with_errors(command, out, err, *a, **kw):
+        outcome = real(command, out, err, *a, **kw)
+        err.write_text("[0102/000000:ERROR:orb_gpu_workload.cpp(182)] GPU:9, CPU:5: difference is > 10%\n"
+                       "[0102/000000:ERROR:gpu_workload.cpp(190)] workload 503 failed validation\n", encoding="utf-8")
+        return outcome
+    monkeypatch.setattr(gb, "run_process", with_errors)
+    r = wl.run(RunContext(output_dir=tmp_path, stop_event=threading.Event()))
+    assert r.status == "invalid" and r.score is None and "wrong in 1 of Geekbench's GPU workloads" in r.error
+
+
 def _step_error(code):
     return ("[1223/231546:ERROR:gpu_workload.cpp(195)] clEnqueueNDRangeKernel(queue, kernel_, dimensions_, nullptr, "
             f"(const size_t*)global_size.data(), 0, nullptr, &event) returned {code}\n")

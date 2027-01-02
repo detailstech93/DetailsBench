@@ -64,6 +64,9 @@ GPU = re.compile(r"^\s*GPU Score\s+(\d+)\s*$", re.M)
 # the context is lost. This context is guilty of a hard recovery." (the kernel reset the card)
 CARD_HANG = ("GPU Hang", "GPU hang", "context is lost", "hard recovery")
 WORKLOAD_ERROR = re.compile(r"ERROR:workload_driver\.cpp\(\d+\)\] (.+)")      # a GPU workload that did not run
+# GEEKOM A5, Mesa Rusticl (2027-01-02): Feature Matching ended with a wrong result; Geekbench's page shows 0 for it and
+# the GPU Score, a mean of all workloads, was less than half of what the others gave
+WRONG_RESULT = re.compile(r"ERROR:gpu_workload\.cpp\(\d+\)\] workload (\d+) failed validation")
 # Raspberry Pi 5, Mesa Rusticl (2026-12-23): Face Tracking wrote this 34 s after the start in 4 of 4 runs, then Geekbench
 # 7 stood still until its 1200 s were over. -54 is CL_INVALID_WORK_GROUP_SIZE: the same in every run
 STEP_ERROR = re.compile(r"ERROR:gpu_workload\.cpp\(\d+\)\] (cl\w+)\(.* returned (-\d+)")
@@ -556,6 +559,11 @@ class GeekbenchWorkload(Workload):
             # compilation error" and Geekbench still printed a GPU Score (3238): a score without them is no result
             return WorkloadResult(status="invalid", error=f"{len(broken)} of Geekbench's GPU workloads failed in the "
                                   f"driver ({broken[0][:120]}); the score leaves them out", **common)
+        wrong = WRONG_RESULT.findall(hang + "\n" + text)
+        if wrong:
+            return WorkloadResult(status="invalid", error="the graphics card's result was wrong in "
+                                  f"{len(set(wrong))} of Geekbench's GPU workloads (its own check); it counts as 0 in "
+                                  "the score", **common)
         internal = INTERNAL_ERROR.search(hang + "\n" + text)
         if internal:
             # "No local sizes": Radxa Dragon Q8B, Microsoft's Vulkan, 2026-12-28, 2 of 2 runs (vkCreateComputePipelines -1)
