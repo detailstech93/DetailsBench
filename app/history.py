@@ -362,6 +362,18 @@ def mode_label(values) -> Optional[str]:
     return POWER_MODES.get(known.pop(), "changed") if len(known) == 1 else "changed"
 
 
+def browser_kind(runs: List[Mapping]) -> Optional[str]:
+    """Which browser a web test ran in ("Chrome", "Chromium", "Edge"), None for any other test. GEEKOM on CachyOS,
+    2027-01-02: Speedometer in Chrome was 37% above Chromium of the same version, and the report read as if the PC had
+    got faster."""
+    for r in runs:
+        found = re.search(r"Browser: [^;]*?\(([^)]+)\)", str(r.get("note") or ""))
+        if found:
+            name = found.group(1).lower()
+            return "Chromium" if "chromium" in name else "Edge" if "edge" in name else "Chrome"
+    return None
+
+
 def start_power(manifest: Optional[Mapping]) -> Optional[str]:
     items = (((manifest or {}).get("conditions") or {}).get("items")) or []
     return next((str(i.get("value")) for i in items if isinstance(i, Mapping) and i.get("name") == "Power"), None)
@@ -462,6 +474,9 @@ def earlier_comparisons(db, session: Mapping, manifest: Optional[Mapping], runs:
             mode = mode_label(_driver_shares(db, group, MODE_KEY))
             if mode and now_mode[name] and "changed" not in (mode, now_mode[name]) and mode != now_mode[name]:
                 continue                    # another power mode (Balanced vs Best performance)
+            browsers = {browser_kind(group), browser_kind(grouped[name])} - {None}
+            if len(browsers) > 1:
+                continue                    # another browser: the test measures it as much as the PC
             issue = (game_settings_issue(name, other_manifest, manifest, side["noted"], now_sides[name]["noted"])
                      or ai_settings_issue(name, side, now_sides[name])
                      or brightness_issue(name, side, now_sides[name]) or card_issue(side, now_sides[name]) or {})

@@ -512,3 +512,23 @@ def test_a_test_that_ran_on_the_other_graphics_card_is_not_compared(tmp_path):
     assert [e["session_id"] for e in row["earlier"]] == [first] and row["compare"]["status"] != "not_comparable"
     _, (row,) = run(50010, "gfx1035")           # a name that is no card of this PC: nothing claimed
     assert row["compare"]["status"] != "not_comparable"
+
+
+def test_a_web_test_is_compared_only_with_the_same_browser(tmp_path):
+    """GEEKOM on CachyOS, 2027-01-02: "Last session ... slower, real" was Chromium beside Google Chrome."""
+    db = Database(str(tmp_path / "b.db"))
+
+    def one(program, score):
+        sid = db.create_session("s")
+        db.save_session_manifest(sid, manifest())
+        for i in (1, 2, 3):
+            db.create_result(sid, "speedometer", "web", score + i / 100, "score", benchmark_version="3.1", run_index=i,
+                             note=f"Browser: Chrome/159.0 ({program}); Page: x")
+        time.sleep(1.05)                    # created_at has one-second steps
+        return [e["session_id"] for row in earlier_comparisons(
+            db, next(s for s in db.search_sessions() if s["id"] == sid), manifest(), db.get_runs(sid))
+            for e in row["earlier"]]
+    assert one("chromium", 10) == []
+    assert one("google-chrome", 14) == []               # not beside Chromium
+    assert one("google-chrome-stable", 14) == [2]
+    assert one("chromium", 10) == [1]
