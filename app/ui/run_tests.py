@@ -734,7 +734,10 @@ class RunTestsDialog(QDialog):
                   ((getattr(e, "expected_minutes", None) or 0) * 60 or None, runs, getattr(e, "time_source", ""))) for e in self.entries
                  for _ in self._names(e)]
         from app.environment.conditions import IDLE_READS        # the rest check comes after this dialog
-        total = expected_total(parts, self.cooldown.value(), IDLE_READS)
+        from app.automation.runner import REST_SECONDS
+        from data.test_catalog import GROUP_PARTS
+        between = REST_SECONDS * sum(GROUP_PARTS.get(e.group) == "cpu" for e in self.entries[1:])
+        total = expected_total(parts, self.cooldown.value(), IDLE_READS, between)
         text = short_time(total)
         self.time.setText(text[0].upper() + text[1:])
         self.expected.setText(expected_text(total))

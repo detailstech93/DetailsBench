@@ -32,13 +32,14 @@ def test_three_quiet_runs_say_their_count_warm_up_and_limits():
 def test_what_happened_in_the_run_is_said():
     runs = [_run(i, 19.3) for i in (1, 2, 3, 4)]
     runs[0]["note"] = "Retry after a failed try (failed: exit code 1)"
-    runs[3]["note"] = "Extra run: the scores varied 4.0% (above 3%), extra run 1 of 2; Before it: waited 40 s for the PC to cool: CPU 95 -> 80 C"
+    runs[3]["note"] = "Extra run: the scores varied 4.0% (above 3%), extra run 1 of 2; Before it: waited 40 s for the PC to cool: CPU 95 -> 80 C, rested, 120 s after the last test"
     for r in runs:
         r["metrics"]["tel_cpu_other_avg"] = {"value": 0.4}
     said = _said(render_test_report(_export(runs)))
     assert said["Counted runs"].startswith("4,") and said["Warm-up"] == "none"
     assert said["Extra runs"].startswith("1 added") and said["Failed runs"].startswith("1 run once more")
     assert said["Cooling"] == "waited for the PC to cool before 1 run" and "Other programs" in said
+    assert said["Rest before it"] == "it started 2 min after the last test ended"
 
 
 def test_one_run_says_why_the_others_were_left_out():

@@ -75,6 +75,7 @@ def rows_of(t) -> List[Row]:
     extra = sum(x.startswith("Extra run:") for x in notes)
     again = sum(x.startswith("Retry after a failed try") for x in notes)
     cooled = sum("Before it: waited" in str(r.get("note") or "") for r in t.runs)
+    rested = any("rested, " in str(r.get("note") or "") for r in t.runs)
     rows = [("Counted runs", "none finished" if not n else f"{n}, the result is their average" if n > 1 else
              "1, the program repeats its work and averages it itself" if t.name.startswith(ONE_RUN_BY_DESIGN) else
              "1, so how much runs differ is not known")]
@@ -95,6 +96,8 @@ def rows_of(t) -> List[Row]:
     rows += [("Left out", str(r.get("note"))) for r in t.measured if r.get("status") == "skipped" and r.get("note")]
     if cooled:
         rows.append(("Cooling", f"waited for the PC to cool before {cooled} run{'s' if cooled > 1 else ''}"))
+    if rested:
+        rows.append(("Rest before it", "it started 2 min after the last test ended"))
     if t.items:
         rows.append(("Before the runs", "the PC was checked (PC and conditions)"))
     rows += _watched(t.done, t.env)

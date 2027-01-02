@@ -30,7 +30,7 @@ def test_this_pc_first_then_the_catalog_marked_rough():
 def test_the_plans_expected_time():
     total = expected_total([(120, 4, "this PC"), (600, 1, "set"), (None, 4, "")], 30)
     assert total == {"seconds": 120 * 4 + 600 + 30 * 8, "unknown": 1, "rough": False, "this_pc": True,
-                     "known": True, "rest": 0}
+                     "known": True, "rest": 0, "between": 0}
     assert expected_text(total) == ("Expected: about 22 min (this PC's past runs; 1 test(s) without a time not "
                                     "counted; cooling waits and extra runs for uneven scores not counted)")
     with_rest = expected_total([(120, 4, "this PC")], 30, rest_seconds=30)
@@ -45,3 +45,8 @@ def test_the_plans_expected_time():
     assert info["expected_seconds"] == 4 * 60 + 3 * 10
     assert "Expected: about 4 min 30 s (this PC's past runs;" in info["text"]
     assert "at most" in info["text"]
+
+
+def test_the_rests_before_the_processor_tests_are_in_the_expected_time():
+    total = expected_total([(60, 1, "this PC"), (60, 1, "this PC")], 0, between_seconds=120)
+    assert total["seconds"] == 240 and "2 min of rest before the processor tests" in expected_text(total)

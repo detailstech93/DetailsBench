@@ -57,7 +57,7 @@ def test_the_run_dialog_is_short_and_the_list_opens_on_a_click(qapp):
                          state=INSTALLED, state_reason="", compatible=True, compatibility_reason="", verified=True,
                          expected_minutes=1 if i else None, time_source="this PC") for i in range(5)]
     d = RunTestsDialog(entries, SimpleNamespace(repetitions=3, warmup_runs=1, cooldown_seconds=0), [])
-    assert d.time.text() == "About 16 min 30 s, plus 1 test with no known time"
+    assert d.time.text() == "About 18 min 30 s, plus 1 test with no known time"      # with the 2 min of rest
     assert d.details.isHidden() and "cooling waits" in d.expected.text()
     from PySide6.QtWidgets import QLabel
     seen = [w.text() for w in d.findChildren(QLabel) if w.isVisibleTo(d)]

@@ -34,7 +34,7 @@ from app.all_workloads import load_workloads
 from app.automation.plan_text import plan_overview
 from app.automation import journal as plan_journal
 from app.stats import AVERAGE_WITHIN
-from app.automation.runner import (AutomationRunner, PlanItem, RunSummary, averages_text,
+from app.automation.runner import (REST_SECONDS, AutomationRunner, PlanItem, RunSummary, averages_text, rests_before,
                                    plan_averages)
 from app.short_text import first_sentences, with_details
 from app.telemetry import sources as telemetry_sources
@@ -75,7 +75,8 @@ class AutomationWorker(QThread):
             db, session_id, plan, output_root, cooldown_seconds=cooldown_seconds,
             stop_event=self.stop_event, on_progress=self.progress.emit,
             screenshot=self._screenshot if take_screenshots else None, telemetry=telemetry,
-            on_step=self.step.emit, cool=_cool, ask_long=self._ask_long, on_test_over=notify.one_over, **resume)
+            on_step=self.step.emit, cool=_cool, ask_long=self._ask_long, on_test_over=notify.one_over,
+            rest_seconds=REST_SECONDS, **resume)
 
     def stop(self):
         self.stop_event.set()
@@ -516,7 +517,8 @@ class AutomationPanel(QGroupBox):
                                "repetitions": p.repetitions, "warmup_runs": p.warmup_runs,
                                "timeout_seconds": int(p.timeout_seconds),
                                "verified": _spec_value(p.workload, "verified"), "is_test": p.workload.is_test}
-                              for p, t in zip(plan, times)], cooldown)
+                              for p, t in zip(plan, times)], cooldown,
+                             REST_SECONDS * sum(rests_before(p.workload) for p in plan[1:]))
 
     def choose_settings(self, workload) -> Optional[dict]:
         return choose_llama_settings(self, workload.settings_now())

@@ -48,6 +48,7 @@ from app.library.failures import TOO_LONG
 from app.automation.workload import RunContext, Workload, WorkloadResult
 from app.stats import AVERAGE_WITHIN
 from app.trust import HUNG_BEFORE
+from data.test_catalog import GROUP_PARTS
 
 
 @dataclass
@@ -191,6 +192,14 @@ class _RunStop:
         self.stop.set()
 
 
+REST_SECONDS = 120      # measured 2027-01-02: after 30 and 60 s a GEEKOM A5 was still 3 and 1.2 % slower than after 120
+
+
+def rests_before(wl) -> bool:
+    """The tests filed under the processor, the browser's too; never the app's own check."""
+    return GROUP_PARTS.get(wl.benchmark_type) == "cpu" and not wl.is_test
+
+
 class AutomationRunner:
     def __init__(self, db, session_id: int, plan: List[PlanItem], output_root: Path,
                  cooldown_seconds: float = 0.0, stop_event: Optional[threading.Event] = None,
@@ -203,8 +212,10 @@ class AutomationRunner:
                  screen_locked: Optional[Callable[[], Optional[bool]]] = None,
                  keep_awake: Optional[Callable] = None, cool: Optional[Callable] = None,
                  ask_long: Optional[Callable[[str], bool]] = None, on_test_over: Optional[Callable] = None,
-                 card_works: Optional[Callable] = None):
+                 card_works: Optional[Callable] = None, rest_seconds: float = 0.0):
         self.db = db
+        self.rest_seconds = rest_seconds    # between the last test's end and a processor test's first run
+        self._load_ended: Optional[float] = None    # time.monotonic() when the last run ended
         self.on_test_over = on_test_over    # (name, its records, last=, session=): between two tests
         self._told: set = set()
         self.ask_long = ask_long            # a single test whose first run was long: go on? (text) -> bool
@@ -594,6 +605,21 @@ class AutomationRunner:
             self.on_test_over(name, [r for r in summary.records if r.workload_id == wid], last=not rest,
                               session=(self.db, self.session_id))
 
+    def _rest(self, stop, wl, earlier, position: int, total: int) -> str:
+        """Before a processor test's first run, when another test ran just before it: wait until rest_seconds have
+        passed since that one ended. A processor that may draw more power for a short time has used that up after a
+        heavy test, and scored 4 % less (measured 2027-01-02, GEEKOM A5; a processor without it scored the same)."""
+        if (self._load_ended is None or not rests_before(wl) or self.skip_target == wl.id or wl.id in self.dropped
+                or any(s[0].workload.id == wl.id for s in earlier)):
+            return ""
+        left = self.rest_seconds - (time.monotonic() - self._load_ended)
+        if left <= 0:
+            return ""
+        text = f"Rest of {left:.0f} s, so {wl.display_name} starts like the first test of a line"
+        self.on_progress(text)
+        self.on_step(position, total, text)
+        return "" if stop.wait(left) else f"rested, {self.rest_seconds:g} s after the last test"
+
     def _run_loop(self, summary, schedule, stamp, retried, extra, position) -> RunSummary:
         while True:
             self._take_queued(schedule)
@@ -640,6 +666,12 @@ class AutomationRunner:
                     summary.stopped = True
                     summary.not_started = len(schedule) - position
                     break
+            rested = self._rest(either, item.workload, schedule[:position], position, total)
+            if self.stop_event.is_set():
+                summary.stopped = True
+                summary.not_started = len(schedule) - position
+                break
+            cooled = ", ".join(p for p in (cooled, rested) if p)
             if self.skip_target is not None and not any(s[0].workload.id == self.skip_target
                                                         for s in schedule[position:]):
                 self.skip_target = None             # that test was over already: nothing to skip
@@ -680,6 +712,8 @@ class AutomationRunner:
                     result = wl.run(ctx)
             except Exception as e:      # a broken workload must not end the whole plan
                 result = WorkloadResult(status="failed", error=f"workload raised: {e}")
+            if result.status != "skipped":
+                self._load_ended = time.monotonic()
             telemetry_metrics = self._finish_telemetry(sampler, run_dir, result.measured_window)
             skipping = self.skip_target == wl.id and not self.stop_event.is_set()
             if skipping and result.status != "completed":     # ended by the skip: one "skipped" row says so

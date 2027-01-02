@@ -2,6 +2,7 @@
 
 import json
 import threading
+import time
 
 import pytest
 
@@ -431,6 +432,46 @@ def test_the_cooling_wait_comes_once_before_each_test_and_is_kept_on_its_first_r
     assert len(asked) == 2
     notes = [r["note"] for r in database.get_runs(sid)]
     assert notes == [None, None, "Before it: waited 40 s for the PC to cool: CPU 93 -> 86 C", None]
+
+
+def test_a_processor_test_starts_rested_after_another_test(db, tmp_path):
+    # measured 2027-01-02: 7-Zip right after a heavy test was 4 % slower than after two minutes of rest
+    database, sid = db
+    began, ended = {}, {}
+
+    def times(wid):
+        def on_run(ctx):
+            began.setdefault(wid, []).append(time.monotonic())
+            ended[wid] = time.monotonic()
+        return on_run
+    first, cpu, gpu, web = (Scripted(w, [ok(1.0), ok(1.0)], times(w)) for w in ("first", "cpu", "gpu", "web"))
+    gpu.benchmark_type, web.benchmark_type = "gpu", "web"
+    said = []
+    AutomationRunner(database, sid, [PlanItem(w, 2, 0) for w in (first, cpu, gpu, web)], tmp_path / "o",
+                     on_progress=said.append, rest_seconds=0.6).run()
+    assert began["cpu"][0] - ended["first"] >= 0.55 and began["web"][0] - ended["gpu"] >= 0.55
+    assert sum(text.startswith("Rest of") for text in said) == 2      # not before the first, not for a graphics test
+    notes = {(r["benchmark_name"], r["run_index"]): r["note"] for r in database.get_runs(sid) if r["note"]}
+    rested = "Before it: rested, 0.6 s after the last test"
+    assert notes == {("cpu", 1): rested, ("web", 1): rested}           # never between the runs of one test
+
+
+@pytest.mark.parametrize("button", ["stop", "skip"])
+def test_stop_and_skip_end_the_rest(db, tmp_path, button):
+    database, sid = db
+    a, b, c = Scripted("a", [ok(1.0)]), Scripted("b", [ok(1.0)]), Scripted("c", [ok(1.0)])
+    c.benchmark_type = "gpu"
+    stop = threading.Event()
+
+    def press(text):
+        if text.startswith("Rest of"):
+            threading.Timer(0.1, stop.set if button == "stop" else runner.skip_test).start()
+    runner = AutomationRunner(database, sid, [PlanItem(w, 1, 0) for w in (a, b, c)], tmp_path / "o", stop_event=stop,
+                              on_progress=press, rest_seconds=30)
+    start = time.monotonic()
+    summary = runner.run()
+    assert time.monotonic() - start < 10 and b.contexts == [] and a.contexts
+    assert summary.stopped == (button == "stop") and bool(c.contexts) == (button == "skip")
 
 
 def test_stop_during_the_cooling_wait_starts_nothing(db, tmp_path):
