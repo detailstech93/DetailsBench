@@ -126,9 +126,9 @@ sys.exit(0 if glibc >= (2, 39) and sys.version_info >= (3, 12) else 1)'; then
             local tmp
             tmp="$(mktemp -d)"
             curl -fsSL --retry 3 -o "$tmp/micromamba" \
-                "https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-0/micromamba-linux-aarch64" \
+                "https://github.com/mamba-org/micromamba-releases/releases/download/2.10.0-1/micromamba-linux-aarch64" \
                 || fail "could not download micromamba. Run this again to retry."
-            echo "5a4b89f59e08f077d2110b791b803ee0984478e2768fe3274d9300ee6bff603d  $tmp/micromamba" | sha256sum -c --quiet - \
+            echo "5f052d6b83c48b49cadd4a1819600835e8d9d33052879a9b68c9880de90e4b07  $tmp/micromamba" | sha256sum -c --quiet - \
                 || fail "the downloaded micromamba is not the expected file; it was not used."
             chmod +x "$tmp/micromamba"
             rm -rf "$qt"
